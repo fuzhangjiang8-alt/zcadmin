@@ -1,7 +1,7 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('crm.customersTitle')">
-      <template #extra>
+    <PageCard :title="t('crm.customersTitle')" :description="t('pages.crmCustomers')">
+      <template #actions>
         <a-space>
           <a-input-search
             v-model:value="searchText"
@@ -25,7 +25,7 @@
         </a-space>
       </template>
 
-      <a-table
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="customers"
         :loading="loading"
@@ -48,6 +48,8 @@
           <template v-else-if="column.key === 'level'">
             <a-tag>{{ levelText(record.level) }}</a-tag>
           </template>
+          <template v-else-if="column.key === 'source'">{{ sourceText(record.source) }}</template>
+          <template v-else-if="column.key === 'industry'">{{ industryText(record.industry) }}</template>
           <template v-else-if="column.key === 'status'">
             <a-tag :color="statusColor(record.status)">{{ statusText(record.status) }}</a-tag>
           </template>
@@ -60,7 +62,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <CustomerCreateModal v-model:open="createOpen" @saved="reload" />
 
@@ -72,7 +74,7 @@
         <a-descriptions-item :label="t('crm.failedCount')">{{ importResult?.failed ?? 0 }}</a-descriptions-item>
       </a-descriptions>
 
-      <a-table
+      <a-table v-bind="TABLE_PROPS"
         v-if="importResult && importResult.errors.length > 0"
         size="small"
         style="margin-top: 12px"
@@ -104,12 +106,17 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { TablePaginationConfig } from 'ant-design-vue';
 import { ApiError, http } from '../../api/client';
+import PageCard from '../../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../../components/layout/table';
+import { useCustomerDicts } from './useCustomerDicts';
 
 interface CustomerVo {
   id: string;
   code: string;
   name: string;
   level: string;
+  source: string | null;
+  industry: string | null;
   status: 'potential' | 'following' | 'signed' | 'lost';
   ownerId: string;
   deptId: string | null;
@@ -154,20 +161,15 @@ const columns = computed(() => [
   { title: t('crm.customerName'), dataIndex: 'name', key: 'name' },
   { title: t('crm.colLevel'), dataIndex: 'level', key: 'level', width: 110 },
   { title: t('crm.colStatus'), dataIndex: 'status', key: 'status', width: 110 },
+  { title: t('crm.colSource'), dataIndex: 'source', key: 'source', width: 120 },
+  { title: t('crm.colIndustry'), dataIndex: 'industry', key: 'industry', width: 130 },
   { title: t('crm.colPhone'), dataIndex: 'phone', key: 'phone', width: 140 },
   { title: t('crm.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 190 },
-  { title: t('crm.colActions'), key: 'actions', width: 90 },
+  { title: t('crm.colActions'), key: 'actions', width: 90, fixed: 'right' as const },
 ]);
 
-const levelOptions = computed(() => [
-  { label: t('crm.levelNormal'), value: 'normal' },
-  { label: t('crm.levelImportant'), value: 'important' },
-  { label: t('crm.levelStrategic'), value: 'strategic' },
-]);
-
-function levelText(level: string): string {
-  return levelOptions.value.find((o: { value: string; label: string }) => o.value === level)?.label ?? level;
-}
+/** 客户分级来自系统字典（系统管理 → 字典管理），字典为空时回退内置文案。 */
+const { levelText, sourceText, industryText } = useCustomerDicts();
 
 function statusText(status: CustomerVo['status']): string {
   return (
@@ -271,8 +273,3 @@ function onDelete(id: string): void {
 
 </script>
 
-<style scoped>
-.page {
-  padding: 0;
-}
-</style>

@@ -1,7 +1,7 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('crm.contractsTitle')">
-      <template #extra>
+    <PageCard :title="t('crm.contractsTitle')" :description="t('pages.crmContracts')">
+      <template #actions>
         <a-space>
           <a-upload :before-upload="onImport" :show-upload-list="false" accept=".xlsx">
             <a-button v-perm="PERMS.CONTRACT_ADD" :loading="importing">{{ t('crm.importBtn') }}</a-button>
@@ -20,7 +20,7 @@
         </a-space>
       </template>
 
-      <a-table
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="rows"
         :loading="loading"
@@ -64,7 +64,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <ContractEditModal v-model:open="editOpen" :contract="editing" @saved="reload" />
   </div>
@@ -88,6 +88,8 @@ import { ApiError, http } from '../../api/client';
 import { useExport } from './useExport';
 import { useImport } from './useImport';
 import ContractEditModal from './ContractEditModal.vue';
+import PageCard from '../../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../../components/layout/table';
 
 interface ContractVo {
   id: string;
@@ -174,7 +176,7 @@ const columns = computed(() => [
   { title: t('crm.colAmount'), dataIndex: 'amountCents', key: 'amount', width: 140 },
   { title: t('crm.colPaid'), dataIndex: 'paidCents', key: 'paid', width: 140 },
   { title: t('crm.colStatus'), dataIndex: 'status', key: 'status', width: 100 },
-  { title: t('crm.colActions'), key: 'actions', width: 150 },
+  { title: t('crm.colActions'), key: 'actions', width: 150, fixed: 'right' as const },
 ]);
 
 const statusText = (status: string): string =>
@@ -226,9 +228,6 @@ function onDelete(record: ContractVo): void {
 </script>
 
 <style scoped>
-.page {
-  padding: 0;
-}
 
 .text-green {
   color: #16a34a;

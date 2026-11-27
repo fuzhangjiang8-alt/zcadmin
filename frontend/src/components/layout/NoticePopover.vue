@@ -135,7 +135,7 @@ onUnmounted(() => {
 }
 
 .notice-item:hover {
-  background: #f8fafc;
+  background: #f7f8fa;
 }
 
 .notice-item.unread .notice-title::before {
@@ -145,7 +145,7 @@ onUnmounted(() => {
   height: 6px;
   margin-right: 6px;
   border-radius: 50%;
-  background: #1677ff;
+  background: var(--ad-color-primary);
 }
 
 .notice-title {
@@ -155,13 +155,13 @@ onUnmounted(() => {
 
 .notice-content {
   font-size: 12px;
-  color: #64748b;
+  color: var(--ad-color-text-secondary);
   margin-top: 2px;
 }
 
 .notice-time {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--ad-color-text-tertiary);
   margin-top: 4px;
 }
 </style>

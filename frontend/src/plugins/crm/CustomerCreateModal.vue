@@ -18,6 +18,22 @@
       <a-form-item :label="t('crm.level')" name="level">
         <a-select v-model:value="form.level" :options="levelOptions" />
       </a-form-item>
+      <a-form-item :label="t('crm.colSource')" name="source">
+        <a-select
+          v-model:value="form.source"
+          :options="sourceOptions"
+          allow-clear
+          :placeholder="t('crm.optional')"
+        />
+      </a-form-item>
+      <a-form-item :label="t('crm.colIndustry')" name="industry">
+        <a-select
+          v-model:value="form.industry"
+          :options="industryOptions"
+          allow-clear
+          :placeholder="t('crm.optional')"
+        />
+      </a-form-item>
       <a-form-item :label="t('crm.phone')" name="phone">
         <a-input v-model:value="form.phone" :placeholder="t('crm.optional')" />
       </a-form-item>
@@ -43,6 +59,8 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance } from 'ant-design-vue';
 import { ApiError, http } from '../../api/client';
+import { useDict } from '../../composables/useDict';
+import { useCustomerDicts } from './useCustomerDicts';
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{
@@ -53,12 +71,21 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const submitting = ref(false);
 const formRef = ref<FormInstance>();
-const levelOptions = [
-  { label: t('crm.levelNormal'), value: 'normal' },
-  { label: t('crm.levelImportant'), value: 'important' },
-  { label: t('crm.levelStrategic'), value: 'strategic' },
-];
-const form = reactive({ code: '', name: '', level: 'normal', phone: '', email: '', remark: '' });
+/** 客户分级选项来自系统字典；字典为空时由 composable 回退内置项。 */
+const { levelOptions } = useCustomerDicts();
+/** 来源与行业是业务可配分类，选项直接取字典；字典为空时下拉为空但字段可留空。 */
+const { items: sourceOptions } = useDict('customer_source');
+const { items: industryOptions } = useDict('industry');
+const form = reactive({
+  code: '',
+  name: '',
+  level: 'normal',
+  source: undefined as string | undefined,
+  industry: undefined as string | undefined,
+  phone: '',
+  email: '',
+  remark: '',
+});
 const rules = {
   code: [{ required: true, max: 32, message: t('crm.codeRule') }],
   name: [{ required: true, max: 128, message: t('crm.customerNameRule') }],
@@ -76,6 +103,8 @@ async function submit(): Promise<void> {
       code: form.code.trim(),
       name: form.name.trim(),
       level: form.level,
+      source: form.source || null,
+      industry: form.industry || null,
       phone: form.phone.trim() || null,
       email: form.email.trim() || null,
       remark: form.remark.trim() || null,

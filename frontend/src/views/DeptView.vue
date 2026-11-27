@@ -1,13 +1,13 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('dept.title')">
-      <template #extra>
+    <PageCard :title="t('dept.title')" :description="t('pages.dept')">
+      <template #actions>
         <a-button v-perm="PERMS.DEPT_ADD" type="primary" @click="openCreate()">
           {{ t('dept.new') }}
         </a-button>
       </template>
 
-      <a-table
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="depts"
         :loading="loading"
@@ -33,7 +33,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <a-modal
       v-model:open="createOpen"
@@ -67,6 +67,8 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance } from 'ant-design-vue';
 import { ApiError, http } from '../api/client';
+import PageCard from '../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../components/layout/table';
 
 interface DeptNode {
   id: string;
@@ -94,7 +96,7 @@ watch(query.error, (error) => {
 const columns = computed(() => [
   { title: t('dept.colName'), dataIndex: 'name', key: 'name' },
   { title: t('dept.sort'), dataIndex: 'sort', key: 'sort', width: 100 },
-  { title: t('dept.colActions'), key: 'actions', width: 180 },
+  { title: t('dept.colActions'), key: 'actions', width: 180, fixed: 'right' as const },
 ]);
 
 const createOpen = ref(false);
@@ -174,8 +176,3 @@ function onDelete(node: DeptNode): void {
 }
 </script>
 
-<style scoped>
-.page {
-  padding: 0;
-}
-</style>

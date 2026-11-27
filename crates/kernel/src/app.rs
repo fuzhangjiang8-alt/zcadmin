@@ -77,6 +77,8 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
 
     // 4.5) 身份域种子数据：首次启动时创建默认租户与管理员
     system::ensure_seed(&state.db, &config.auth).await?;
+    // 标准业务字典：按租户幂等补齐（见 system_dict_seed 为什么不能用迁移）
+    system::ensure_default_dicts(&state.db).await?;
     // 菜单初始化必须在种子之后（全新库此时才有租户），且幂等
     system::ensure_default_menus(&state.db).await?;
     system::ensure_default_alert_rules(&state.db).await?;

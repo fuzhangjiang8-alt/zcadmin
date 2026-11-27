@@ -1,18 +1,25 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('exports.title')">
-      <template #extra>
-        <a-space>
-          <a-tag v-if="hasRunning" color="processing">{{ t('exports.running') }}</a-tag>
-          <a-button :loading="loading" @click="reload">{{ t('exports.refresh') }}</a-button>
-        </a-space>
+    <PageCard :title="t('exports.title')" :description="t('pages.exports')">
+      <template #actions>
+        <a-button
+          v-if="selectedKeys.length > 0"
+          danger
+          :loading="deleting"
+          @click="onDeleteSelected"
+        >
+          {{ t('exports.deleteSelected', { n: selectedKeys.length }) }}
+        </a-button>
+        <a-tag v-if="hasRunning" color="processing">{{ t('exports.running') }}</a-tag>
+        <a-button :loading="loading" @click="reload">{{ t('exports.refresh') }}</a-button>
       </template>
 
-      <a-table
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="tasks"
         :loading="loading"
         row-key="id"
+        :row-selection="{ selectedRowKeys: selectedKeys, onChange: onSelectChange }"
         :pagination="{
           current: page,
           pageSize: size,
@@ -40,6 +47,15 @@
               >
                 {{ t('exports.download') }}
               </a-button>
+              <a-button
+                v-if="record.status === 'failed'"
+                type="link"
+                size="small"
+                :loading="retryingId === record.id"
+                @click="onRetry(record)"
+              >
+                {{ t('exports.retry') }}
+              </a-button>
               <a-button type="link" size="small" @click="openDetail(record)">{{ t('exports.detail') }}</a-button>
               <a-popconfirm :title="t('exports.deleteConfirm')" @confirm="onDelete(record)">
                 <a-button type="link" size="small" danger>{{ t('exports.delete') }}</a-button>
@@ -48,7 +64,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <a-modal v-model:open="filterOpen" :title="t('exports.filterTitle')" :footer="null">
       <pre class="filter-json">{{ filterText }}</pre>
@@ -66,10 +82,13 @@
 
 import { computed, ref, watch } from 'vue';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { message } from 'ant-design-vue';
+import { message, Modal } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { TablePaginationConfig } from 'ant-design-vue';
 import { ApiError, http } from '../api/client';
+import PageCard from '../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../components/layout/table';
+import { formatDateTime } from '../utils/datetime';
 
 interface ExportTaskVo {
   id: string;
@@ -131,10 +150,10 @@ const columns = computed(() => [
   { title: t('exports.colKeyword'), dataIndex: 'keyword', key: 'keyword', width: 140 },
   { title: t('exports.colStatus'), dataIndex: 'status', key: 'status', width: 100 },
   { title: t('exports.colRows'), dataIndex: 'totalRows', key: 'totalRows', width: 90 },
-  { title: t('exports.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 180 },
-  { title: t('exports.colFinished'), dataIndex: 'finishedAt', key: 'finishedAt', width: 180 },
+  { title: t('exports.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 170, customRender: ({ text }: { text: string }) => formatDateTime(text) },
+  { title: t('exports.colFinished'), dataIndex: 'finishedAt', key: 'finishedAt', width: 170, customRender: ({ text }: { text: string }) => formatDateTime(text) },
   { title: t('exports.colError'), dataIndex: 'error', key: 'error' },
-  { title: t('exports.colActions'), key: 'actions', width: 140 },
+  { title: t('exports.colActions'), key: 'actions', width: 140, fixed: 'right' as const },
 ]);
 
 const kindText = (kind: string): string =>
@@ -179,6 +198,68 @@ const deleteMutation = useMutation({
 function onDelete(task: ExportTaskVo): void {
   deleteMutation.mutate(task.id);
 }
+
+const selectedKeys = ref<string[]>([]);
+const deleting = ref(false);
+const retryingId = ref<string | null>(null);
+
+function onSelectChange(keys: (string | number)[]): void {
+  selectedKeys.value = keys.map(String);
+}
+
+/** 批量删除：后端只有单条接口，逐个调用并汇总结果。 */
+async function deleteMany(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  deleting.value = true;
+  try {
+    const results = await Promise.allSettled(
+      ids.map((id) => http.delete(`/api/system/export-tasks/${id}`)),
+    );
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    const ok = ids.length - failed;
+    if (failed === 0) {
+      message.success(t('exports.deletedMany', { n: ok }));
+    } else {
+      message.warning(t('exports.deletedPartial', { ok, failed }));
+    }
+    selectedKeys.value = [];
+    await queryClient.invalidateQueries({ queryKey: ['export-tasks'] });
+  } finally {
+    deleting.value = false;
+  }
+}
+
+function onDeleteSelected(): void {
+  const ids = [...selectedKeys.value];
+  Modal.confirm({
+    title: t('exports.deleteSelectedConfirm', { n: ids.length }),
+    okText: t('common.confirm'),
+    cancelText: t('common.cancel'),
+    okButtonProps: { danger: true },
+    onOk: () => deleteMany(ids),
+  });
+}
+
+/**
+ * 失败任务重试：后端没有 retry 接口，用原任务的 kind / keyword / filters 重新建一个任务，
+ * 语义上等价于「按同样条件再导一次」。
+ */
+async function onRetry(task: ExportTaskVo): Promise<void> {
+  retryingId.value = task.id;
+  try {
+    await http.post('/api/system/export-tasks', {
+      kind: task.kind,
+      keyword: task.keyword,
+      filters: task.filters,
+    });
+    message.success(t('exports.retried'));
+    await queryClient.invalidateQueries({ queryKey: ['export-tasks'] });
+  } catch (error) {
+    message.error(error instanceof ApiError ? error.message : t('exports.retryFailed'));
+  } finally {
+    retryingId.value = null;
+  }
+}
 </script>
 
 <style scoped>
@@ -194,9 +275,6 @@ function onDelete(task: ExportTaskVo): void {
 </style>
 
 <style scoped>
-.page {
-  padding: 0;
-}
 
 .error {
   color: #dc2626;

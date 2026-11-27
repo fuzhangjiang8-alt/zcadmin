@@ -1,13 +1,13 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('dicts.title')">
-      <template #extra>
+    <PageCard :title="t('dicts.title')" :description="t('pages.dicts')">
+      <template #actions>
         <a-button v-perm="PERMS.DICT_ADD" type="primary" @click="openCreateType">
           {{ t('dicts.new') }}
         </a-button>
       </template>
 
-      <a-table :columns="typeColumns" :data-source="dictTypes" :loading="loading" row-key="id">
+      <a-table v-bind="TABLE_PROPS" :columns="typeColumns" :data-source="dictTypes" :loading="loading" row-key="id" :pagination="pagination">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'itemCount'">
             <a-tag>{{ t('dicts.itemsCount', { n: record.itemCount }) }}</a-tag>
@@ -21,7 +21,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <!-- 新建字典类型 -->
     <a-modal
@@ -54,7 +54,7 @@
         </a-form-item>
       </a-form>
 
-      <a-table :columns="itemColumns" :data-source="items" :loading="itemLoading" row-key="id" size="small" :pagination="false">
+      <a-table v-bind="TABLE_PROPS" :columns="itemColumns" :data-source="items" :loading="itemLoading" row-key="id" size="small" :pagination="false">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'actions'">
             <a-space>
@@ -93,6 +93,8 @@ import { useI18n } from 'vue-i18n';
 import type { FormInstance } from 'ant-design-vue';
 import { ApiError, http } from '../api/client';
 import DictItemEditModal from '../features/dicts/DictItemEditModal.vue';
+import PageCard from '../components/layout/PageCard.vue';
+import { TABLE_PROPS, localPagination } from '../components/layout/table';
 
 interface DictTypeVo {
   id: string;
@@ -112,6 +114,8 @@ interface DictItemVo {
 }
 
 const { t } = useI18n();
+/** 客户端分页：字典类型数据一次取全，单页时隐藏分页条。 */
+const pagination = localPagination();
 const queryClient = useQueryClient();
 const query = useQuery({
   queryKey: ['dicts'],
@@ -128,7 +132,7 @@ const typeColumns = computed(() => [
   { title: t('dicts.colName'), dataIndex: 'name', key: 'name', width: 180 },
   { title: t('dicts.colRemark'), dataIndex: 'remark', key: 'remark' },
   { title: t('dicts.colCount'), dataIndex: 'itemCount', key: 'itemCount', width: 100 },
-  { title: t('dicts.colActions'), key: 'actions', width: 110 },
+  { title: t('dicts.colActions'), key: 'actions', width: 170, fixed: 'right' as const },
 ]);
 
 // ---- 新建 / 编辑字典类型 ----
@@ -217,7 +221,7 @@ const itemColumns = computed(() => [
   { title: t('dicts.colLabel'), dataIndex: 'label', key: 'label' },
   { title: t('dicts.colValue'), dataIndex: 'value', key: 'value' },
   { title: t('dicts.colSort'), dataIndex: 'sort', key: 'sort', width: 80 },
-  { title: t('dicts.colActions'), key: 'actions', width: 120 },
+  { title: t('dicts.colActions'), key: 'actions', width: 140, fixed: 'right' as const },
 ]);
 
 async function openItems(type: DictTypeVo): Promise<void> {
@@ -286,9 +290,6 @@ async function submitItem(): Promise<void> {
 </script>
 
 <style scoped>
-.page {
-  padding: 0;
-}
 
 .item-form {
   margin-bottom: 16px;

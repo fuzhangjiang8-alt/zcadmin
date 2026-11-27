@@ -1398,7 +1398,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 通知列表（含当前用户已读状态）。 */
+        /**
+         * 通知列表（含当前用户已读状态）。
+         * @description 默认只返回已发布通知，保证通知铃铛不会漏出草稿；
+         *     通知公告管理页传 `status=all` 才能看到草稿，该参数需要 `system:notice:add` 权限。
+         */
         get: operations["list_notices"];
         put?: never;
         /** 发布通知。 */
@@ -1475,6 +1479,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/system/notices/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 切换通知状态（草稿 ↔ 已发布），需 `system:notice:add` 权限。 */
+        patch: operations["update_notice_status"];
         trace?: never;
     };
     "/api/system/ops/detail/{section}": {
@@ -1699,7 +1720,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 在线会话列表（当前租户）。 */
+        /**
+         * 在线会话列表（当前租户）。
+         * @description 会话来自会话存储而非 SQL，因此关键字过滤在内存里做（租户内在线会话有限）。
+         */
         get: operations["list_sessions"];
         put?: never;
         post?: never;
@@ -2962,6 +2986,10 @@ export interface components {
                 level: string;
                 /** @description 生命周期状态。 */
                 status: string;
+                /** @description 客户来源（字典 customer_source）。 */
+                source?: string | null;
+                /** @description 所属行业（字典 industry）。 */
+                industry?: string | null;
                 /**
                  * Format: uuid
                  * @description 负责人。
@@ -3331,6 +3359,8 @@ export interface components {
                 content: string;
                 /** @description 级别：info / success / warning / error。 */
                 level: string;
+                /** @description 状态：draft（草稿，仅发布者可见）/ published（已发布）。 */
+                status: string;
                 /**
                  * Format: date-time
                  * @description 发布时间。
@@ -3702,6 +3732,10 @@ export interface components {
                     level: string;
                     /** @description 生命周期状态。 */
                     status: string;
+                    /** @description 客户来源（字典 customer_source）。 */
+                    source?: string | null;
+                    /** @description 所属行业（字典 industry）。 */
+                    industry?: string | null;
                     /**
                      * Format: uuid
                      * @description 负责人。
@@ -3885,6 +3919,8 @@ export interface components {
                     content: string;
                     /** @description 级别：info / success / warning / error。 */
                     level: string;
+                    /** @description 状态：draft（草稿，仅发布者可见）/ published（已发布）。 */
+                    status: string;
                     /**
                      * Format: date-time
                      * @description 发布时间。
@@ -6064,6 +6100,10 @@ export interface components {
             name: string;
             /** @description 客户等级，默认 normal。 */
             level?: string | null;
+            /** @description 客户来源（字典 customer_source）。 */
+            source?: string | null;
+            /** @description 所属行业（字典 industry）。 */
+            industry?: string | null;
             /** @description 联系电话。 */
             phone?: string | null;
             /** @description 邮箱。 */
@@ -6145,6 +6185,8 @@ export interface components {
             content: string;
             /** @description 级别，默认 info。 */
             level?: string | null;
+            /** @description 初始状态：draft / published，默认 published。 */
+            status?: string | null;
         };
         /** @description 创建请求。 */
         CreateOpportunityRequest: {
@@ -6341,6 +6383,10 @@ export interface components {
             level: string;
             /** @description 生命周期状态。 */
             status: string;
+            /** @description 客户来源（字典 customer_source）。 */
+            source?: string | null;
+            /** @description 所属行业（字典 industry）。 */
+            industry?: string | null;
             /**
              * Format: uuid
              * @description 负责人。
@@ -6857,6 +6903,8 @@ export interface components {
             content: string;
             /** @description 级别：info / success / warning / error。 */
             level: string;
+            /** @description 状态：draft（草稿，仅发布者可见）/ published（已发布）。 */
+            status: string;
             /**
              * Format: date-time
              * @description 发布时间。
@@ -7781,6 +7829,8 @@ export interface components {
         TenantQuery: {
             /** @description 是否包含已删除租户。 */
             includeDeleted?: boolean | null;
+            /** @description 关键字：匹配租户编码或名称（可选）。 */
+            keyword?: string | null;
         };
         /** @description 租户配额请求。 */
         TenantQuotaRequest: {
@@ -8103,6 +8153,10 @@ export interface components {
             level?: string | null;
             /** @description 生命周期状态。 */
             status?: string | null;
+            /** @description 客户来源。 */
+            source?: string | null;
+            /** @description 所属行业。 */
+            industry?: string | null;
             /** @description 联系电话。 */
             phone?: string | null;
             /** @description 邮箱。 */
@@ -8138,6 +8192,11 @@ export interface components {
             name: string;
             /** @description 备注。 */
             remark?: string | null;
+        };
+        /** @description 通知状态变更请求。 */
+        UpdateNoticeStatusRequest: {
+            /** @description 目标状态：draft / published。 */
+            status: string;
         };
         /** @description 更新请求（全部可选）。 */
         UpdateOpportunityRequest: {
@@ -11132,6 +11191,10 @@ export interface operations {
                 page?: number;
                 /** @description 每页条数 */
                 size?: number;
+                /** @description 标题或正文模糊匹配 */
+                keyword?: string;
+                /** @description published（默认）/ draft / all */
+                status?: string;
             };
             header?: never;
             path?: never;
@@ -11147,6 +11210,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Page_NoticeVo"];
                 };
+            };
+            /** @description 查询草稿需要发布权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -11247,6 +11317,40 @@ export interface operations {
         responses: {
             /** @description 标记成功 */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_notice_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 通知 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNoticeStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description 切换成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NoticeVo"];
+                };
+            };
+            /** @description 通知不存在 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11485,7 +11589,10 @@ export interface operations {
     };
     list_roles: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 角色编码/名称/描述模糊匹配 */
+                keyword?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11710,7 +11817,10 @@ export interface operations {
     };
     list_sessions: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 登录名 / IP / User-Agent 模糊匹配 */
+                keyword?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11751,7 +11861,12 @@ export interface operations {
     };
     list_tenants: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 是否包含已删除租户 */
+                includeDeleted?: boolean;
+                /** @description 租户编码或名称模糊匹配 */
+                keyword?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

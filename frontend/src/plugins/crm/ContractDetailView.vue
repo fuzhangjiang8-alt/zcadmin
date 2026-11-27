@@ -162,9 +162,6 @@ function onTableChange(pagination: { current?: number; pageSize?: number }): voi
 </script>
 
 <style scoped>
-.page {
-  padding: 0;
-}
 
 .progress-wrap {
   margin-top: 16px;

@@ -40,8 +40,10 @@
         <a-descriptions v-if="customer" :column="3" size="small" bordered>
           <a-descriptions-item :label="t('crm.colCode')">{{ customer.code }}</a-descriptions-item>
           <a-descriptions-item :label="t('crm.customerName')">{{ customer.name }}</a-descriptions-item>
-          <a-descriptions-item :label="t('crm.colLevel')">{{ customer.level }}</a-descriptions-item>
+          <a-descriptions-item :label="t('crm.colLevel')">{{ levelText(customer.level) }}</a-descriptions-item>
           <a-descriptions-item :label="t('crm.colStatus')">{{ customer.status }}</a-descriptions-item>
+          <a-descriptions-item :label="t('crm.colSource')">{{ sourceText(customer.source) }}</a-descriptions-item>
+          <a-descriptions-item :label="t('crm.colIndustry')">{{ industryText(customer.industry) }}</a-descriptions-item>
           <a-descriptions-item :label="t('crm.colPhone')">{{ customer.phone ?? '-' }}</a-descriptions-item>
           <a-descriptions-item :label="t('crm.email')">{{ customer.email ?? '-' }}</a-descriptions-item>
           <a-descriptions-item :label="t('crm.colRemark')" :span="3">{{ customer.remark ?? '-' }}</a-descriptions-item>
@@ -121,12 +123,15 @@ import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../../api/client';
+import { useCustomerDicts } from './useCustomerDicts';
 
 interface CustomerVo {
   id: string;
   code: string;
   name: string;
   level: string;
+  source: string | null;
+  industry: string | null;
   status: string;
   phone: string | null;
   email: string | null;
@@ -162,6 +167,8 @@ const router = useRouter();
 const id = String(route.params.id);
 
 const { t } = useI18n();
+/** 客户分级展示走字典，与列表页/新建弹窗共用同一套文案。 */
+const { levelText, sourceText, industryText } = useCustomerDicts();
 const query = useQuery({
   queryKey: ['crm-customer-detail', id],
   queryFn: async () => {
@@ -240,10 +247,6 @@ function formatAmount(cents: number | null): string {
 </script>
 
 <style scoped>
-.page {
-  padding: 0;
-}
-
 .muted {
   color: #cbd5e1;
 }

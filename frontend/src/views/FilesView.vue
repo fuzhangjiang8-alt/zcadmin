@@ -1,24 +1,25 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('files.title')">
-      <template #extra>
-        <a-space>
-          <a-input-search
-            v-model:value="searchText"
-            :placeholder="t('files.searchPlaceholder')"
-            allow-clear
-            style="width: 220px"
-            @search="onSearch"
-          />
-          <a-upload
-            v-perm="PERMS.FILE_UPLOAD"
-            :custom-request="upload"
-            :show-upload-list="false"
-            :max-count="1"
-          >
-            <a-button v-perm="PERMS.FILE_UPLOAD" type="primary" :loading="uploading">{{ t('files.upload') }}</a-button>
-          </a-upload>
-        </a-space>
+    <PageCard :title="t('files.title')" :description="t('pages.files')">
+      <template #filters>
+        <a-input-search
+          v-model:value="searchText"
+          :placeholder="t('files.searchPlaceholder')"
+          allow-clear
+          style="width: 220px"
+          @search="onSearch"
+        />
+      </template>
+
+      <template #actions>
+        <a-upload
+          v-perm="PERMS.FILE_UPLOAD"
+          :custom-request="upload"
+          :show-upload-list="false"
+          :max-count="1"
+        >
+          <a-button v-perm="PERMS.FILE_UPLOAD" type="primary" :loading="uploading">{{ t('files.upload') }}</a-button>
+        </a-upload>
       </template>
 
       <a-alert
@@ -28,7 +29,7 @@
         style="margin-bottom: 16px"
       />
 
-      <a-table
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="files"
         :loading="loading"
@@ -56,7 +57,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
   </div>
 </template>
 
@@ -82,6 +83,9 @@ interface UploadRequestOption {
   onError?: (err: Error) => void;
 }
 import { ApiError, http } from '../api/client';
+import PageCard from '../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../components/layout/table';
+import { formatDateTime } from '../utils/datetime';
 
 interface FileVo {
   id: string;
@@ -133,8 +137,8 @@ const columns = computed(() => [
   { title: t('files.colName'), dataIndex: 'name', key: 'name' },
   { title: t('files.colType'), dataIndex: 'mime', key: 'mime', width: 220 },
   { title: t('files.colSize'), dataIndex: 'sizeBytes', key: 'size', width: 110 },
-  { title: t('files.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 190 },
-  { title: t('files.colActions'), key: 'actions', width: 140 },
+  { title: t('files.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 170, customRender: ({ text }: { text: string }) => formatDateTime(text) },
+  { title: t('files.colActions'), key: 'actions', width: 140, fixed: 'right' as const },
 ]);
 
 function formatSize(bytes: number): string {
@@ -193,8 +197,3 @@ function onDelete(id: string): void {
 }
 </script>
 
-<style scoped>
-.page {
-  padding: 0;
-}
-</style>

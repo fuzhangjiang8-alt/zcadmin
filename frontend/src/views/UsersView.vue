@@ -1,108 +1,92 @@
 <template>
-  <div class="page">
-    <a-card :bordered="false">
-      <template #title>
-        <div class="card-title">
-          <span>{{ t('users.pageTitle') }}</span>
-          <a-tag color="blue">{{ t('users.peopleCount', { n: total }) }}</a-tag>
-        </div>
-      </template>
+  <PageCard :title="t('users.pageTitle')" :description="t('pages.users')">
+    <template #filters>
+      <a-input-search
+        v-model:value="searchText"
+        :placeholder="t('users.searchPlaceholder')"
+        allow-clear
+        style="width: 260px"
+        @search="onSearch"
+      />
+      <a-tag color="blue">{{ t('users.peopleCount', { n: total }) }}</a-tag>
+    </template>
 
-      <template #extra>
-        <a-space>
-          <a-input-search v-model:value="searchText" :placeholder="t('users.searchPlaceholder')" allow-clear style="width: 240px" @search="onSearch" />
-          <a-button v-perm="PERMS.EXPORT_LIST" :loading="exporting" @click="onExport">{{ t('users.export') }}</a-button>
-          <a-button v-perm="PERMS.USER_ADD" @click="downloadTemplate">{{ t('users.template') }}</a-button>
-          <a-checkbox v-model:checked="dryRun">{{ t('users.dryRun') }}</a-checkbox>
-          <a-upload v-perm="PERMS.USER_ADD" :custom-request="onImport" :show-upload-list="false" accept=".xlsx">
-            <a-button v-perm="PERMS.USER_ADD" :loading="importing">{{ t('users.importBtn') }}</a-button>
-          </a-upload>
-          <a-button v-perm="PERMS.CONFIG_EDIT" @click="policyOpen = true">{{ t('users.passwordPolicyBtn') }}</a-button>
-          <a-button v-perm="PERMS.CONFIG_EDIT" @click="loginPolicyOpen = true">{{ t('users.loginPolicyBtn') }}</a-button>
-          <a-button v-perm="PERMS.USER_ADD" type="primary" @click="openCreate">{{ t('users.newUser') }}</a-button>
-        </a-space>
-      </template>
+    <template #actions>
+      <UsersToolbar :keyword="keyword" @changed="reload" />
+      <a-button v-perm="PERMS.USER_ADD" type="primary" @click="openCreate">{{ t('users.newUser') }}</a-button>
+    </template>
 
-      <a-table
-        :columns="columns"
-        :data-source="users"
-        :loading="loading"
-        row-key="id"
-        :pagination="{ current: page, pageSize: size, total, showSizeChanger: true, showTotal: (total: number) => t('users.totalCount', { n: total }) }"
-        @change="onTableChange"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'status'">
-            <a-tag :color="statusColor(record.status)">{{ statusText(record.status) }}</a-tag>
-          </template>
-          <template v-else-if="column.key === 'isSuper'">
-            <a-tag v-if="record.isSuper" color="gold">{{ t('users.superAdmin') }}</a-tag>
-            <span v-else class="muted">—</span>
-          </template>
-          <template v-else-if="column.key === 'actions'">
-            <a-space>
-              <a-button v-perm="PERMS.USER_EDIT" type="link" size="small" @click="openEdit(record)">{{ t('users.edit') }}</a-button>
-              <a-button type="link" size="small" :disabled="record.isSuper" @click="openRoles(record)">{{ t('users.assignRoles') }}</a-button>
-              <a-button type="link" size="small" @click="openPosts(record)">{{ t('users.posts') }}</a-button>
-              <a-button v-perm="PERMS.USER_EDIT" type="link" size="small" :disabled="record.isSuper" @click="toggleStatus(record)">
-                {{ record.status === 'active' ? t('users.disable') : t('users.enable') }}
-              </a-button>
-              <a-popconfirm :title="t('users.unlockConfirm')" @confirm="unlock(record)">
-                <a-button v-perm="PERMS.USER_EDIT" type="link" size="small">{{ t('users.unlock') }}</a-button>
-              </a-popconfirm>
-            </a-space>
-          </template>
+    <a-table
+      v-bind="TABLE_PROPS"
+      :columns="columns"
+      :data-source="users"
+      :loading="loading"
+      row-key="id"
+      :pagination="pagination"
+    >
+      <template #bodyCell="{ column, record }">
+        <template v-if="column.key === 'status'">
+          <a-tag :color="statusColor(record.status)">{{ statusText(record.status) }}</a-tag>
         </template>
-      </a-table>
-    </a-card>
+        <template v-else-if="column.key === 'isSuper'">
+          <a-tag v-if="record.isSuper" color="gold">{{ t('users.superAdmin') }}</a-tag>
+          <span v-else class="muted">—</span>
+        </template>
+        <template v-else-if="column.key === 'actions'">
+          <a-button v-perm="PERMS.USER_EDIT" type="link" size="small" @click="openEdit(record)">{{ t('users.edit') }}</a-button>
+          <RowMoreActions
+            :items="moreActions(record)"
+            :text="t('common.more')"
+            @select="(key) => onRowAction(record, key)"
+          />
+          <a-button
+            v-perm="PERMS.USER_EDIT"
+            type="link"
+            size="small"
+            :danger="record.status === 'active'"
+            :disabled="record.isSuper"
+            @click="toggleStatus(record)"
+          >
+            {{ record.status === 'active' ? t('users.disable') : t('users.enable') }}
+          </a-button>
+        </template>
+      </template>
+    </a-table>
+  </PageCard>
 
-    <UserCreateModal v-model:open="createOpen" :user="editingUser" @saved="reload" />
-    <UserRolesModal v-model:open="roleOpen" :user="activeUser" />
-    <UserPostsModal v-model:open="postOpen" :user="activeUser" @saved="reload" />
-    <PasswordPolicyModal v-model:open="policyOpen" />
-    <LoginPolicyModal v-model:open="loginPolicyOpen" />
-    <ImportResultModal v-model:open="importOpen" :result="importResult" />
-  </div>
+  <UserCreateModal v-model:open="createOpen" :user="editingUser" @saved="reload" />
+  <UserRolesModal v-model:open="roleOpen" :user="activeUser" />
+  <UserPostsModal v-model:open="postOpen" :user="activeUser" @saved="reload" />
 </template>
 
 <script setup lang="ts">
 // =============================================================================
 // 用户管理页
 //
-// 页面只保留：工具栏、列表、分页、导入/导出编排；
-// 各弹窗（新建/角色/岗位/密码策略/登录策略/导入结果）拆到 features/users。
+// 页面只保留：列表、分页、行内操作与各弹窗的开关。
+// 导入/导出/安全策略入口拆到 features/users/UsersToolbar.vue。
 // =============================================================================
 
 import { computed, ref, watch } from 'vue';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { message } from 'ant-design-vue';
+import { message, Modal } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
-import type { TablePaginationConfig } from 'ant-design-vue';
 import { ApiError, http } from '../api/client';
 import { PERMS } from '../permissions';
-import ImportResultModal from '../features/users/ImportResultModal.vue';
-import LoginPolicyModal from '../features/users/LoginPolicyModal.vue';
-import PasswordPolicyModal from '../features/users/PasswordPolicyModal.vue';
+import PageCard from '../components/layout/PageCard.vue';
+import RowMoreActions from '../components/layout/RowMoreActions.vue';
+import { TABLE_PROPS, serverPagination } from '../components/layout/table';
+import { formatDateTime } from '../utils/datetime';
+import type { RowAction } from '../components/layout/table';
 import UserCreateModal from '../features/users/UserCreateModal.vue';
 import UserPostsModal from '../features/users/UserPostsModal.vue';
 import UserRolesModal from '../features/users/UserRolesModal.vue';
-import type { ImportResult, UserVo } from '../features/users/types';
+import UsersToolbar from '../features/users/UsersToolbar.vue';
+import type { UserVo } from '../features/users/types';
 
 interface PageResult<T> {
   data: T[];
   page: { page: number; size: number; total: number; hasNext: boolean };
-}
-
-interface ExportTaskVo {
-  id: string;
-  status: string;
-  error: string | null;
-}
-
-interface UploadRequestOption {
-  file: File;
-  onSuccess?: (body: unknown) => void;
-  onError?: (err: Error) => void;
 }
 
 const { t } = useI18n();
@@ -126,6 +110,19 @@ const users = computed(() => query.data.value?.data ?? []);
 const total = computed(() => query.data.value?.page.total ?? 0);
 const loading = computed(() => query.isFetching.value);
 
+const pagination = computed(() =>
+  serverPagination({
+    page: page.value,
+    size: size.value,
+    total: total.value,
+    onChange: (nextPage, nextSize) => {
+      page.value = nextPage;
+      size.value = nextSize;
+    },
+    totalText: (n) => t('users.totalCount', { n }),
+  }),
+);
+
 watch(query.error, (error) => {
   if (error) message.error(error instanceof ApiError ? error.message : t('users.loadFailed'));
 });
@@ -134,15 +131,7 @@ const createOpen = ref(false);
 const editingUser = ref<UserVo | null>(null);
 const roleOpen = ref(false);
 const postOpen = ref(false);
-const policyOpen = ref(false);
-const loginPolicyOpen = ref(false);
 const activeUser = ref<UserVo | null>(null);
-
-const exporting = ref(false);
-const importing = ref(false);
-const dryRun = ref(false);
-const importOpen = ref(false);
-const importResult = ref<ImportResult | null>(null);
 
 const columns = computed(() => [
   { title: t('users.username'), dataIndex: 'username', key: 'username', width: 160 },
@@ -153,8 +142,8 @@ const columns = computed(() => [
   { title: t('users.phone'), dataIndex: 'phone', key: 'phone', width: 140 },
   { title: t('users.colStatus'), dataIndex: 'status', key: 'status', width: 100 },
   { title: t('users.colType'), dataIndex: 'isSuper', key: 'isSuper', width: 90 },
-  { title: t('users.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 190 },
-  { title: t('users.colActions'), key: 'actions', width: 170 },
+  { title: t('users.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 170, customRender: ({ text }: { text: string }) => formatDateTime(text) },
+  { title: t('users.colActions'), key: 'actions', width: 190, fixed: 'right' as const },
 ]);
 
 function statusText(status: UserVo['status']): string {
@@ -173,11 +162,6 @@ function onSearch(): void {
   page.value = 1;
   keyword.value = searchText.value;
   void queryClient.invalidateQueries({ queryKey: ['users'] });
-}
-
-function onTableChange(pagination: TablePaginationConfig): void {
-  page.value = pagination.current ?? 1;
-  size.value = pagination.pageSize ?? 20;
 }
 
 function openCreate(): void {
@@ -200,6 +184,31 @@ function openPosts(record: UserVo): void {
   postOpen.value = true;
 }
 
+/** 行内低频操作：危险操作不放进这里，仍留在行内独立按钮 + 二次确认。 */
+function moreActions(record: UserVo): RowAction[] {
+  return [
+    { key: 'roles', label: t('users.assignRoles'), disabled: record.isSuper },
+    { key: 'posts', label: t('users.posts') },
+    { key: 'unlock', label: t('users.unlock'), perm: PERMS.USER_EDIT },
+  ];
+}
+
+function onRowAction(record: UserVo, key: string): void {
+  if (key === 'roles') openRoles(record);
+  else if (key === 'posts') openPosts(record);
+  else if (key === 'unlock') confirmUnlock(record);
+}
+
+/** 解锁收进「更多」后，原来挂在按钮上的 popconfirm 要自己补回来。 */
+function confirmUnlock(record: UserVo): void {
+  Modal.confirm({
+    title: t('users.unlockConfirm'),
+    okText: t('common.confirm'),
+    cancelText: t('common.cancel'),
+    onOk: () => unlock(record),
+  });
+}
+
 function toggleStatus(record: UserVo): void {
   const next = record.status === 'active' ? 'disabled' : 'active';
   void http
@@ -209,10 +218,6 @@ function toggleStatus(record: UserVo): void {
       reload();
     })
     .catch((e) => message.error(e instanceof ApiError ? e.message : t('users.saveFailed')));
-}
-
-function downloadTemplate(): void {
-  window.open('/api/system/users/import-template', '_blank');
 }
 
 const unlockMutation = useMutation({
@@ -230,70 +235,8 @@ function unlock(record: UserVo): void {
   unlockMutation.mutate(record.id);
 }
 
-/** 异步导出用户列表：创建任务 → 轮询 → 下载。 */
-async function onExport(): Promise<void> {
-  exporting.value = true;
-  try {
-    const task = await http.post<ExportTaskVo>('/api/system/export-tasks', {
-      kind: 'system.users',
-      keyword: keyword.value.trim() || null,
-    });
-    for (let i = 0; i < 60; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      const pageData = await http.get<{ data: ExportTaskVo[] }>(
-        '/api/system/export-tasks?page=1&size=10',
-      );
-      const current = pageData.data.find((t) => t.id === task.id);
-      if (current?.status === 'success') {
-        window.open(`/api/system/export-tasks/${task.id}/download`, '_blank');
-        message.success(t('users.exportDone'));
-        return;
-      }
-      if (current?.status === 'failed') {
-        throw new ApiError('export.failed', current.error ?? t('users.exportFailed'), 500);
-      }
-    }
-    message.warning(t('users.exportPending'));
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('users.exportFailed'));
-  } finally {
-    exporting.value = false;
-  }
-}
-
-/** 导入用户：multipart 上传，返回逐行结果。 */
-async function onImport(options: UploadRequestOption): Promise<void> {
-  const body = new FormData();
-  body.append('file', options.file);
-
-  importing.value = true;
-  try {
-    const response = await fetch(`/api/system/users/import?dryRun=${dryRun.value ? 'true' : 'false'}`, {
-      method: 'POST',
-      body,
-      credentials: 'include',
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new ApiError(payload.code ?? 'import.failed', payload.detail ?? t('users.importFailed'), response.status);
-    }
-    importResult.value = payload.data as ImportResult;
-    importOpen.value = true;
-    options.onSuccess?.(payload);
-    await reload();
-  } catch (error) {
-    const err = error instanceof ApiError ? error : new ApiError('import.failed', t('users.importFailed'), 0);
-    message.error(err.message);
-    options.onError?.(err as unknown as Error);
-  } finally {
-    importing.value = false;
-  }
-}
-
 </script>
 
 <style scoped>
-.page { padding: 0; }
-.card-title { display: flex; align-items: center; gap: 8px; }
 .muted { color: #cbd5e1; }
 </style>

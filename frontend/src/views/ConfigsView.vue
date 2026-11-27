@@ -1,22 +1,23 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('configs.title')">
-      <template #extra>
-        <a-space>
-          <a-input-search
-            v-model:value="searchText"
-            :placeholder="t('configs.searchPlaceholder')"
-            allow-clear
-            style="width: 240px"
-            @search="onSearch"
-          />
-          <a-button v-perm="PERMS.CONFIG_EDIT" type="primary" @click="openCreate">
-            {{ t('configs.new') }}
-          </a-button>
-        </a-space>
+    <PageCard :title="t('configs.title')" :description="t('pages.configs')">
+      <template #filters>
+        <a-input-search
+          v-model:value="searchText"
+          :placeholder="t('configs.searchPlaceholder')"
+          allow-clear
+          style="width: 240px"
+          @search="onSearch"
+        />
       </template>
 
-      <a-table
+      <template #actions>
+        <a-button v-perm="PERMS.CONFIG_EDIT" type="primary" @click="openCreate">
+          {{ t('configs.new') }}
+        </a-button>
+      </template>
+
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="configs"
         :loading="loading"
@@ -50,7 +51,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <a-modal
       v-model:open="editOpen"
@@ -95,6 +96,8 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance, TablePaginationConfig } from 'ant-design-vue';
 import { ApiError, http } from '../api/client';
+import PageCard from '../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../components/layout/table';
 
 interface ConfigVo {
   id: string;
@@ -144,7 +147,7 @@ const columns = computed(() => [
   { title: t('configs.colValue'), dataIndex: 'value', key: 'value' },
   { title: t('configs.colVisible'), dataIndex: 'isPublic', key: 'isPublic', width: 110 },
   { title: t('configs.colUpdated'), dataIndex: 'updatedAt', key: 'updatedAt', width: 190 },
-  { title: t('configs.colActions'), key: 'actions', width: 90 },
+  { title: t('configs.colActions'), key: 'actions', width: 90, fixed: 'right' as const },
 ]);
 
 function onSearch(): void {
@@ -247,9 +250,6 @@ function onDelete(vo: ConfigVo): void {
 </script>
 
 <style scoped>
-.page {
-  padding: 0;
-}
 
 .hint {
   margin-left: 8px;

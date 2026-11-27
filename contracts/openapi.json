@@ -3604,6 +3604,7 @@
           "system"
         ],
         "summary": "通知列表（含当前用户已读状态）。",
+        "description": "默认只返回已发布通知，保证通知铃铛不会漏出草稿；\n通知公告管理页传 `status=all` 才能看到草稿，该参数需要 `system:notice:add` 权限。",
         "operationId": "list_notices",
         "parameters": [
           {
@@ -3627,6 +3628,24 @@
               "format": "int64",
               "minimum": 0
             }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "标题或正文模糊匹配",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "published（默认）/ draft / all",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3639,6 +3658,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "查询草稿需要发布权限"
           }
         }
       },
@@ -3755,6 +3777,52 @@
         "responses": {
           "200": {
             "description": "标记成功"
+          }
+        }
+      }
+    },
+    "/api/system/notices/{id}/status": {
+      "patch": {
+        "tags": [
+          "system"
+        ],
+        "summary": "切换通知状态（草稿 ↔ 已发布），需 `system:notice:add` 权限。",
+        "operationId": "update_notice_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "通知 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNoticeStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "切换成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NoticeVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "通知不存在"
           }
         }
       }
@@ -4072,6 +4140,17 @@
         ],
         "summary": "角色列表（当前租户）。",
         "operationId": "list_roles",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "角色编码/名称/描述模糊匹配",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "角色列表",
@@ -4383,7 +4462,19 @@
           "system"
         ],
         "summary": "在线会话列表（当前租户）。",
+        "description": "会话来自会话存储而非 SQL，因此关键字过滤在内存里做（租户内在线会话有限）。",
         "operationId": "list_sessions",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "登录名 / IP / User-Agent 模糊匹配",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "在线会话",
@@ -4431,6 +4522,26 @@
         ],
         "summary": "租户列表。",
         "operationId": "list_tenants",
+        "parameters": [
+          {
+            "name": "includeDeleted",
+            "in": "query",
+            "description": "是否包含已删除租户",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "租户编码或名称模糊匹配",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "租户列表",
@@ -7088,6 +7199,20 @@
                 "type": "string",
                 "description": "生命周期状态。"
               },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "客户来源（字典 customer_source）。"
+              },
+              "industry": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "所属行业（字典 industry）。"
+              },
               "ownerId": {
                 "type": "string",
                 "format": "uuid",
@@ -7787,6 +7912,7 @@
               "title",
               "content",
               "level",
+              "status",
               "publishedAt",
               "isRead"
             ],
@@ -7807,6 +7933,10 @@
               "level": {
                 "type": "string",
                 "description": "级别：info / success / warning / error。"
+              },
+              "status": {
+                "type": "string",
+                "description": "状态：draft（草稿）/ published（已发布）。\n草稿按权限隔离（需 `system:notice:add`），不是按发布者隔离；未读数固定只统计 published。"
               },
               "publishedAt": {
                 "type": "string",
@@ -8575,6 +8705,20 @@
                       "type": "string",
                       "description": "生命周期状态。"
                     },
+                    "source": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "客户来源（字典 customer_source）。"
+                    },
+                    "industry": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "所属行业（字典 industry）。"
+                    },
                     "ownerId": {
                       "type": "string",
                       "format": "uuid",
@@ -8952,6 +9096,7 @@
                     "title",
                     "content",
                     "level",
+                    "status",
                     "publishedAt",
                     "isRead"
                   ],
@@ -8972,6 +9117,10 @@
                     "level": {
                       "type": "string",
                       "description": "级别：info / success / warning / error。"
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "状态：draft（草稿）/ published（已发布）。\n草稿按权限隔离（需 `system:notice:add`），不是按发布者隔离；未读数固定只统计 published。"
                     },
                     "publishedAt": {
                       "type": "string",
@@ -13342,6 +13491,20 @@
             ],
             "description": "客户等级，默认 normal。"
           },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "客户来源（字典 customer_source）。"
+          },
+          "industry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "所属行业（字典 industry）。"
+          },
           "phone": {
             "type": [
               "string",
@@ -13541,6 +13704,13 @@
               "null"
             ],
             "description": "级别，默认 info。"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "初始状态：draft / published，默认 published。"
           }
         }
       },
@@ -13972,6 +14142,20 @@
           "status": {
             "type": "string",
             "description": "生命周期状态。"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "客户来源（字典 customer_source）。"
+          },
+          "industry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "所属行业（字典 industry）。"
           },
           "ownerId": {
             "type": "string",
@@ -14952,6 +15136,7 @@
           "title",
           "content",
           "level",
+          "status",
           "publishedAt",
           "isRead"
         ],
@@ -14972,6 +15157,10 @@
           "level": {
             "type": "string",
             "description": "级别：info / success / warning / error。"
+          },
+          "status": {
+            "type": "string",
+            "description": "状态：draft（草稿）/ published（已发布）。\n草稿按权限隔离（需 `system:notice:add`），不是按发布者隔离；未读数固定只统计 published。"
           },
           "publishedAt": {
             "type": "string",
@@ -16735,6 +16924,13 @@
               "null"
             ],
             "description": "是否包含已删除租户。"
+          },
+          "keyword": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "关键字：匹配租户编码或名称（可选）。"
           }
         }
       },
@@ -17296,6 +17492,20 @@
             ],
             "description": "生命周期状态。"
           },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "客户来源。"
+          },
+          "industry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "所属行业。"
+          },
           "phone": {
             "type": [
               "string",
@@ -17380,6 +17590,19 @@
               "null"
             ],
             "description": "备注。"
+          }
+        }
+      },
+      "UpdateNoticeStatusRequest": {
+        "type": "object",
+        "description": "通知状态变更请求。",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "目标状态：draft / published。"
           }
         }
       },

@@ -121,9 +121,6 @@ function reload(): void {
 </script>
 
 <style scoped>
-.page {
-  padding: 0;
-}
 
 .totals {
   margin-bottom: 24px;

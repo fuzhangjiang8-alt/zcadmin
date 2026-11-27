@@ -42,6 +42,7 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance } from 'ant-design-vue';
 import { ApiError, http } from '../../api/client';
+import { usePaymentMethod } from './usePaymentMethod';
 
 interface PaymentVo {
   id: string;
@@ -65,12 +66,8 @@ const contractOptions = computed(() =>
   contracts.value.map((c) => ({ label: `${c.contractNo} · ${c.name}`, value: c.id })),
 );
 
-const methodOptions = computed(() => [
-  { label: t('crm.methodTransfer'), value: 'transfer' },
-  { label: t('crm.methodAcceptance'), value: 'acceptance' },
-  { label: t('crm.methodCash'), value: 'cash' },
-  { label: t('crm.methodOther'), value: 'other' },
-]);
+/** 回款方式来自系统字典 payment_method，字典为空时由 composable 回退内置项。 */
+const { options: methodOptions } = usePaymentMethod();
 
 const form = reactive({
   contractId: undefined as string | undefined,

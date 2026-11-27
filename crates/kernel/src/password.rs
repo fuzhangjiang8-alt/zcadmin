@@ -58,7 +58,7 @@ pub fn verify_password(plain: &str, hash: &str) -> bool {
 
 /// 异步版密码哈希：在受控阻塞线程池中执行，并限制全局并发。
 ///
-/// 失败语义见 [`crate::blocking::run`]：过载时返回 `Busy`（调用方映射为 429）。
+/// 失败语义见 [`crate::blocking::run`]：过载时返回 `Busy`（映射为 503 Unavailable，不是 429）。
 pub async fn hash_password_async(plain: String) -> Result<String, crate::blocking::BlockingError> {
     crate::blocking::run(move || hash_password(&plain))
         .await?

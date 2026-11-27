@@ -55,6 +55,8 @@ pub(crate) fn router() -> Router<AppState> {
 pub struct TenantQuery {
     /// 是否包含已删除租户。
     pub include_deleted: Option<bool>,
+    /// 关键字：匹配租户编码或名称（可选）。
+    pub keyword: Option<String>,
 }
 
 /// 租户视图。
@@ -86,6 +88,10 @@ pub struct TenantVo {
     get,
     path = "/api/system/tenants",
     tag = "system",
+    params(
+        ("includeDeleted" = Option<bool>, Query, description = "是否包含已删除租户"),
+        ("keyword" = Option<String>, Query, description = "租户编码或名称模糊匹配")
+    ),
     responses((status = 200, description = "租户列表", body = ApiResponse<Vec<TenantVo>>))
 )]
 async fn list_tenants(
@@ -97,6 +103,11 @@ async fn list_tenants(
     require_platform(&user)?;
     require_perm(&user, crate::perms::TENANT_LIST)?;
     let include_deleted = q.include_deleted.unwrap_or(false);
+    let keyword = q
+        .keyword
+        .as_deref()
+        .map(|s| format!("%{}%", s.trim()))
+        .filter(|s| s != "%%");
     let rows: Vec<TenantVo> = sqlx::query_as(
         r#"
         SELECT t.id, t.code, t.name, t.status, t.created_at, t.max_users, t.max_storage_bytes,
@@ -106,10 +117,12 @@ async fn list_tenants(
                 WHERE f.tenant_id = t.id AND f.deleted_at IS NULL) AS storage_used
         FROM sys.sys_tenant t
         WHERE ($1::bool OR t.deleted_at IS NULL)
+          AND ($2::text IS NULL OR t.code ILIKE $2 OR t.name ILIKE $2)
         ORDER BY t.created_at, t.id
         "#,
     )
     .bind(include_deleted)
+    .bind(keyword.as_deref())
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;

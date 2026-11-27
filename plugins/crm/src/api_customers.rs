@@ -39,8 +39,8 @@ pub async fn list(
 
     let sql = format!(
         r#"
-        SELECT c.id, c.code, c.name, c.level, c.status, c.owner_id, c.dept_id,
-               c.phone, c.email, c.remark, c.created_at, c.updated_at
+        SELECT c.id, c.code, c.name, c.level, c.status, c.source, c.industry,
+               c.owner_id, c.dept_id, c.phone, c.email, c.remark, c.created_at, c.updated_at
         FROM crm.customer c
         WHERE c.deleted_at IS NULL
           AND c.tenant_id = $4
@@ -116,8 +116,8 @@ pub async fn get(
     crate::perm::require(&user, crate::perm::CUSTOMER_GET)?;
     let sql = format!(
         r#"
-        SELECT c.id, c.code, c.name, c.level, c.status, c.owner_id, c.dept_id,
-               c.phone, c.email, c.remark, c.created_at, c.updated_at
+        SELECT c.id, c.code, c.name, c.level, c.status, c.source, c.industry,
+               c.owner_id, c.dept_id, c.phone, c.email, c.remark, c.created_at, c.updated_at
         FROM crm.customer c
         WHERE c.id = $1 AND c.tenant_id = $2 AND c.deleted_at IS NULL
           {}

@@ -183,9 +183,6 @@ function reload(): void {
 </script>
 
 <style scoped>
-.page {
-  padding: 0;
-}
 
 .cards {
   margin-bottom: 8px;

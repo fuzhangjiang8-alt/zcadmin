@@ -1,7 +1,7 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('crm.contactsTitle')">
-      <template #extra>
+    <PageCard :title="t('crm.contactsTitle')" :description="t('pages.crmContacts')">
+      <template #actions>
         <a-space>
           <a-input-search
             v-model:value="searchText"
@@ -20,7 +20,7 @@
         </a-space>
       </template>
 
-      <a-table
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="contacts"
         :loading="loading"
@@ -54,7 +54,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <a-modal
       v-model:open="editOpen"
@@ -107,6 +107,8 @@ import type { FormInstance, TablePaginationConfig } from 'ant-design-vue';
 import { ApiError, http } from '../../api/client';
 import { useImport } from './useImport';
 import { useExport } from './useExport';
+import PageCard from '../../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../../components/layout/table';
 
 interface ContactVo {
   id: string;
@@ -174,7 +176,7 @@ const columns = computed(() => [
   { title: t('crm.colPhone'), dataIndex: 'phone', key: 'phone', width: 160 },
   { title: t('crm.email'), dataIndex: 'email', key: 'email' },
   { title: t('crm.colPrimary'), dataIndex: 'isPrimary', key: 'isPrimary', width: 90 },
-  { title: t('crm.colActions'), key: 'actions', width: 150 },
+  { title: t('crm.colActions'), key: 'actions', width: 150, fixed: 'right' as const },
 ]);
 
 const customerOptions = computed(() =>
@@ -292,6 +294,5 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.page { padding: 0; }
 .muted { color: #cbd5e1; }
 </style>

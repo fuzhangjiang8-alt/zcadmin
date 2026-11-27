@@ -6,43 +6,26 @@
 use axum::extract::{Path, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
-use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::auth::CurrentUser;
 use crate::error::AppError;
+use crate::extract::Query;
 use crate::response::ApiResponse;
 use crate::state::AppState;
 use crate::system_identity::require_perm;
 use crate::tenant::TenantTx;
 
+// DTO 在 system_role_types 里，这里重新导出，保持 crate::system_roles::RoleVo 等外部路径不变
+pub use crate::system_role_types::{
+    default_data_scope, CreateRoleRequest, RoleQuery, RoleVo, UpdateRoleRequest,
+};
+
 /// 角色路由（挂在 `/api/system` 下）。
-pub(crate) fn router() -> Router<AppState> {
+pub fn router() -> Router<AppState> {
     Router::new()
         .route("/roles", get(list_roles).post(create_role))
         .route("/roles/{id}", put(update_role).delete(delete_role))
-}
-
-/// 角色视图对象。
-#[derive(Debug, Serialize, FromRow, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct RoleVo {
-    /// 角色 id。
-    pub id: Uuid,
-    /// 角色编码，例如 super_admin。
-    pub code: String,
-    /// 角色名称。
-    pub name: String,
-    /// 描述。
-    pub description: Option<String>,
-    /// 数据范围：all / dept_and_child / custom / dept / self。
-    pub data_scope: String,
-    /// 是否内置角色。
-    pub is_system: bool,
-    /// 创建时间。
-    pub created_at: DateTime<Utc>,
 }
 
 /// 角色列表（当前租户）。
@@ -50,56 +33,34 @@ pub struct RoleVo {
     get,
     path = "/api/system/roles",
     tag = "system",
+    params(("keyword" = Option<String>, Query, description = "角色编码/名称/描述模糊匹配")),
     responses((status = 200, description = "角色列表", body = ApiResponse<Vec<RoleVo>>))
 )]
 async fn list_roles(
     State(_state): State<AppState>,
     user: CurrentUser,
     mut tx: TenantTx,
+    Query(query): Query<RoleQuery>,
 ) -> Result<ApiResponse<Vec<RoleVo>>, AppError> {
     require_perm(&user, crate::perms::ROLE_LIST)?;
+    let keyword = query
+        .keyword
+        .as_deref()
+        .map(|s| format!("%{}%", s.trim()))
+        .filter(|s| s != "%%");
     let rows = sqlx::query_as::<_, RoleVo>(
         "SELECT id, code, name, description, data_scope, is_system, created_at
-         FROM sys.sys_role WHERE tenant_id = $1 AND deleted_at IS NULL ORDER BY is_system DESC, created_at",
+         FROM sys.sys_role WHERE tenant_id = $1 AND deleted_at IS NULL
+           AND ($2::text IS NULL OR code ILIKE $2 OR name ILIKE $2 OR description ILIKE $2)
+         ORDER BY is_system DESC, created_at",
     )
     .bind(user.tenant_id)
+    .bind(keyword.as_deref())
     .fetch_all(&mut *tx)
     .await?;
 
     tx.commit().await?;
     Ok(ApiResponse::new(rows))
-}
-
-/// 创建角色请求体。
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateRoleRequest {
-    /// 角色编码，租户内唯一，例如 sales_manager。
-    pub code: String,
-    /// 角色名称。
-    pub name: String,
-    /// 描述。
-    pub description: Option<String>,
-    /// 数据范围，默认 self（最小权限）。
-    #[serde(default = "default_data_scope")]
-    pub data_scope: String,
-}
-
-/// 数据范围默认值：self。
-fn default_data_scope() -> String {
-    "self".to_string()
-}
-
-/// 更新角色请求体。
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateRoleRequest {
-    /// 角色名称。
-    pub name: String,
-    /// 描述。
-    pub description: Option<String>,
-    /// 数据范围：all / dept_and_child / custom / dept / self。
-    pub data_scope: String,
 }
 
 fn validate_data_scope(scope: &str) -> Result<(), AppError> {

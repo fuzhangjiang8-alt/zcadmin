@@ -16,7 +16,7 @@
     <a-row :gutter="16" style="margin-bottom: 16px">
       <a-col v-for="card in statCards" :key="card.key" :xs="12" :lg="6">
         <div class="stat-card" :style="{ '--accent': card.accent }">
-          <div class="stat-icon">{{ card.icon }}</div>
+          <div class="stat-icon"><component :is="card.icon" /></div>
           <div>
             <div class="stat-label">{{ card.label }}</div>
             <div class="stat-value">{{ card.value }}</div>
@@ -98,6 +98,7 @@
 
 import { computed, ref } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
+import { ApiOutlined, CheckCircleOutlined, SafetyCertificateOutlined, WarningOutlined } from '@ant-design/icons-vue';
 import type { TableColumnsType } from 'ant-design-vue';
 import { http } from '../api/client';
 import { useI18n } from 'vue-i18n';
@@ -161,10 +162,10 @@ const backendOk = computed(() => meQuery.isSuccess.value);
 const pluginOk = computed(() => pingQuery.isSuccess.value);
 
 const statCards = computed(() => [
-  { key: 'plugins', icon: '🧩', label: t('home.activePlugins'), value: enabledPlugins.value.length, accent: '#6366f1' },
-  { key: 'perms', icon: '🛡️', label: t('home.permCount'), value: permissions.value.length, accent: '#0ea5e9' },
-  { key: 'success', icon: '✅', label: t('home.successLogin'), value: risk.value.success, accent: '#22c55e' },
-  { key: 'failed', icon: '⚠️', label: t('home.failedLogin'), value: risk.value.failed, accent: '#f59e0b' },
+  { key: 'plugins', icon: ApiOutlined, label: t('home.activePlugins'), value: enabledPlugins.value.length, accent: '#4f46e5' },
+  { key: 'perms', icon: SafetyCertificateOutlined, label: t('home.permCount'), value: permissions.value.length, accent: '#0284c7' },
+  { key: 'success', icon: CheckCircleOutlined, label: t('home.successLogin'), value: risk.value.success, accent: '#059669' },
+  { key: 'failed', icon: WarningOutlined, label: t('home.failedLogin'), value: risk.value.failed, accent: '#d97706' },
 ]);
 const riskVisible = computed(
   () => permissions.value.includes('*') || permissions.value.includes('system:audit:list'),
@@ -212,15 +213,14 @@ function loadRisk(): void {
   gap: 12px;
   padding: 22px 26px;
   margin-bottom: 16px;
-  border-radius: 14px;
+  border-radius: var(--ad-radius-md);
   color: #f8fafc;
-  background:
-    radial-gradient(420px 200px at 90% 10%, rgb(99 102 241 / 40%), transparent 60%),
-    linear-gradient(120deg, #312e81 0%, #4338ca 55%, #0c4a6e 100%);
-  box-shadow: 0 12px 32px rgb(49 46 129 / 28%);
+  /* 单色相渐变：原来靛蓝→青绿的三色渐变会把中间段压成脏灰紫 */
+  background: linear-gradient(120deg, #312e81 0%, #4338ca 100%);
+  box-shadow: 0 12px 32px -14px rgb(49 46 129 / 55%);
 }
 .hero-title { margin: 0; font-size: 22px; font-weight: 700; color: #fff; }
-.hero-sub { margin: 4px 0 0; font-size: 13px; color: #c7d2fe; }
+.hero-sub { margin: 4px 0 0; font-size: 13px; color: #ccd2fb; }
 
 /* ---- 指标卡 ---- */
 .stat-card {
@@ -228,9 +228,9 @@ function loadRisk(): void {
   align-items: center;
   gap: 14px;
   padding: 16px 18px;
-  border-radius: 12px;
-  background: #fff;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--ad-radius-md);
+  background: var(--ad-color-surface);
+  border: 1px solid var(--ad-border);
   box-shadow: var(--ad-shadow-card);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
@@ -243,11 +243,13 @@ function loadRisk(): void {
   align-items: center;
   justify-content: center;
   font-size: 20px;
-  border-radius: 10px;
+  border-radius: var(--ad-radius-sm);
+  /* 图标取主色、底色取主色 12% 的浅底，比原来的 emoji 更统一 */
+  color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, #fff);
 }
-.stat-label { font-size: 12px; color: #64748b; }
-.stat-value { font-size: 22px; font-weight: 700; color: #0f172a; }
+.stat-label { font-size: 12px; color: var(--ad-color-text-secondary); }
+.stat-value { font-size: 22px; font-weight: 700; color: var(--ad-color-text); }
 
 .section-title {
   margin-bottom: 8px;

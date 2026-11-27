@@ -2,30 +2,45 @@
    全局基础样式与设计令牌
    只放「重置 + 设计变量 + 全局皮肤微调」，组件样式一律写在组件内的 scoped style，
    防止全局污染（这是多人/多插件协作的基本纪律）。
+
+   配色原则：一个品牌色（靛蓝）+ 一套低饱和冷灰 + 语义色；
+   组件级主色由 theme.ts 的 antd 令牌统一，这里不再逐个组件覆盖颜色，
+   否则会出现「按钮靛蓝、链接默认蓝」的两种蓝紫混用。
    ========================================================================== */
 
 :root {
-  /* Design Token：品牌色（靛蓝系） */
-  --ad-color-primary: #6366f1;
-  --ad-color-primary-deep: #4f46e5;
-  --ad-color-bg: #f1f5f9;
-  --ad-color-text: #0f172a;
-  --ad-color-text-secondary: #64748b;
+  /* ---- 品牌色（靛蓝 600 / 700）：白底对比度足够，hover 走深一档 ---- */
+  --ad-color-primary: #4f46e5;
+  --ad-color-primary-deep: #4338ca;
+  --ad-color-primary-soft: #eef0ff;
 
-  /* 侧边栏深色主题 */
-  --ad-sider-bg: #0f172a;
-  --ad-sider-item: #94a3b8;
-  --ad-sider-active: #eef2ff;
+  /* ---- 中性色：低饱和冷灰，避免整页发蓝发脏 ---- */
+  --ad-color-bg: #f5f6f8;
+  --ad-color-surface: #fff;
+  --ad-border: #e6e9ef;
+  --ad-border-strong: #d8dde6;
+  --ad-color-text: #1b2230;
+  --ad-color-text-secondary: #667085;
+  --ad-color-text-tertiary: #98a2b3;
 
-  /* Design Token：间距（4px 栅格） */
+  /* ---- 侧栏：深海军蓝，去掉了原来的紫色径向光晕 ---- */
+  --ad-sider-bg: #151b2b;
+  --ad-sider-item: #9aa4b8;
+  --ad-sider-item-hover-bg: #1f2739;
+
+  /* ---- 布局骨架（侧栏与顶栏共用同一高度，避免出现 2px 错位） ---- */
+  --ad-header-h: 60px;
+
+  /* ---- 间距（4px 栅格） ---- */
   --ad-space-sm: 8px;
   --ad-space-md: 16px;
   --ad-space-lg: 24px;
 
-  /* Design Token：圆角与阴影 */
-  --ad-radius-md: 10px;
-  --ad-shadow-card: 0 1px 2px rgb(15 23 42 / 4%), 0 4px 16px rgb(15 23 42 / 5%);
-  --ad-shadow-hover: 0 8px 24px rgb(15 23 42 / 10%);
+  /* ---- 圆角与阴影：低透明度 + 大扩散，避免「贴纸」感 ---- */
+  --ad-radius-sm: 8px;
+  --ad-radius-md: 12px;
+  --ad-shadow-card: 0 1px 2px rgb(16 24 40 / 4%), 0 8px 24px -12px rgb(16 24 40 / 10%);
+  --ad-shadow-hover: 0 12px 32px -12px rgb(16 24 40 / 18%);
 }
 
 * {
@@ -44,9 +59,9 @@ body {
     -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', sans-serif;
   color: var(--ad-color-text);
-  background:
-    radial-gradient(1200px 600px at 100% -10%, rgb(99 102 241 / 7%), transparent 60%),
-    var(--ad-color-bg);
+  /* 纯色底：原来的径向渐变在大屏上只会把背景染浑，不增加层次 */
+  background: var(--ad-color-bg);
+  -webkit-font-smoothing: antialiased;
   /* 关闭移动端点击高亮，避免按钮闪烁 */
   -webkit-tap-highlight-color: transparent;
 }
@@ -54,53 +69,39 @@ body {
 code {
   padding: 1px 6px;
   border-radius: 4px;
-  background: #eef2ff;
+  background: var(--ad-color-primary-soft);
   color: var(--ad-color-primary-deep);
   font-family: 'JetBrains Mono', Consolas, monospace;
   font-size: 12px;
 }
 
-/* ---------- AntD 全局皮肤微调（轻量覆盖，不引入主题包） ---------- */
+/* ---------- AntD 全局皮肤微调（主色/圆角走 theme.ts，这里只补版式细节） ---------- */
 
-/* 主色统一为品牌靛蓝 */
-.ant-btn-primary,
-.ant-btn-primary:not(:disabled):hover {
-  background: var(--ad-color-primary);
-  border-color: var(--ad-color-primary);
+/* 折叠态侧栏的二级菜单浮层渲染在 body 上，不在布局组件的作用域内，
+   不在这里补一条就会和侧栏内的选中态一蓝一靛。 */
+.ant-menu-submenu-popup.ant-menu-dark .ant-menu {
+  background: var(--ad-sider-bg);
 }
-.ant-btn-primary:not(:disabled):hover {
-  background: var(--ad-color-primary-deep);
-  box-shadow: 0 4px 12px rgb(99 102 241 / 30%);
-}
-.ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) {
-  background: var(--ad-color-primary);
-  border-color: var(--ad-color-primary);
-}
-.ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled):hover {
-  background: var(--ad-color-primary-deep);
-}
-.ant-menu-item-selected {
-  background: rgb(99 102 241 / 10%);
-}
-.ant-pagination-item-active {
-  border-color: var(--ad-color-primary);
-}
-.ant-pagination-item-active a {
-  color: var(--ad-color-primary);
-}
-.ant-switch-checked {
+.ant-menu-submenu-popup.ant-menu-dark .ant-menu-item-selected {
+  color: #fff;
   background: var(--ad-color-primary);
 }
 
-/* 卡片：统一圆角 + 柔影 + 悬浮反馈 */
+/* 下拉触发按钮内的箭头：与文案保持 4px 间距，字号比正文小一号 */
+.btn-caret {
+  margin-inline-start: 4px;
+  font-size: 10px;
+}
+
+/* 卡片：统一圆角 + 柔影 */
 .ant-card {
   border-radius: var(--ad-radius-md);
   box-shadow: var(--ad-shadow-card);
-  border: 1px solid rgb(226 232 240 / 60%);
+  border: 1px solid var(--ad-border);
   transition: box-shadow 0.25s ease;
 }
 .ant-card-head {
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid #f1f3f7;
   min-height: 48px;
 }
 .ant-card-head-title {
@@ -110,12 +111,22 @@ code {
 
 /* 表格：表头浅底色 + 行悬浮 */
 .ant-table-thead > tr > th {
-  background: #f8fafc !important;
+  background: #fafbfc !important;
   font-weight: 600;
-  color: #334155;
+  color: #3d4757;
 }
 .ant-table-tbody > tr:hover > td {
-  background: #f8faff !important;
+  background: #f8f9fc !important;
+}
+
+/* 固定列必须有实心底色：否则横向滚动时下层单元格会从固定列里透出来 */
+.ant-table-tbody > tr > td.ant-table-cell-fix-left,
+.ant-table-tbody > tr > td.ant-table-cell-fix-right {
+  background: #fff;
+}
+.ant-table-thead > tr > th.ant-table-cell-fix-left,
+.ant-table-thead > tr > th.ant-table-cell-fix-right {
+  background: #fafbfc !important;
 }
 
 /* 滚动条美化 */
@@ -124,11 +135,11 @@ code {
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #cfd5df;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #aab2c0;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -140,8 +151,8 @@ code {
   border-radius: var(--ad-radius-md);
 }
 
-/* 页面入场动效：路由切换时内容轻微上浮淡入 */
-.content > * {
+/* 页面入场动效：路由切换时内容轻微上浮淡入（`.content-inner` 见 LayoutView） */
+.content-inner > * {
   animation: page-in 0.25s ease;
 }
 @keyframes page-in {
@@ -152,5 +163,11 @@ code {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content-inner > * {
+    animation: none;
   }
 }

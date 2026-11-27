@@ -2,12 +2,30 @@
   <div class="page">
     <AuditLogTable ref="logTable" @detail="openDetail">
       <template #actions>
-        <a-button v-perm="PERMS.AUDIT_ALERT" @click="openAlertConfig">{{ t('audit.alertSettings') }}</a-button>
-        <a-button v-perm="PERMS.AUDIT_ALERT" @click="webhookOpen = true">Webhook</a-button>
-        <a-button v-perm="PERMS.AUDIT_ALERT" @click="rulesOpen = true">{{ t('audit.rulesManage') }}</a-button>
-        <a-button v-perm="PERMS.AUDIT_ALERT" @click="ruleTestOpen = true">{{ t('audit.ruleTest') }}</a-button>
-        <a-button v-perm="PERMS.AUDIT_ALERT" @click="openDelivery('dead')">{{ t('audit.deadLetters') }}</a-button>
-        <a-button v-perm="PERMS.AUDIT_ALERT" @click="openDelivery('deliveries')">{{ t('audit.deliveryDead') }}</a-button>
+        <a-dropdown :trigger="['click']" placement="bottomRight">
+          <a-button v-perm="PERMS.AUDIT_ALERT">
+            {{ t('audit.alertMenu') }}<DownOutlined class="btn-caret" />
+          </a-button>
+          <template #overlay>
+            <a-menu @click="onAlertMenu">
+              <a-menu-item key="config">{{ t('audit.alertSettings') }}</a-menu-item>
+              <a-menu-item key="rules">{{ t('audit.rulesManage') }}</a-menu-item>
+              <a-menu-item key="ruleTest">{{ t('audit.ruleTest') }}</a-menu-item>
+              <a-menu-item key="webhook">Webhook</a-menu-item>
+            </a-menu>
+          </template>
+        </a-dropdown>
+        <a-dropdown :trigger="['click']" placement="bottomRight">
+          <a-button v-perm="PERMS.AUDIT_ALERT">
+            {{ t('audit.deliveryMenu') }}<DownOutlined class="btn-caret" />
+          </a-button>
+          <template #overlay>
+            <a-menu @click="onDeliveryMenu">
+              <a-menu-item key="dead">{{ t('audit.deadLetters') }}</a-menu-item>
+              <a-menu-item key="deliveries">{{ t('audit.deliveryDead') }}</a-menu-item>
+            </a-menu>
+          </template>
+        </a-dropdown>
         <a-button v-perm="PERMS.AUDIT_LIST" @click="openDelivery('stats')">{{ t('audit.deliveryStats') }}</a-button>
         <a-button v-perm="PERMS.AUDIT_ALERT" @click="snapshotsOpen = true">{{ t('audit.snapshots') }}</a-button>
         <a-button v-perm="PERMS.AUDIT_LIST" @click="exportConfig">{{ t('audit.exportConfig') }}</a-button>
@@ -89,6 +107,7 @@
 import { computed, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
+import { DownOutlined } from '@ant-design/icons-vue';
 import { ApiError, http } from '../api/client';
 import { PERMS } from '../permissions';
 import AuditAlertRulesModal from '../features/audit/AuditAlertRulesModal.vue';
@@ -166,6 +185,18 @@ function openDelivery(tab: 'stats' | 'deliveries' | 'dead'): void {
   deliveryOpen.value = true;
 }
 
+/** 告警相关入口收在「告警」下拉里，减少工具栏按钮数量。 */
+function onAlertMenu({ key }: { key: string }): void {
+  if (key === 'config') void openAlertConfig();
+  else if (key === 'rules') rulesOpen.value = true;
+  else if (key === 'ruleTest') ruleTestOpen.value = true;
+  else if (key === 'webhook') webhookOpen.value = true;
+}
+
+function onDeliveryMenu({ key }: { key: string }): void {
+  if (key === 'dead' || key === 'deliveries') openDelivery(key);
+}
+
 // ---- 配置导入导出 ----
 const snapshotsOpen = ref(false);
 const { t } = useI18n();
@@ -233,9 +264,6 @@ async function confirmImport(): Promise<void> {
 </script>
 
 <style scoped>
-.page {
-  padding: 0;
-}
 
 .muted {
   color: #94a3b8;

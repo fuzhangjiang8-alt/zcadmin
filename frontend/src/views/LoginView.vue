@@ -34,7 +34,7 @@
               <a-input-password
                 v-model:value="form.password"
                 size="large"
-                placeholder="admin123456"
+                :placeholder="t('login.passwordHint')"
                 autocomplete="current-password"
               />
             </a-form-item>
@@ -110,9 +110,15 @@ async function onSubmit(): Promise<void> {
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
     await router.replace(redirect);
   } catch (error) {
-    // 统一错误展示：后端已经给出人类可读文案
-    errorMessage.value =
-      error instanceof ApiError ? error.message : t('login.loginFailed');
+    // 登录接口的 401 只可能是「凭证不对」或「连续失败被临时锁定」。
+    // 后端为了不泄露账号是否存在，统一返回 sys.auth.unauthorized（文案是「未认证或会话已过期」），
+    // 直接展示会让人误以为会话过期，这里换成登录场景专属提示。
+    if (error instanceof ApiError && error.status === 401) {
+      errorMessage.value = t('login.badCredentials');
+    } else {
+      errorMessage.value =
+        error instanceof ApiError ? error.message : t('login.loginFailed');
+    }
   } finally {
     loading.value = false;
   }
@@ -127,9 +133,8 @@ async function onSubmit(): Promise<void> {
   justify-content: center;
   padding: 24px;
   background:
-    radial-gradient(900px 480px at 15% 10%, rgb(99 102 241 / 18%), transparent 60%),
-    radial-gradient(700px 420px at 85% 90%, rgb(14 165 233 / 14%), transparent 55%),
-    #0f172a;
+    radial-gradient(880px 520px at 18% 0%, rgb(79 70 229 / 22%), transparent 62%),
+    #0e1420;
 }
 
 /* ---- 分栏外壳 ---- */
@@ -140,7 +145,7 @@ async function onSubmit(): Promise<void> {
   border-radius: 20px;
   overflow: hidden;
   background: #fff;
-  box-shadow: 0 32px 80px rgb(2 6 23 / 45%);
+  box-shadow: 0 24px 64px rgb(2 6 23 / 35%);
   animation: shell-in 0.5s ease;
 }
 @keyframes shell-in {
@@ -154,8 +159,7 @@ async function onSubmit(): Promise<void> {
   padding: 56px 44px;
   color: #e2e8f0;
   background:
-    radial-gradient(400px 260px at 80% 0%, rgb(99 102 241 / 40%), transparent 60%),
-    linear-gradient(160deg, #1e1b4b 0%, #312e81 55%, #0c4a6e 100%);
+    linear-gradient(160deg, #312e81 0%, #1e1b4b 100%);
 }
 .brand-badge {
   width: 52px;
@@ -167,8 +171,8 @@ async function onSubmit(): Promise<void> {
   font-size: 26px;
   font-weight: 800;
   color: #fff;
-  background: linear-gradient(135deg, #818cf8, #22d3ee);
-  box-shadow: 0 10px 28px rgb(99 102 241 / 50%);
+  background: linear-gradient(135deg, #6366f1, #4338ca);
+  box-shadow: 0 10px 28px rgb(79 70 229 / 40%);
   margin-bottom: 24px;
 }
 .brand-title {
@@ -180,7 +184,7 @@ async function onSubmit(): Promise<void> {
 .brand-desc {
   margin: 0 0 32px;
   font-size: 14px;
-  color: #c7d2fe;
+  color: #c3c8f5;
   line-height: 1.7;
 }
 .brand-points {
@@ -193,7 +197,7 @@ async function onSubmit(): Promise<void> {
   padding-left: 20px;
   margin-bottom: 14px;
   font-size: 13px;
-  color: #cbd5e1;
+  color: #bfc6dd;
   line-height: 1.6;
 }
 .brand-points li::before {
@@ -204,7 +208,7 @@ async function onSubmit(): Promise<void> {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #818cf8, #22d3ee);
+  background: #818cf8;
 }
 
 /* ---- 右侧表单区 ---- */
@@ -222,11 +226,11 @@ async function onSubmit(): Promise<void> {
   margin: 0;
   font-size: 22px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--ad-color-text);
 }
 .form-subtitle {
   margin: 4px 0 24px;
-  color: #64748b;
+  color: var(--ad-color-text-secondary);
   font-size: 13px;
 }
 .submit-btn {

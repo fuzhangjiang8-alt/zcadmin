@@ -13,42 +13,38 @@
       </a-col>
     </a-row>
 
-    <a-card :bordered="false">
-      <template #title>
-        <div class="card-title">
-          <span>{{ t('workflow.title') }}</span>
-          <a-tag color="blue">{{ t('workflow.totalCount', { n: total }) }}</a-tag>
-        </div>
+    <PageCard :title="t('workflow.title')" :description="t('pages.workflow')">
+      <template #filters>
+        <a-tag color="blue">{{ t('workflow.totalCount', { n: total }) }}</a-tag>
+        <a-select v-model:value="statusFilter" style="width: 120px" allow-clear :placeholder="t('workflow.allStatus')" @change="onFilterChange">
+          <a-select-option value="pending">{{ t('workflow.statusPending') }}</a-select-option>
+          <a-select-option value="approved">{{ t('workflow.statusApproved') }}</a-select-option>
+          <a-select-option value="rejected">{{ t('workflow.statusRejected') }}</a-select-option>
+          <a-select-option value="cancelled">{{ t('workflow.statusCancelled') }}</a-select-option>
+        </a-select>
+        <a-select v-model:value="bizTypeFilter" style="width: 130px" allow-clear :placeholder="t('workflow.allBizTypes')" @change="onFilterChange">
+          <a-select-option value="contract">{{ t('workflow.typeContract') }}</a-select-option>
+          <a-select-option value="discount">{{ t('workflow.typeDiscount') }}</a-select-option>
+          <a-select-option value="refund">{{ t('workflow.typeRefund') }}</a-select-option>
+          <a-select-option value="general">{{ t('workflow.typeGeneral') }}</a-select-option>
+        </a-select>
+        <a-input-search
+          v-model:value="keyword"
+          :placeholder="t('workflow.searchPlaceholder')"
+          allow-clear
+          style="width: 210px"
+          @search="onFilterChange"
+        />
       </template>
 
-      <template #extra>
-        <a-space>
-          <a-select v-model:value="statusFilter" style="width: 120px" allow-clear :placeholder="t('workflow.allStatus')" @change="onFilterChange">
-            <a-select-option value="pending">{{ t('workflow.statusPending') }}</a-select-option>
-            <a-select-option value="approved">{{ t('workflow.statusApproved') }}</a-select-option>
-            <a-select-option value="rejected">{{ t('workflow.statusRejected') }}</a-select-option>
-            <a-select-option value="cancelled">{{ t('workflow.statusCancelled') }}</a-select-option>
-          </a-select>
-          <a-select v-model:value="bizTypeFilter" style="width: 130px" allow-clear :placeholder="t('workflow.allBizTypes')" @change="onFilterChange">
-            <a-select-option value="contract">{{ t('workflow.typeContract') }}</a-select-option>
-            <a-select-option value="discount">{{ t('workflow.typeDiscount') }}</a-select-option>
-            <a-select-option value="refund">{{ t('workflow.typeRefund') }}</a-select-option>
-            <a-select-option value="general">{{ t('workflow.typeGeneral') }}</a-select-option>
-          </a-select>
-          <a-input-search
-            v-model:value="keyword"
-            :placeholder="t('workflow.searchPlaceholder')"
-            allow-clear
-            style="width: 210px"
-            @search="onFilterChange"
-          />
-          <a-button v-perm="PERMS.REQUEST_ADD" type="primary" @click="createOpen = true">
-            {{ t('workflow.createBtn') }}
-          </a-button>
-        </a-space>
+      <template #actions>
+        <a-button v-perm="PERMS.REQUEST_ADD" type="primary" @click="createOpen = true">
+          {{ t('workflow.createBtn') }}
+        </a-button>
       </template>
 
       <a-table
+        v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="rows"
         :loading="isFetching"
@@ -85,7 +81,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <a-modal v-model:open="createOpen" :title="t('workflow.modalCreateTitle')" :confirm-loading="creating" @ok="submitCreate">
       <a-form layout="vertical">
@@ -127,6 +123,8 @@ import type { TablePaginationConfig } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { http } from '../../api/client';
 import { PERMS } from '../../permissions';
+import PageCard from '../../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../../components/layout/table';
 
 interface WorkflowRequestVo {
   id: string;
@@ -205,7 +203,7 @@ const columns = computed(() => [
   { title: t('workflow.colStatus'), dataIndex: 'status', key: 'status', width: 100 },
   { title: t('workflow.colDecisionNote'), dataIndex: 'decisionNote', key: 'decisionNote', width: 160 },
   { title: t('workflow.colCreatedAt'), dataIndex: 'createdAt', key: 'createdAt', width: 170 },
-  { title: t('workflow.colActions'), key: 'actions', width: 170 },
+  { title: t('workflow.colActions'), key: 'actions', width: 170, fixed: 'right' as const },
 ]);
 
 function statusColor(status: string): string {

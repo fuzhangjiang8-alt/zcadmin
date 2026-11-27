@@ -1,22 +1,23 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('posts.title')">
-      <template #extra>
-        <a-space>
-          <a-input-search
-            v-model:value="searchText"
-            :placeholder="t('posts.searchPlaceholder')"
-            allow-clear
-            style="width: 240px"
-            @search="onSearch"
-          />
-          <a-button v-perm="PERMS.POST_ADD" type="primary" @click="openCreate">
-            {{ t('posts.new') }}
-          </a-button>
-        </a-space>
+    <PageCard :title="t('posts.title')" :description="t('pages.posts')">
+      <template #filters>
+        <a-input-search
+          v-model:value="searchText"
+          :placeholder="t('posts.searchPlaceholder')"
+          allow-clear
+          style="width: 240px"
+          @search="onSearch"
+        />
       </template>
 
-      <a-table
+      <template #actions>
+        <a-button v-perm="PERMS.POST_ADD" type="primary" @click="openCreate">
+          {{ t('posts.new') }}
+        </a-button>
+      </template>
+
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="posts"
         :loading="loading"
@@ -50,7 +51,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <a-modal
       v-model:open="editOpen"
@@ -93,6 +94,8 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance, TablePaginationConfig } from 'ant-design-vue';
 import { ApiError, http } from '../api/client';
+import PageCard from '../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../components/layout/table';
 
 interface PostVo {
   id: string;
@@ -146,7 +149,7 @@ const columns = computed(() => [
   { title: t('posts.colSort'), dataIndex: 'sort', key: 'sort', width: 80 },
   { title: t('posts.colStatus'), dataIndex: 'status', key: 'status', width: 100 },
   { title: t('posts.colRemark'), dataIndex: 'remark', key: 'remark' },
-  { title: t('posts.colActions'), key: 'actions', width: 150 },
+  { title: t('posts.colActions'), key: 'actions', width: 150, fixed: 'right' as const },
 ]);
 
 function onSearch(): void {
@@ -243,8 +246,3 @@ function onDelete(vo: PostVo): void {
 }
 </script>
 
-<style scoped>
-.page {
-  padding: 0;
-}
-</style>

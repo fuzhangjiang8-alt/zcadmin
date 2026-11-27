@@ -1,31 +1,33 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('tenants.title')">
-      <template #extra>
-        <a-space>
-          <a-switch
-            v-model:checked="showDeleted"
-            :checked-children="t('tenants.includeDeleted')"
-            :un-checked-children="t('tenants.onlyActive')"
-            @change="onToggleDeleted"
-          />
-          <a-button v-perm="PERMS.TENANT_LIST" @click="billsOpen = true">{{ t('tenants.bills') }}</a-button>
-          <a-button v-perm="PERMS.TENANT_LIST" @click="reconOpen = true">{{ t('tenants.recon') }}</a-button>
-          <a-button v-perm="PERMS.TENANT_LIST" @click="exportBills">{{ t('tenants.exportBills') }}</a-button>
-          <a-button v-perm="PERMS.TENANT_LIST" @click="exportBillsXlsx">{{ t('tenants.exportExcel') }}</a-button>
-          <a-popconfirm
-            :title="t('tenants.purgeConfirm')"
-            @confirm="purgeTenants"
-          >
-            <a-button v-perm="PERMS.TENANT_DELETE" danger>{{ t('tenants.purge') }}</a-button>
-          </a-popconfirm>
-          <a-button v-perm="PERMS.TENANT_ADD" type="primary" @click="createOpen = true">
-            {{ t('tenants.new') }}
-          </a-button>
-        </a-space>
+    <PageCard :title="t('tenants.title')" :description="t('pages.tenants')">
+      <template #filters>
+        <a-input-search
+          v-model:value="searchText"
+          :placeholder="t('tenants.searchPlaceholder')"
+          allow-clear
+          style="width: 260px"
+          @search="onSearch"
+        />
+        <a-switch
+          v-model:checked="showDeleted"
+          :checked-children="t('tenants.includeDeleted')"
+          :un-checked-children="t('tenants.onlyActive')"
+          @change="onToggleDeleted"
+        />
       </template>
 
-      <a-table :data-source="tenants" :columns="columns" :loading="loading" row-key="id">
+      <template #actions>
+        <TenantsBillingMenu @bills="billsOpen = true" @recon="reconOpen = true" />
+        <a-popconfirm :title="t('tenants.purgeConfirm')" @confirm="purgeTenants">
+          <a-button v-perm="PERMS.TENANT_DELETE" danger>{{ t('tenants.purge') }}</a-button>
+        </a-popconfirm>
+        <a-button v-perm="PERMS.TENANT_ADD" type="primary" @click="createOpen = true">
+          {{ t('tenants.new') }}
+        </a-button>
+      </template>
+
+      <a-table v-bind="TABLE_PROPS" :data-source="tenants" :columns="columns" :loading="loading" row-key="id">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 'active' ? 'green' : record.status === 'suspended' ? 'red' : 'default'">
@@ -33,22 +35,18 @@
             </a-tag>
           </template>
           <template v-else-if="column.key === 'userCount'">
-            <a-progress
-              v-if="record.maxUsers > 0"
-              :percent="percent(record.userCount, record.maxUsers)"
-              size="small"
-              :format="() => `${record.userCount}/${record.maxUsers}`"
+            <TenantQuotaCell
+              :used="record.userCount"
+              :max="record.maxUsers"
+              :text="`${record.userCount} / ${record.maxUsers > 0 ? record.maxUsers : t('tenants.unlimited')}`"
             />
-            <span v-else>{{ record.userCount }} / {{ t('tenants.unlimited') }}</span>
           </template>
           <template v-else-if="column.key === 'storageUsed'">
-            <a-progress
-              v-if="record.maxStorageBytes > 0"
-              :percent="percent(record.storageUsed, record.maxStorageBytes)"
-              size="small"
-              :format="() => storageText(record)"
+            <TenantQuotaCell
+              :used="record.storageUsed"
+              :max="record.maxStorageBytes"
+              :text="storageText(record)"
             />
-            <span v-else>{{ storageText(record) }} / {{ t('tenants.unlimited') }}</span>
           </template>
           <template v-else-if="column.key === 'actions'">
             <a-button
@@ -64,36 +62,19 @@
               <a-button v-perm="PERMS.TENANT_LIST" type="link" size="small" @click="openDetail(record)">
                 {{ t('tenants.detail') }}
               </a-button>
-              <a-button v-perm="PERMS.TENANT_LIST" type="link" size="small" @click="quickLogin(record)">
-                {{ t('tenants.login') }}
-              </a-button>
-              <a-button v-perm="PERMS.TENANT_EDIT" type="link" size="small" @click="openBilling(record)">
-                {{ t('tenants.billing') }}
-              </a-button>
-              <a-button v-perm="PERMS.TENANT_EDIT" type="link" size="small" @click="openQuota(record)">
-                {{ t('tenants.quota') }}
-              </a-button>
+              <RowMoreActions
+                :items="moreActions(record)"
+                :text="t('common.more')"
+                @select="(key) => onRowAction(record, key)"
+              />
               <a-popconfirm :title="t('tenants.deleteConfirm')" @confirm="deleteTenant(record)">
                 <a-button v-perm="PERMS.TENANT_DELETE" type="link" size="small" danger>{{ t('tenants.delete') }}</a-button>
-              </a-popconfirm>
-              <a-popconfirm
-                :title="record.status === 'active' ? t('tenants.disableConfirm') : t('tenants.enableConfirm')"
-                @confirm="toggleStatus(record)"
-              >
-                <a-button
-                  v-perm="PERMS.TENANT_EDIT"
-                  type="link"
-                  size="small"
-                  :danger="record.status === 'active'"
-                >
-                  {{ record.status === 'active' ? t('tenants.disable') : t('tenants.enable') }}
-                </a-button>
               </a-popconfirm>
             </template>
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <TenantCreateModal v-model:open="createOpen" @saved="reload" />
     <TenantDetailModal v-model:open="detailOpen" :tenant="activeTenant" />
@@ -114,10 +95,11 @@
 
 import { computed, ref, watch } from 'vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { message } from 'ant-design-vue';
+import { message, Modal } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../api/client';
 import { PERMS } from '../permissions';
+import TenantsBillingMenu from '../features/tenants/TenantsBillingMenu.vue';
 import TenantBillsModal from '../features/tenants/TenantBillsModal.vue';
 import TenantBillingModal from '../features/tenants/TenantBillingModal.vue';
 import TenantCreateModal from '../features/tenants/TenantCreateModal.vue';
@@ -126,15 +108,28 @@ import TenantQuotaModal from '../features/tenants/TenantQuotaModal.vue';
 import TenantReconModal from '../features/tenants/TenantReconModal.vue';
 import { storageText } from '../features/tenants/types';
 import type { TenantVo } from '../features/tenants/types';
+import PageCard from '../components/layout/PageCard.vue';
+import RowMoreActions from '../components/layout/RowMoreActions.vue';
+import { TABLE_PROPS } from '../components/layout/table';
+import { formatDateTime } from '../utils/datetime';
+import TenantQuotaCell from '../features/tenants/TenantQuotaCell.vue';
+import type { RowAction } from '../components/layout/table';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
 const showDeleted = ref(false);
+const searchText = ref('');
+const keyword = ref('');
 
 const query = useQuery({
-  queryKey: computed(() => ['tenants', showDeleted.value] as const),
-  queryFn: () =>
-    http.get<TenantVo[]>(`/api/system/tenants${showDeleted.value ? '?includeDeleted=true' : ''}`),
+  queryKey: computed(() => ['tenants', showDeleted.value, keyword.value] as const),
+  queryFn: () => {
+    const params = new URLSearchParams();
+    if (showDeleted.value) params.set('includeDeleted', 'true');
+    if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
+    const qs = params.toString();
+    return http.get<TenantVo[]>(`/api/system/tenants${qs ? `?${qs}` : ''}`);
+  },
 });
 const tenants = computed(() => query.data.value ?? []);
 const loading = computed(() => query.isFetching.value);
@@ -159,12 +154,45 @@ const columns = computed(() => [
   { title: t('tenants.colStatus'), dataIndex: 'status', key: 'status', width: 100 },
   { title: t('tenants.colUsers'), key: 'userCount', width: 190 },
   { title: t('tenants.colStorage'), key: 'storageUsed', width: 190 },
-  { title: t('tenants.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 190 },
-  { title: t('tenants.colActions'), key: 'actions', width: 100 },
+  { title: t('tenants.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 170, customRender: ({ text }: { text: string }) => formatDateTime(text) },
+  { title: t('tenants.colActions'), key: 'actions', width: 160, fixed: 'right' as const },
 ]);
 
-function percent(used: number, max: number): number {
-  return max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
+/** 行内低频操作：登录/计费/配额/启停收进「更多」，删除仍留独立确认。 */
+function moreActions(record: TenantVo): RowAction[] {
+  return [
+    { key: 'login', label: t('tenants.login'), perm: PERMS.TENANT_LIST },
+    { key: 'billing', label: t('tenants.billing'), perm: PERMS.TENANT_EDIT },
+    { key: 'quota', label: t('tenants.quota'), perm: PERMS.TENANT_EDIT },
+    {
+      key: 'toggle',
+      label: record.status === 'active' ? t('tenants.disable') : t('tenants.enable'),
+      perm: PERMS.TENANT_EDIT,
+    },
+  ];
+}
+
+function onRowAction(record: TenantVo, key: string): void {
+  if (key === 'login') quickLogin(record);
+  else if (key === 'billing') openBilling(record);
+  else if (key === 'quota') openQuota(record);
+  else if (key === 'toggle') confirmToggle(record);
+}
+
+/** 启停收进「更多」后，原来挂在按钮上的 popconfirm 要自己补回来。 */
+function confirmToggle(record: TenantVo): void {
+  const disabling = record.status === 'active';
+  Modal.confirm({
+    title: disabling ? t('tenants.disableConfirm') : t('tenants.enableConfirm'),
+    okText: t('common.confirm'),
+    cancelText: t('common.cancel'),
+    okButtonProps: disabling ? { danger: true } : undefined,
+    onOk: () => toggleStatus(record),
+  });
+}
+
+function onSearch(): void {
+  keyword.value = searchText.value;
 }
 
 function onToggleDeleted(): void {
@@ -188,14 +216,6 @@ function openBilling(tenant: TenantVo): void {
 function openQuota(tenant: TenantVo): void {
   activeTenant.value = tenant;
   quotaOpen.value = true;
-}
-
-function exportBills(): void {
-  window.open('/api/system/tenants/bills/export', '_blank');
-}
-
-function exportBillsXlsx(): void {
-  window.open('/api/system/tenants/bills/export.xlsx', '_blank');
 }
 
 const purgeMutation = useMutation({
@@ -267,8 +287,3 @@ function toggleStatus(tenant: TenantVo): void {
 
 </script>
 
-<style scoped>
-.page {
-  padding: 0;
-}
-</style>

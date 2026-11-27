@@ -50,6 +50,7 @@ use uuid::Uuid;
 pub(crate) use crate::system_identity::{ensure_dept_in_tenant, require_perm, require_platform};
 pub use crate::system_menu_sync::sync_plugin_menus;
 
+pub use crate::system_dict_seed::ensure_default_dicts;
 pub use crate::system_seed::{ensure_default_menus, ensure_seed};
 
 pub use crate::tenant_admin::ensure_default_alert_rules;

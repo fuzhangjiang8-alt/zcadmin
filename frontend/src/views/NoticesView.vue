@@ -1,17 +1,44 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('notices.title')">
-      <template #extra>
-        <a-button v-perm="PERMS.NOTICE_ADD" type="primary" @click="openCreate">
+    <PageCard :title="t('notices.title')" :description="t('pages.notices')">
+      <template #filters>
+        <a-input-search
+          v-model:value="searchText"
+          :placeholder="t('notices.searchPlaceholder')"
+          allow-clear
+          style="width: 260px"
+          @search="onSearch"
+        />
+        <a-select
+          v-perm="PERMS.NOTICE_ADD"
+          v-model:value="statusFilter"
+          :options="statusOptions"
+          style="width: 140px"
+          @change="onFilterChange"
+        />
+      </template>
+
+      <template #actions>
+        <a-button
+          v-if="selectedKeys.length > 0"
+          v-perm="PERMS.NOTICE_ADD"
+          danger
+          :loading="deleting"
+          @click="onDeleteSelected"
+        >
+          {{ t('notices.deleteSelected', { n: selectedKeys.length }) }}
+        </a-button>
+        <a-button v-perm="PERMS.NOTICE_ADD" type="primary" @click="createOpen = true">
           {{ t('notices.publish') }}
         </a-button>
       </template>
 
-      <a-table
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="notices"
         :loading="loading"
         row-key="id"
+        :row-selection="{ selectedRowKeys: selectedKeys, onChange: onSelectChange }"
         :pagination="{
           current: page,
           pageSize: size,
@@ -25,6 +52,11 @@
           <template v-if="column.key === 'level'">
             <a-tag :color="levelColor(record.level)">{{ levelText(record.level) }}</a-tag>
           </template>
+          <template v-else-if="column.key === 'noticeStatus'">
+            <a-tag :color="record.status === 'published' ? 'green' : 'default'">
+              {{ record.status === 'published' ? t('notices.statusPublished') : t('notices.statusDraft') }}
+            </a-tag>
+          </template>
           <template v-else-if="column.key === 'isRead'">
             <a-tag :color="record.isRead ? 'default' : 'blue'">
               {{ record.isRead ? t('notices.read') : t('notices.unread') }}
@@ -33,6 +65,20 @@
           <template v-else-if="column.key === 'actions'">
             <a-space>
               <a-button type="link" size="small" @click="openDetail(record)">{{ t('notices.view') }}</a-button>
+              <a-popconfirm
+                v-if="record.status === 'draft'"
+                :title="t('notices.publishConfirm')"
+                @confirm="changeStatus(record, 'published')"
+              >
+                <a-button v-perm="PERMS.NOTICE_ADD" type="link" size="small">{{ t('notices.actionPublish') }}</a-button>
+              </a-popconfirm>
+              <a-popconfirm
+                v-else
+                :title="t('notices.unpublishConfirm')"
+                @confirm="changeStatus(record, 'draft')"
+              >
+                <a-button v-perm="PERMS.NOTICE_ADD" type="link" size="small">{{ t('notices.actionUnpublish') }}</a-button>
+              </a-popconfirm>
               <a-popconfirm :title="t('notices.deleteConfirm')" @confirm="onDelete(record)">
                 <a-button v-perm="PERMS.NOTICE_ADD" type="link" danger size="small">{{ t('notices.delete') }}</a-button>
               </a-popconfirm>
@@ -40,56 +86,42 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
-    <a-modal v-model:open="detailOpen" :title="activeNotice?.title" :footer="null">
-      <div style="white-space: pre-wrap; color: #334155">{{ activeNotice?.content }}</div>
-    </a-modal>
-
-    <a-modal
-      v-model:open="createOpen"
-      :title="t('notices.publishTitle')"
-      :confirm-loading="submitting"
-      :ok-text="t('notices.okPublish')"
-      :cancel-text="t('notices.cancel')"
-      @ok="submit"
-    >
-      <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
-        <a-form-item :label="t('notices.titleLabel')" name="title">
-          <a-input v-model:value="form.title" :placeholder="t('notices.titlePlaceholder')" />
-        </a-form-item>
-        <a-form-item :label="t('notices.level')" name="level">
-          <a-select v-model:value="form.level" :options="levelOptions" />
-        </a-form-item>
-        <a-form-item :label="t('notices.content')" name="content">
-          <a-textarea v-model:value="form.content" :rows="5" :placeholder="t('notices.contentPlaceholder')" />
-        </a-form-item>
-      </a-form>
-    </a-modal>
+    <NoticeDetailModal v-model:open="detailOpen" :notice="activeNotice" />
+    <NoticeCreateModal v-model:open="createOpen" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { PERMS } from '../permissions';
 // =============================================================================
-// 通知管理
+// 通知公告
 //
-// 发布是租户级广播；列表展示的是「当前用户」的已读状态。
-// 正文按纯文本渲染（禁止 v-html），避免存储型 XSS。
+// 发布是租户级广播；列表默认按「有发布权限 = 看全部（含草稿），否则只看已发布」取数，
+// 草稿对普通用户不可见（后端同样会 403，不只是前端隐藏）。
+// 发布/详情两个弹窗拆到 features/notices，正文一律纯文本渲染，禁止 v-html。
 // =============================================================================
 
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { message } from 'ant-design-vue';
+import { message, Modal } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
-import type { FormInstance, TablePaginationConfig } from 'ant-design-vue';
+import type { TablePaginationConfig } from 'ant-design-vue';
+import { PERMS } from '../permissions';
 import { ApiError, http } from '../api/client';
+import { useSession } from '../stores/session';
+import PageCard from '../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../components/layout/table';
+import { formatDateTime } from '../utils/datetime';
+import NoticeCreateModal from '../features/notices/NoticeCreateModal.vue';
+import NoticeDetailModal from '../features/notices/NoticeDetailModal.vue';
 
 interface NoticeVo {
   id: string;
   title: string;
   content: string;
   level: string;
+  status: string;
   publishedAt: string;
   isRead: boolean;
 }
@@ -101,13 +133,35 @@ interface PageResult<T> {
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
+const { hasPerm } = useSession();
+const canManage = computed(() => hasPerm(PERMS.NOTICE_ADD));
+
 const page = ref(1);
 const size = ref(20);
+const searchText = ref('');
+const keyword = ref('');
+/** 管理视角默认连草稿一起看；普通用户只能看已发布，后端也会拦住越权查询。 */
+const statusFilter = ref<'all' | 'published' | 'draft'>(canManage.value ? 'all' : 'published');
+
+const statusOptions = computed(() => [
+  { label: t('notices.statusAll'), value: 'all' },
+  { label: t('notices.statusPublished'), value: 'published' },
+  { label: t('notices.statusDraft'), value: 'draft' },
+]);
 
 const query = useQuery({
-  queryKey: computed(() => ['notices', page.value, size.value] as const),
-  queryFn: () =>
-    http.get<PageResult<NoticeVo>>(`/api/system/notices?page=${page.value}&size=${size.value}`),
+  queryKey: computed(
+    () => ['notices', page.value, size.value, keyword.value, statusFilter.value] as const,
+  ),
+  queryFn: () => {
+    const params = new URLSearchParams({
+      page: String(page.value),
+      size: String(size.value),
+      status: statusFilter.value,
+    });
+    if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
+    return http.get<PageResult<NoticeVo>>(`/api/system/notices?${params.toString()}`);
+  },
   placeholderData: keepPreviousData,
 });
 
@@ -124,9 +178,10 @@ watch(query.error, (error) => {
 const columns = computed(() => [
   { title: t('notices.colTitle'), dataIndex: 'title', key: 'title' },
   { title: t('notices.colLevel'), dataIndex: 'level', key: 'level', width: 100 },
-  { title: t('notices.colStatus'), dataIndex: 'isRead', key: 'isRead', width: 90 },
-  { title: t('notices.colPublished'), dataIndex: 'publishedAt', key: 'publishedAt', width: 190 },
-  { title: t('notices.colActions'), key: 'actions', width: 140 },
+  { title: t('notices.colStatus'), dataIndex: 'status', key: 'noticeStatus', width: 100 },
+  { title: t('notices.colReadState'), dataIndex: 'isRead', key: 'isRead', width: 90 },
+  { title: t('notices.colPublished'), dataIndex: 'publishedAt', key: 'publishedAt', width: 170, customRender: ({ text }: { text: string }) => formatDateTime(text) },
+  { title: t('notices.colActions'), key: 'actions', width: 200, fixed: 'right' as const },
 ]);
 
 const levelOptions = computed(() => [
@@ -149,20 +204,68 @@ function onTableChange(pagination: TablePaginationConfig): void {
   size.value = pagination.pageSize ?? 20;
 }
 
-const detailOpen = ref(false);
-const activeNotice = ref<NoticeVo | null>(null);
+function onSearch(): void {
+  page.value = 1;
+  keyword.value = searchText.value;
+  selectedKeys.value = [];
+}
 
-async function openDetail(record: NoticeVo): Promise<void> {
-  activeNotice.value = record;
-  detailOpen.value = true;
-  if (!record.isRead) {
-    try {
-      await http.post(`/api/system/notices/${record.id}/read`);
-      void queryClient.invalidateQueries({ queryKey: ['notices'] });
-    } catch {
-      // 标记已读失败不影响查看正文
-    }
+function onFilterChange(): void {
+  page.value = 1;
+  selectedKeys.value = [];
+}
+
+const selectedKeys = ref<string[]>([]);
+const deleting = ref(false);
+
+function onSelectChange(keys: (string | number)[]): void {
+  selectedKeys.value = keys.map(String);
+}
+
+/** 草稿 ↔ 已发布。后端会重刷 published_at，前端只需刷新列表。 */
+async function changeStatus(record: NoticeVo, status: 'draft' | 'published'): Promise<void> {
+  try {
+    await http.patch(`/api/system/notices/${record.id}/status`, { status });
+    message.success(
+      status === 'published' ? t('notices.publishedDone') : t('notices.unpublishedDone'),
+    );
+    await queryClient.invalidateQueries({ queryKey: ['notices'] });
+  } catch (error) {
+    message.error(error instanceof ApiError ? error.message : t('notices.statusFailed'));
   }
+}
+
+/** 批量删除：后端只有单条接口，逐个调用并汇总结果，避免"静默半成品"。 */
+async function deleteMany(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  deleting.value = true;
+  try {
+    const results = await Promise.allSettled(
+      ids.map((id) => http.delete(`/api/system/notices/${id}`)),
+    );
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    const ok = ids.length - failed;
+    if (failed === 0) {
+      message.success(t('notices.deletedMany', { n: ok }));
+    } else {
+      message.warning(t('notices.deletedPartial', { ok, failed }));
+    }
+    selectedKeys.value = [];
+    await queryClient.invalidateQueries({ queryKey: ['notices'] });
+  } finally {
+    deleting.value = false;
+  }
+}
+
+function onDeleteSelected(): void {
+  const ids = [...selectedKeys.value];
+  Modal.confirm({
+    title: t('notices.deleteSelectedConfirm', { n: ids.length }),
+    okText: t('common.confirm'),
+    cancelText: t('common.cancel'),
+    okButtonProps: { danger: true },
+    onOk: () => deleteMany(ids),
+  });
 }
 
 const deleteMutation = useMutation({
@@ -180,56 +283,13 @@ function onDelete(record: NoticeVo): void {
   deleteMutation.mutate(record.id);
 }
 
-// ---- 发布 ----
+const detailOpen = ref(false);
+const activeNotice = ref<NoticeVo | null>(null);
 const createOpen = ref(false);
-const submitting = ref(false);
-const formRef = ref<FormInstance>();
-const form = reactive({ title: '', level: 'info', content: '' });
-const rules = {
-  title: [{ required: true, max: 200, message: t('notices.titleRule') }],
-  content: [{ required: true, message: t('notices.contentRequired') }],
-};
 
-function openCreate(): void {
-  form.title = '';
-  form.level = 'info';
-  form.content = '';
-  createOpen.value = true;
-}
-
-const publishMutation = useMutation({
-  mutationFn: () =>
-    http.post<NoticeVo>('/api/system/notices', {
-      title: form.title.trim(),
-      level: form.level,
-      content: form.content.trim(),
-    }),
-  onSuccess: () => {
-    message.success(t('notices.published'));
-    createOpen.value = false;
-    void queryClient.invalidateQueries({ queryKey: ['notices'] });
-  },
-  onError: (error) => {
-    message.error(error instanceof ApiError ? error.message : t('notices.publishFailed'));
-  },
-  onSettled: () => {
-    submitting.value = false;
-  },
-});
-
-async function submit(): Promise<void> {
-  try {
-    await formRef.value?.validate();
-  } catch {
-    return;
-  }
-  submitting.value = true;
-  publishMutation.mutate();
+function openDetail(record: NoticeVo): void {
+  activeNotice.value = record;
+  detailOpen.value = true;
 }
 </script>
 
-<style scoped>
-.page {
-  padding: 0;
-}
-</style>

@@ -248,9 +248,6 @@ async function submitConvert(): Promise<void> {
 </script>
 
 <style scoped>
-.page {
-  padding: 0;
-}
 
 .empty {
   color: #94a3b8;

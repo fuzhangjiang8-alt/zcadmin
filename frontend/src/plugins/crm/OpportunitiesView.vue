@@ -1,7 +1,7 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('crm.opportunitiesTitle')">
-      <template #extra>
+    <PageCard :title="t('crm.opportunitiesTitle')" :description="t('pages.crmOpportunities')">
+      <template #actions>
         <a-space>
           <a-input-search
             v-model:value="searchText"
@@ -20,7 +20,7 @@
         </a-space>
       </template>
 
-      <a-table
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="rows"
         :loading="loading"
@@ -59,7 +59,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <OpportunityEditModal v-model:open="editOpen" :opportunity="editing" @saved="onSaved" />
   </div>
@@ -84,6 +84,8 @@ import { ApiError, http } from '../../api/client';
 import { useImport } from './useImport';
 import OpportunityEditModal from './OpportunityEditModal.vue';
 import { useExport } from './useExport';
+import PageCard from '../../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../../components/layout/table';
 
 interface OpportunityVo {
   id: string;
@@ -158,7 +160,7 @@ const columns = computed(() => [
   { title: t('crm.colCustomer'), dataIndex: 'customerId', key: 'customer', width: 180 },
   { title: t('crm.colAmount'), dataIndex: 'amountCents', key: 'amount', width: 140 },
   { title: t('crm.colStage'), dataIndex: 'stage', key: 'stage', width: 120 },
-  { title: t('crm.colActions'), key: 'actions', width: 150 },
+  { title: t('crm.colActions'), key: 'actions', width: 150, fixed: 'right' as const },
 ]);
 
 const stageText = (stage: string): string =>
@@ -237,8 +239,3 @@ onMounted(() => {
 });
 </script>
 
-<style scoped>
-.page {
-  padding: 0;
-}
-</style>

@@ -1,7 +1,7 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('menus.title')">
-      <template #extra>
+    <PageCard :title="t('menus.title')" :description="t('pages.menus')">
+      <template #actions>
         <a-button v-perm="PERMS.MENU_ADD" type="primary" @click="openCreate(null)">
           {{ t('menus.new') }}
         </a-button>
@@ -14,7 +14,7 @@
         style="margin-bottom: 16px"
       />
 
-      <a-table
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="tree"
         :loading="loading"
@@ -45,7 +45,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <a-modal
       v-model:open="editOpen"
@@ -101,6 +101,8 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance } from 'ant-design-vue';
 import { ApiError, http } from '../api/client';
+import PageCard from '../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../components/layout/table';
 
 interface MenuRow {
   id: string;
@@ -136,7 +138,7 @@ const columns = computed(() => [
   { title: t('menus.colPerm'), dataIndex: 'perm', key: 'perm', width: 220 },
   { title: t('menus.colSort'), dataIndex: 'sort', key: 'sort', width: 80 },
   { title: t('menus.colStatus'), dataIndex: 'visible', key: 'visible', width: 90 },
-  { title: t('menus.colActions'), key: 'actions', width: 240 },
+  { title: t('menus.colActions'), key: 'actions', width: 240, fixed: 'right' as const },
 ]);
 
 /** 平铺 → 树。 */
@@ -257,8 +259,3 @@ function onDelete(row: MenuRow): void {
 
 </script>
 
-<style scoped>
-.page {
-  padding: 0;
-}
-</style>

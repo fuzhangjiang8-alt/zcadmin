@@ -43,6 +43,10 @@ function collect(prefix) {
 
 const constName = (code) => code.split(':').slice(1).join('_').toUpperCase();
 
+// 生成物统一写 LF，但 Windows 上 core.autocrlf=true 会把工作区检出成 CRLF；
+// 校验时先归一化行尾，否则每次检出都会误报「权限常量不是最新」。
+const toLf = (text) => text.replace(/\r\n/g, '\n');
+
 function rustConstants(codes) {
   return codes.map((code) => `/// \`${code}\`\npub const ${constName(code)}: &str = "${code}";\n`).join('\n');
 }
@@ -55,12 +59,12 @@ const systemFile = path.join(root, 'crates/kernel/src/perms.rs');
 const systemContent = `//! 系统内置权限码常量（由 scripts/gen-perm-codes.mjs 生成，请勿手改）。\n\n${rustConstants(systemCodes)}`;
 
 const crmFile = path.join(root, 'plugins/crm/src/perm.rs');
-const crmExisting = fs.readFileSync(crmFile, 'utf8');
+const crmExisting = toLf(fs.readFileSync(crmFile, 'utf8'));
 const crmHeader = crmExisting.split('// 权限码常量')[0].trimEnd();
 const crmContent = `${crmHeader}\n\n// 权限码常量（由 scripts/gen-perm-codes.mjs 生成，请勿手改）\n${rustConstants(crmCodes)}`;
 
 const workflowFile = path.join(root, 'plugins/workflow/src/perm.rs');
-const workflowExisting = fs.readFileSync(workflowFile, 'utf8');
+const workflowExisting = toLf(fs.readFileSync(workflowFile, 'utf8'));
 const workflowHeader = workflowExisting.split('// 权限码常量')[0].trimEnd();
 const workflowContent = `${workflowHeader}\n\n// 权限码常量（由 scripts/gen-perm-codes.mjs 生成，请勿手改）\n${rustConstants(workflowCodes)}`;
 
@@ -80,8 +84,8 @@ const updates = [
 let stale = false;
 for (const [file, content] of updates) {
   if (check) {
-    const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-    if (current !== content) {
+    const current = fs.existsSync(file) ? toLf(fs.readFileSync(file, 'utf8')) : '';
+    if (current !== toLf(content)) {
       console.error(`权限常量不是最新: ${path.relative(root, file)}`);
       stale = true;
     }

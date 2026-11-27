@@ -40,9 +40,10 @@ pub async fn create(
 
     let sql = r#"
         INSERT INTO crm.customer
-            (id, tenant_id, code, name, level, status, owner_id, dept_id, phone, email, remark, created_by)
-        VALUES ($1, $2, $3, $4, $5, 'potential', $6, $7, $8, $9, $10, $6)
-        RETURNING id, code, name, level, status, owner_id, dept_id,
+            (id, tenant_id, code, name, level, status, source, industry,
+             owner_id, dept_id, phone, email, remark, created_by)
+        VALUES ($1, $2, $3, $4, $5, 'potential', $11, $12, $6, $7, $8, $9, $10, $6)
+        RETURNING id, code, name, level, status, source, industry, owner_id, dept_id,
                   phone, email, remark, created_at, updated_at
     "#;
 
@@ -57,6 +58,8 @@ pub async fn create(
         .bind(&req.phone)
         .bind(&req.email)
         .bind(&req.remark)
+        .bind(&req.source)
+        .bind(&req.industry)
         .fetch_one(&mut *tx)
         .await;
 
@@ -116,15 +119,17 @@ pub async fn update(
             phone      = COALESCE($7, c.phone),
             email      = COALESCE($8, c.email),
             remark     = COALESCE($9, c.remark),
+            source     = COALESCE($10, c.source),
+            industry   = COALESCE($11, c.industry),
             updated_at = now(),
             updated_by = $3,
             version    = c.version + 1
         WHERE c.id = $1 AND c.tenant_id = $2 AND c.deleted_at IS NULL
           {}
-        RETURNING c.id, c.code, c.name, c.level, c.status, c.owner_id, c.dept_id,
-                  c.phone, c.email, c.remark, c.created_at, c.updated_at
+        RETURNING c.id, c.code, c.name, c.level, c.status, c.source, c.industry,
+                  c.owner_id, c.dept_id, c.phone, c.email, c.remark, c.created_at, c.updated_at
         "#,
-        scope_filter("$10", "$11", "$12")
+        scope_filter("$12", "$13", "$14")
     );
 
     let vo = sqlx::query_as::<_, CustomerVo>(&sql)
@@ -137,6 +142,8 @@ pub async fn update(
         .bind(&req.phone)
         .bind(&req.email)
         .bind(&req.remark)
+        .bind(&req.source)
+        .bind(&req.industry)
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)

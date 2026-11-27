@@ -1,7 +1,7 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('crm.paymentsTitle')">
-      <template #extra>
+    <PageCard :title="t('crm.paymentsTitle')" :description="t('pages.crmPayments')">
+      <template #actions>
         <a-space>
           <a-upload :before-upload="onImport" :show-upload-list="false" accept=".xlsx">
             <a-button v-perm="PERMS.PAYMENT_ADD" :loading="importing">{{ t('crm.importBtn') }}</a-button>
@@ -26,7 +26,7 @@
         </a-space>
       </template>
 
-      <a-table
+      <a-table v-bind="TABLE_PROPS"
         :columns="columns"
         :data-source="rows"
         :loading="loading"
@@ -44,6 +44,7 @@
           <template v-if="column.key === 'contract'">{{ contractName(record.contractId) }}</template>
           <template v-else-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
           <template v-else-if="column.key === 'paidAt'">{{ record.paidAt ?? '-' }}</template>
+          <template v-else-if="column.key === 'method'">{{ methodText(record.method) }}</template>
           <template v-else-if="column.key === 'actions'">
             <a-space>
               <a-button v-perm="PERMS.PAYMENT_EDIT" type="link" size="small" @click="openEdit(record)">
@@ -58,7 +59,7 @@
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <PaymentEditModal v-model:open="editOpen" :payment="editing" @saved="reload" />
   </div>
@@ -82,6 +83,9 @@ import { ApiError, http } from '../../api/client';
 import { useExport } from './useExport';
 import { useImport } from './useImport';
 import PaymentEditModal from './PaymentEditModal.vue';
+import PageCard from '../../components/layout/PageCard.vue';
+import { TABLE_PROPS } from '../../components/layout/table';
+import { usePaymentMethod } from './usePaymentMethod';
 
 interface PaymentVo {
   id: string;
@@ -104,6 +108,8 @@ interface PageResult<T> {
 }
 
 const { t } = useI18n();
+/** 回款方式展示走字典，避免列表出现裸 value（transfer/cash…）。 */
+const { methodText } = usePaymentMethod();
 const queryClient = useQueryClient();
 const searchText = ref('');
 const keyword = ref('');
@@ -167,7 +173,7 @@ const columns = computed(() => [
   { title: t('crm.colAmount'), dataIndex: 'amountCents', key: 'amount', width: 140 },
   { title: t('crm.colPaidAt'), dataIndex: 'paidAt', key: 'paidAt', width: 190 },
   { title: t('crm.colMethod'), dataIndex: 'method', key: 'method', width: 120 },
-  { title: t('crm.colActions'), key: 'actions', width: 150 },
+  { title: t('crm.colActions'), key: 'actions', width: 150, fixed: 'right' as const },
 ]);
 
 function contractName(id: string): string {
@@ -214,8 +220,3 @@ function onDelete(record: PaymentVo): void {
 
 </script>
 
-<style scoped>
-.page {
-  padding: 0;
-}
-</style>

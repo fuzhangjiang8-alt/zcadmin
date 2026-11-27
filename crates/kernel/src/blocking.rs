@@ -48,7 +48,7 @@ fn semaphore() -> &'static Arc<Semaphore> {
 ///
 /// # 失败语义
 ///
-/// - 排队超过 3 秒：返回 [`BlockingError::Busy`]（调用方应映射为 429）；
+/// - 排队超过 3 秒：返回 [`BlockingError::Busy`]（已由 `From` 实现映射为 503 Unavailable，属过载而非限流，不能改成 429）；
 /// - `spawn_blocking` 的 JoinError（任务被取消）：返回 [`BlockingError::Cancelled`]。
 ///
 /// 副作用：任务一旦开始执行就不会被中断，调用方应在拿到结果后再写库。

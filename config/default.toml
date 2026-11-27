@@ -37,7 +37,9 @@ shutdown_grace_secs = 20
 [database]
 # 本地开发连接串。生产/容器请用 zcadmin_app（NOSUPERUSER NOBYPASSRLS），
 # 超级用户会让 FORCE ROW LEVEL SECURITY 失效（见 ops/init-app-role.sql）。
-url = "postgres://zcadmin:zcadmin@localhost:5432/zcadmin"
+# 主机名用 127.0.0.1 而不是 localhost：localhost 会优先解析到 ::1，
+# 而 PostgreSQL 常只监听 IPv4，表现为启动时报 "pool timed out" 而不是连接被拒。
+url = "postgres://zcadmin:zcadmin@127.0.0.1:5432/zcadmin"
 
 # 连接池上限。经验公式见 docs/03-数据架构.md 第 7 节
 max_connections = 20

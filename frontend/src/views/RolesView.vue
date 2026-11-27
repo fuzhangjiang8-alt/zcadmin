@@ -1,11 +1,21 @@
 <template>
   <div class="page">
-    <a-card :bordered="false" :title="t('roles.title')">
-      <template #extra>
+    <PageCard :title="t('roles.title')" :description="t('pages.roles')">
+      <template #filters>
+        <a-input-search
+          v-model:value="searchText"
+          :placeholder="t('roles.searchPlaceholder')"
+          allow-clear
+          style="width: 260px"
+          @search="onSearch"
+        />
+      </template>
+
+      <template #actions>
         <a-button v-perm="PERMS.ROLE_ADD" type="primary" @click="openCreate">{{ t('roles.new') }}</a-button>
       </template>
 
-      <a-table :columns="columns" :data-source="roles" :loading="loading" row-key="id">
+      <a-table v-bind="TABLE_PROPS" :columns="columns" :data-source="roles" :loading="loading" row-key="id" :pagination="pagination">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'dataScope'">
             <a-tag :color="scopeColor(record.dataScope)">{{ scopeText(record.dataScope) }}</a-tag>
@@ -15,25 +25,23 @@
             <span v-else class="muted">—</span>
           </template>
           <template v-else-if="column.key === 'actions'">
-            <a-space>
-              <a-button v-perm="PERMS.ROLE_EDIT" type="link" size="small" @click="openEdit(record)">
-                {{ t('roles.edit') }}
+            <a-button v-perm="PERMS.ROLE_EDIT" type="link" size="small" @click="openEdit(record)">
+              {{ t('roles.edit') }}
+            </a-button>
+            <RowMoreActions
+              :items="moreActions(record)"
+              :text="t('common.more')"
+              @select="(key) => onRowAction(record, key)"
+            />
+            <a-popconfirm :title="t('roles.deleteConfirm')" @confirm="onDelete(record)">
+              <a-button v-perm="PERMS.ROLE_EDIT" type="link" danger size="small" :disabled="record.isSystem">
+                {{ t('roles.delete') }}
               </a-button>
-              <a-button type="link" size="small" :disabled="record.isSystem" @click="openGrant(record)">
-                {{ t('roles.grant') }}
-              </a-button>
-              <a-button type="link" size="small" @click="openScope(record)">{{ t('roles.scope') }}</a-button>
-              <a-button type="link" size="small" @click="openDepts(record)">{{ t('roles.depts') }}</a-button>
-              <a-popconfirm :title="t('roles.deleteConfirm')" @confirm="onDelete(record)">
-                <a-button v-perm="PERMS.ROLE_EDIT" type="link" danger size="small" :disabled="record.isSystem">
-                  {{ t('roles.delete') }}
-                </a-button>
-              </a-popconfirm>
-            </a-space>
+            </a-popconfirm>
           </template>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
     <a-modal v-model:open="createOpen" :title="editingRole ? t('roles.editTitle') : t('roles.createTitle')" :confirm-loading="submitting" @ok="submitCreate">
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
@@ -46,11 +54,7 @@
 
     <RoleScopeModal v-model:open="scopeOpen" :role="scopeRole" />
     <RoleGrantDrawer v-model:open="grantOpen" :role="grantRole" :permissions="permissions" />
-
-    <a-modal v-model:open="deptOpen" :title="t('roles.deptsTitle')" :confirm-loading="deptSaving" @ok="saveDepts">
-      <a-checkbox-group v-model:value="checkedDeptIds" :options="deptOptions" class="dept-group" />
-      <div class="muted" style="margin-top: 8px">{{ t('roles.deptsHint') }}</div>
-    </a-modal>
+    <RoleDeptsModal v-model:open="deptOpen" :role="deptRole" />
   </div>
 </template>
 
@@ -73,17 +77,30 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance } from 'ant-design-vue';
 import { ApiError, http } from '../api/client';
+import RoleDeptsModal from '../features/roles/RoleDeptsModal.vue';
 import RoleGrantDrawer from '../features/roles/RoleGrantDrawer.vue';
 import RoleScopeModal from '../features/roles/RoleScopeModal.vue';
 import { scopeText } from '../features/roles/types';
-import type { DeptNode, PermissionVo, RoleVo } from '../features/roles/types';
+import type { PermissionVo, RoleVo } from '../features/roles/types';
+import PageCard from '../components/layout/PageCard.vue';
+import RowMoreActions from '../components/layout/RowMoreActions.vue';
+import { TABLE_PROPS, localPagination } from '../components/layout/table';
+import type { RowAction } from '../components/layout/table';
 
 const { t } = useI18n();
+/** 客户端分页：数据一次取全，单页时隐藏分页条。 */
+const pagination = localPagination();
 const queryClient = useQueryClient();
+const searchText = ref('');
+const keyword = ref('');
 
 const rolesQuery = useQuery({
-  queryKey: ['roles'],
-  queryFn: () => http.get<RoleVo[]>('/api/system/roles'),
+  queryKey: computed(() => ['roles', keyword.value] as const),
+  queryFn: () => {
+    const trimmed = keyword.value.trim();
+    const qs = trimmed ? `?keyword=${encodeURIComponent(trimmed)}` : '';
+    return http.get<RoleVo[]>(`/api/system/roles${qs}`);
+  },
 });
 const permissionsQuery = useQuery({
   queryKey: ['permissions'],
@@ -108,8 +125,27 @@ const columns = computed(() => [
   { title: t('roles.colDescription'), dataIndex: 'description', key: 'description' },
   { title: t('roles.colScope'), dataIndex: 'dataScope', key: 'dataScope', width: 140 },
   { title: t('roles.colType'), dataIndex: 'isSystem', key: 'isSystem', width: 90 },
-  { title: t('roles.colActions'), key: 'actions', width: 100 },
+  { title: t('roles.colActions'), key: 'actions', width: 160, fixed: 'right' as const },
 ]);
+
+/** 行内低频操作：授权/数据范围/部门都收进「更多」，删除仍留独立确认。 */
+function moreActions(record: RoleVo): RowAction[] {
+  return [
+    { key: 'grant', label: t('roles.grant'), disabled: record.isSystem },
+    { key: 'scope', label: t('roles.scope') },
+    { key: 'depts', label: t('roles.depts') },
+  ];
+}
+
+function onRowAction(record: RoleVo, key: string): void {
+  if (key === 'grant') openGrant(record);
+  else if (key === 'scope') openScope(record);
+  else if (key === 'depts') void openDepts(record);
+}
+
+function onSearch(): void {
+  keyword.value = searchText.value;
+}
 
 function scopeColor(scope: string): string {
   return (
@@ -141,34 +177,10 @@ const scopeOptions = computed(() => [
 
 const deptOpen = ref(false);
 const deptRole = ref<RoleVo | null>(null);
-const checkedDeptIds = ref<string[]>([]);
-const deptSaving = ref(false);
 
-async function openDepts(record: RoleVo): Promise<void> {
+function openDepts(record: RoleVo): void {
   deptRole.value = record;
-  try {
-    await loadDepts();
-    checkedDeptIds.value = await http.get<string[]>( `/api/system/roles/${record.id}/depts`);
-    deptOpen.value = true;
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('roles.loadDeptsFailed'));
-  }
-}
-
-async function saveDepts(): Promise<void> {
-  if (!deptRole.value) return;
-  deptSaving.value = true;
-  try {
-    await http.put<string[]>(`/api/system/roles/${deptRole.value.id}/depts`, {
-      deptIds: checkedDeptIds.value,
-    });
-    message.success(t('roles.saved'));
-    deptOpen.value = false;
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('roles.saveFailed'));
-  } finally {
-    deptSaving.value = false;
-  }
+  deptOpen.value = true;
 }
 
 function openCreate(): void {
@@ -255,23 +267,6 @@ function openGrant(role: RoleVo): void {
 const scopeOpen = ref(false);
 const scopeRole = ref<RoleVo | null>(null);
 
-const deptFlat = ref<{ id: string; name: string }[]>([]);
-const deptOptions = computed(() => deptFlat.value.map((d) => ({ label: d.name, value: d.id })));
-
-function flatten(nodes: DeptNode[], out: { id: string; name: string }[] = []) {
-  for (const n of nodes) {
-    out.push({ id: n.id, name: n.name });
-    flatten(n.children ?? [], out);
-  }
-  return out;
-}
-
-async function loadDepts(): Promise<void> {
-  if (deptFlat.value.length > 0) return;
-  const tree = await http.get<DeptNode[]>('/api/system/depts');
-  deptFlat.value = flatten(tree);
-}
-
 function openScope(role: RoleVo): void {
   scopeRole.value = role;
   scopeOpen.value = true;
@@ -280,7 +275,6 @@ function openScope(role: RoleVo): void {
 </script>
 
 <style scoped>
-.page { padding: 0; }
 .group { margin-bottom: 20px; }
 .group-title { font-weight: 600; margin-bottom: 8px; color: #334155; }
 .muted { color: #cbd5e1; }

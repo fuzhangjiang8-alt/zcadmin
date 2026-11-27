@@ -13,6 +13,7 @@ import type { Plugin } from 'vue';
 import {
   Alert,
   Badge,
+  Breadcrumb,
   Button,
   Card,
   Checkbox,
@@ -22,6 +23,7 @@ import {
   Descriptions,
   Divider,
   Drawer,
+  Dropdown,
   Empty,
   Form,
   Input,
@@ -60,6 +62,7 @@ const app = createApp(App);
 const antdComponents: Plugin[] = [
   Alert,
   Badge,
+  Breadcrumb,
   Button,
   Card,
   Checkbox,
@@ -69,6 +72,7 @@ const antdComponents: Plugin[] = [
   Descriptions,
   Divider,
   Drawer,
+  Dropdown,
   Empty,
   Form,
   Input,

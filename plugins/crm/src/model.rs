@@ -25,6 +25,10 @@ pub struct CustomerVo {
     pub level: String,
     /// 生命周期状态。
     pub status: String,
+    /// 客户来源（字典 customer_source）。
+    pub source: Option<String>,
+    /// 所属行业（字典 industry）。
+    pub industry: Option<String>,
     /// 负责人。
     pub owner_id: Uuid,
     /// 归属部门。
@@ -66,6 +70,10 @@ pub struct CreateCustomerRequest {
     pub name: String,
     /// 客户等级，默认 normal。
     pub level: Option<String>,
+    /// 客户来源（字典 customer_source）。
+    pub source: Option<String>,
+    /// 所属行业（字典 industry）。
+    pub industry: Option<String>,
     /// 联系电话。
     pub phone: Option<String>,
     /// 邮箱。
@@ -84,6 +92,10 @@ pub struct UpdateCustomerRequest {
     pub level: Option<String>,
     /// 生命周期状态。
     pub status: Option<String>,
+    /// 客户来源。
+    pub source: Option<String>,
+    /// 所属行业。
+    pub industry: Option<String>,
     /// 联系电话。
     pub phone: Option<String>,
     /// 邮箱。

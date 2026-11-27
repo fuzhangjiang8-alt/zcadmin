@@ -7,11 +7,12 @@ use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::Router;
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::CurrentUser;
 use crate::error::AppError;
+use crate::extract::Query;
 use crate::response::ApiResponse;
 use crate::state::AppState;
 use crate::system::require_perm;
@@ -45,18 +46,34 @@ pub struct SessionVo {
     pub expires_at: DateTime<Utc>,
 }
 
+/// 会话列表查询参数。
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct SessionQuery {
+    /// 关键字：匹配登录名 / IP / User-Agent（可选）。
+    pub keyword: Option<String>,
+}
+
 /// 在线会话列表（当前租户）。
+///
+/// 会话来自会话存储而非 SQL，因此关键字过滤在内存里做（租户内在线会话有限）。
 #[utoipa::path(
     get,
     path = "/api/system/sessions",
     tag = "system",
+    params(("keyword" = Option<String>, Query, description = "登录名 / IP / User-Agent 模糊匹配")),
     responses((status = 200, description = "在线会话", body = ApiResponse<Vec<SessionVo>>))
 )]
 async fn list_sessions(
     State(state): State<AppState>,
     user: CurrentUser,
+    Query(query): Query<SessionQuery>,
 ) -> Result<ApiResponse<Vec<SessionVo>>, AppError> {
     require_perm(&user, crate::perms::SESSION_LIST)?;
+    let keyword = query
+        .keyword
+        .as_deref()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty());
     let rows = state
         .sessions
         .list(user.tenant_id)
@@ -68,10 +85,28 @@ async fn list_sessions(
             user_id: s.user_id,
             username: s.username,
             dept_id: s.dept_id,
-            ip: s.ip,
-            user_agent: s.user_agent,
+            ip: s.ip.clone(),
+            user_agent: s.user_agent.clone(),
             created_at: s.created_at,
             expires_at: s.expires_at,
+        })
+        .filter(|vo| match keyword.as_deref() {
+            None => true,
+            Some(kw) => {
+                vo.username.to_lowercase().contains(kw)
+                    || vo
+                        .ip
+                        .as_deref()
+                        .unwrap_or_default()
+                        .to_lowercase()
+                        .contains(kw)
+                    || vo
+                        .user_agent
+                        .as_deref()
+                        .unwrap_or_default()
+                        .to_lowercase()
+                        .contains(kw)
+            }
         })
         .collect();
     Ok(ApiResponse::new(rows))

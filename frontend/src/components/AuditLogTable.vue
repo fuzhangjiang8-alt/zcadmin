@@ -1,35 +1,36 @@
 <template>
-  <a-card :bordered="false" :title="t('audit.logTitle')">
-    <template #extra>
-      <a-space>
-        <a-select
-          v-model:value="resourceType"
-          :options="resourceOptions"
-          allow-clear
-          :placeholder="t('audit.resourcePlaceholder')"
-          style="width: 160px"
-          @change="reload"
-        />
-        <a-select
-          v-model:value="action"
-          :options="actionOptions"
-          show-search
-          allow-clear
-          :placeholder="t('audit.actionPlaceholder')"
-          style="width: 260px"
-          @change="reload"
-        />
-        <a-range-picker
-          v-model:value="timeRange"
-          show-time
-          allow-clear
-          style="width: 360px"
-          @change="reload"
-        />
-        <a-input v-model:value="ipFilter" allow-clear :placeholder="t('audit.ipPlaceholder')" style="width: 140px" @press-enter="reload" />
-        <a-input v-model:value="uaFilter" allow-clear placeholder="User-Agent" style="width: 180px" @press-enter="reload" />
-        <slot name="actions" />
-      </a-space>
+  <PageCard :title="t('audit.logTitle')" :description="t('pages.audit')">
+    <template #filters>
+      <a-select
+        v-model:value="resourceType"
+        :options="resourceOptions"
+        allow-clear
+        :placeholder="t('audit.resourcePlaceholder')"
+        style="width: 160px"
+        @change="reload"
+      />
+      <a-select
+        v-model:value="action"
+        :options="actionOptions"
+        show-search
+        allow-clear
+        :placeholder="t('audit.actionPlaceholder')"
+        style="width: 240px"
+        @change="reload"
+      />
+      <a-range-picker
+        v-model:value="timeRange"
+        show-time
+        allow-clear
+        style="width: 340px"
+        @change="reload"
+      />
+      <a-input v-model:value="ipFilter" allow-clear :placeholder="t('audit.ipPlaceholder')" style="width: 140px" @press-enter="reload" />
+      <a-input v-model:value="uaFilter" allow-clear placeholder="User-Agent" style="width: 180px" @press-enter="reload" />
+    </template>
+
+    <template #actions>
+      <slot name="actions" />
     </template>
 
     <div v-if="stats" class="stats">
@@ -37,7 +38,7 @@
       <template v-if="alertStats">
         <a-statistic :title="t('audit.statUnacked')" :value="alertStats.unacked" />
         <a-statistic :title="t('audit.statAcked')" :value="alertStats.acknowledged" />
-        <a-statistic :title="t('audit.statAvgAck')" :value="alertStats.avgAckMinutes.toFixed(1)" />
+        <a-statistic :title="t('audit.statAvgAck')" :value="(alertStats.avgAckMinutes ?? 0).toFixed(1)" />
         <a-statistic :title="t('audit.statNotifyFailed')" :value="alertStats.notifyFailed" />
       </template>
       <template v-if="deliveryStats">
@@ -69,6 +70,7 @@
     />
 
     <a-table
+      v-bind="TABLE_PROPS"
       :columns="columns"
       :data-source="logs"
       :loading="loading"
@@ -92,7 +94,7 @@
         </template>
       </template>
     </a-table>
-  </a-card>
+  </PageCard>
 </template>
 
 <script setup lang="ts">
@@ -111,6 +113,9 @@ import type { TablePaginationConfig } from 'ant-design-vue';
 import type { Dayjs } from 'dayjs';
 import { ApiError, http } from '../api/client';
 import { PERMS } from '../permissions';
+import PageCard from './layout/PageCard.vue';
+import { TABLE_PROPS } from './layout/table';
+import { formatDateTime } from '../utils/datetime';
 import type { AuditAlert, AuditLogVo, AuditStats, AlertStats, DeliveryStats, PageResult } from '../features/audit/types';
 
 const emit = defineEmits<{ (e: 'detail', record: AuditLogVo): void }>();
@@ -203,14 +208,15 @@ const resourceOptions = computed(() => [
 ]);
 
 const columns = computed(() => [
-  { title: t('audit.colTime'), dataIndex: 'createdAt', key: 'createdAt', width: 190 },
-  { title: t('audit.colAction'), dataIndex: 'action', key: 'action', width: 220 },
+  { title: t('audit.colTime'), dataIndex: 'createdAt', key: 'createdAt', width: 170, customRender: ({ text }: { text: string }) => formatDateTime(text) },
+  { title: t('audit.colAction'), dataIndex: 'action', key: 'action', width: 200 },
   { title: t('audit.colResource'), dataIndex: 'resourceType', key: 'resourceType', width: 130 },
-  { title: t('audit.colResourceId'), dataIndex: 'resourceId', key: 'resourceId', width: 220 },
+  { title: t('audit.colResourceId'), dataIndex: 'resourceId', key: 'resourceId', width: 200 },
   { title: t('audit.colIp'), dataIndex: 'ip', key: 'ip', width: 140 },
-  { title: t('audit.colUa'), dataIndex: 'userAgent', key: 'userAgent', width: 220 },
+  { title: t('audit.colUa'), dataIndex: 'userAgent', key: 'userAgent', width: 200, ellipsis: true },
   { title: t('audit.colResult'), dataIndex: 'result', key: 'result', width: 90 },
-  { title: t('audit.colSummary'), dataIndex: 'detail', key: 'detail' },
+  // 摘要列放最后并固定：横向滚动时「结果」和「查看详情」入口不会滑出视野
+  { title: t('audit.colSummary'), dataIndex: 'detail', key: 'detail', width: 260, fixed: 'right' as const },
 ]);
 
 function compact(detail: Record<string, unknown> | null): string {
