@@ -41,7 +41,7 @@ SDK/UI分包仍是既定方向：复用现有公共入口和组件，在当前�
 - 不修改已发布迁移，只新增；业务tenant表应有 `tenant_id/created_at/created_by/deleted_at/version` 及配套策略、ENABLE、FORCE RLS。全局/会话表等例外沿用既有安全模型，不随意增删策略。
 - 租户业务使用 `TenantTx`，上下文必须事务级 `set_config(..., true)`。功能权限、租户隔离、部门/本人/custom范围分别校验，平台超管不等同租户管理员，收窄PAT不能恢复超管权限。
 - SQL值绑定参数，动态标识符/排序取内部白名单；分页/批量/上传有上限。新增慢查询给出解释计划或明确验证缺口，不能只以编译通过证明SQL正确。
-- Argon2、Excel、图片及重同步操作走 `kernel::blocking::run`；Workbook构造用 `kernel::xlsx::run` / `run_anyhow`，异步文件I/O优先tokio::fs。禁止直接spawn_blocking绕过限流，不因处于tokio::spawn就直接执行重任务。
+- Argon2、Excel及重同步操作走 `kernel::blocking::run`；Workbook构造用 `kernel::xlsx::run` / `run_anyhow`，异步文件I/O优先tokio::fs；图片/缩略图处理当前未实现（仓库无 image 依赖），引入时同样必须走受控池。禁止直接spawn_blocking绕过限流，不因处于tokio::spawn就直接执行重任务。
 - 客户端IP只取 `client_ip::ClientMeta`；禁止业务直接读XFF/X-Real-IP。release保持 `panic = "unwind"`，维护CatchPanic请求隔离。
 - 过载使用503/Unavailable，限流使用429/RateLimited，保留Retry-After。外部HTTP设置超时/有界重试，用户可控URL复用ssrf校验并考虑出口网络限制；禁止事务内等外部HTTP。
 - 新配置支持环境变量覆盖，在Config加载/校验链落实范围与预算：网关>请求，取连接与SQL超时均非零且分别小于请求。秘密只通过环境/Secret注入，禁止硬编码或写入日志/文档。
