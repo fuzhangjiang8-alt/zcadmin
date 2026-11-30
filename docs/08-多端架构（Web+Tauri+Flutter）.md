@@ -16,7 +16,7 @@
 
 OpenAPI为HTTP源，errors.json为错误码源；TS通过正式命令生成，Dart生成能力/产物以移动端现状为准，不假定已有完整SDK。
 共享资产只有存在并实际生成时才称为已接入；目标中的WS协议、i18n/token全端自动同步需单独建设。
-令牌不进入前端localStorage，桌面/移动敏感凭据使用各平台安全能力；Cookie、域、HTTPS和跨域按真实运行环境验证。
+令牌不进入前端localStorage；Cookie、域、HTTPS和跨域按真实运行环境验证。桌面侧凭据由 WebView 的 Cookie 容器管理；移动端**当前把会话 Cookie 明文存进 `SharedPreferences`**（移动端没有浏览器的 HttpOnly 容器，见[移动README](../apps/mobile/README.md)注意事项2），属骨架阶段的已知缺口，正式版需改为短期 token+刷新或平台安全存储，不得据此宣称已具备安全存储能力。
 默认Web会话、PAT与scope遵循后端同一授权模型，客户端不能绕过租户/权限检查。
 
 ## 3. 当前工程入口
@@ -42,13 +42,16 @@ npm run build
 
 Windows需WebView2及匹配的Rust/系统SDK；MSVC和GNU支持情况依目标/依赖而定。详细已有构建记录见[桌面README](../apps/desktop/README.md)，历史产物不证明当前版本可打包。
 
-移动在apps/mobile中：
+移动在apps/mobile中。仓库刻意不提交 `android/`、`ios/` 平台目录（避免数百个生成文件入库），首次运行必须先让 Flutter 生成平台目录，否则 `flutter run` 会因缺少平台目录而失败：
 
 ```bash
+flutter create . --platforms=android,ios
 flutter pub get
 flutter analyze
 flutter run --dart-define=API_BASE=http://<开发机局域网IP>:8080
 ```
+
+本机未安装 Flutter/Dart SDK 时上述命令均不可用；CI 的 mobile job 用 `--platforms=android` 生成后只构建 APK，不含 iOS。
 
 Android需匹配Flutter的JDK/SDK。真机localhost指设备本身；使用实际开发机地址，生产切HTTPS。命令入口见[移动README](../apps/mobile/README.md)。
 
