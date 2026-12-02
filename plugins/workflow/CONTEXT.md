@@ -22,7 +22,14 @@
 
 | 表 | 说明 | 关键约束 |
 |---|---|---|
-| `workflow.workflow_request` | 审批单主表 | 含 `tenant_id, created_at, created_by, deleted_at, version`；启用并 `FORCE ROW LEVEL SECURITY` |
+| `workflow.workflow_request` | 审批单主表 | 含 `tenant_id, created_at, created_by, deleted_at, version`；`status` 有 CHECK；`(tenant_id, code)` 部分唯一；启用并 `FORCE ROW LEVEL SECURITY` |
+
+**已知缺口（做租户物理清理前必须先补）**：内核的租户清理与 RLS 维护脚本里 schema 是**硬编码白名单**，目前只含 `sys/crm/demo`，不含 `workflow`：
+
+- `crates/kernel/src/tenant_purge.rs`（`tenant_tables` 与 `fk_edges` 两处）
+- `ops/force_rls.sql`、`ops/disable_rls.sql`
+
+后果：清理已删除租户时**不会删除** `workflow.workflow_request` 的数据（该表没有指向 `sys_tenant` 的外键，不会被级联），会留下孤儿行；RLS 本身仍由本插件迁移的 ENABLE+FORCE 保证，不受影响。修法是把 `workflow` 加入上述白名单，或改为从已启用插件推导 schema；改完必须在真库上跑一次清理验证（静态门禁不能证明清表正确）。
 
 ## 3. 权限点
 
@@ -39,10 +46,11 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/workflow/requests` | 分页列表（支持 `status` / `bizType` / `keyword` 过滤，带数据范围） |
-| GET | `/api/workflow/requests/{id}` | 审批单详情（越权或不存在均返回 404） |
-| POST | `/api/workflow/requests` | 发起审批单（初始状态为 `pending`） |
-| POST | `/api/workflow/requests/{id}/decide` | 审批决议流转（`approve` / `reject` / `cancel`，带乐观锁版本递增与审计日志） |
+| GET | `/api/workflow/requests` | 分页列表（支持 `status` / `bizType` / `keyword` 过滤，带数据范围），权限 `workflow:request:list` |
+| GET | `/api/workflow/requests/stats` | 按状态汇总（total / pending / approved / rejected / cancelled），供审批中心看板卡片，权限 `workflow:request:list` |
+| GET | `/api/workflow/requests/{id}` | 审批单详情（越权或不存在均返回 404），权限 `workflow:request:get` |
+| POST | `/api/workflow/requests` | 发起审批单（初始状态为 `pending`），权限 `workflow:request:add` |
+| POST | `/api/workflow/requests/{id}/decide` | 审批决议流转（`approve` / `reject` / `cancel`），权限 `workflow:request:approve`；乐观锁递增版本并写审计日志 |
 
 ## 5. 状态机规则
 
