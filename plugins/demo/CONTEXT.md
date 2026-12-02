@@ -35,7 +35,7 @@
 
 | 方法 | 路径 | 说明 | 权限点 |
 |---|---|---|---|
-| GET | `/api/demo/ping` | 连通性探测，**需要登录** | 仅登录态，无功能权限 |
+| GET | `/api/demo/ping` | 连通性探测，**需要登录**；不在 OpenAPI 契约里（没有 utoipa 注解，不会出现在生成的类型/SDK 中） | 仅登录态，无功能权限 |
 | GET | `/api/demo/items?page=1&size=20` | 分页列表 | `demo:item:list` |
 | POST | `/api/demo/items` | 创建（`name` 1~64、`note` ≤500） | `demo:item:add` |
 | GET | `/api/demo/items/{id}` | 详情，不存在返回 404 | `demo:item:list` |

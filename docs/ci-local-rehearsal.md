@@ -13,6 +13,7 @@
 | 契约 | 11-27 执行 `cargo xtask openapi`，连跑两次 hash 一致；该批次契约净增 223 行、无删除 |
 | 前端 | 11-27 与 11-30 各跑一次 npm test（42/42）；11-27 执行 npm run build（vue-tsc + Vite）通过。12-02 未改前端源码故未重跑。均无浏览器实点结论 |
 | 文档 | 37 份 Markdown 的本地链接与锚点全部可解析；`docs/10` 模块索引覆盖 crates/kernel/src 全部 113 个 `.rs`，`docs/02` 覆盖 frontend/src 全部顶层条目 |
+| 文档一致性（12-02 第二轮） | 28 份维护中文档的 94 处内联路径全部可解析（12 处「找不到」经逐条核对为表头已声明的 `frontend/src/` 基准，或「尚不存在」的事实陈述，非笔误）；文档提到的 22 处 `/api/...` 与 `contracts/openapi.json`（135 条路径）对照，除挂载前缀、`EXPOSE_API_DOCS` 控管的 `/docs` 与 `/api/openapi.json`、以及刻意未入契约的 `/api/demo/ping` 外无真实不符 |
 
 审计范围：11-30 覆盖 docs/02、05、07、08、09、10、企业级管理后台-架构设计及本页（docs/06 未发现与代码冲突，未改）；12-02 覆盖 plugins/demo 与 plugins/workflow 的 CONTEXT。核对依据包括 `crates/xtask/src/main.rs` 的子命令表、`crates/kernel/src/config/env.rs` 的 28 个键、`.github/workflows/ci.yml`、`apps/mobile/README.md` 与三个插件的迁移和路由注册。
 
