@@ -2,20 +2,21 @@
 
 只记录执行时间、范围、结果与未测项；命令统一见[07开发流程](07-AI原生开发与持续迭代.md)，基础改动见[完善记录](基础功能分析与加固-2026-11-10.md)。历史全绿不继承为当前状态。
 
-## 0. 2026-11-27～12-02 文档审计与门禁复验
+## 0. 2026-11-27～12-04 文档审计与门禁复验
 
-2026-11-27 先把长期未提交的一批改动（列表关键字过滤、字典种子、通知草稿态、前端布局拆分、CRM 来源/行业）验证后入库；11-30 与 12-02 在其上做文档与插件 CONTEXT 审计，只改文档，每轮复验门禁。
+2026-11-27 先把长期未提交的一批改动（列表关键字过滤、字典种子、通知草稿态、前端布局拆分、CRM 来源/行业）验证后入库；11-30、12-02、12-04 在其上做文档与插件 CONTEXT 审计，只改文档，每轮复验门禁。
 
 | 检查 | 本次结果/边界 |
 |---|---|
-| cargo xtask verify（11-27、11-30、12-02 各跑一次） | 三次均六步全过：fmt、clippy(`--all-targets -D warnings`)、workspace 29 个测试目标共 65 通过 0 失败、架构规则、RLS 42 张表全 FORCE、权限 64 个与 9 个错误码一致 |
+| cargo xtask verify（11-27、11-30、12-02、12-04 各跑一次） | 四次均六步全过：fmt、clippy(`--all-targets -D warnings`)、workspace 29 个测试目标共 65 通过 0 失败、架构规则、RLS 42 张表全 FORCE、权限 64 个与 9 个错误码一致 |
 | ignored 测试 | 36 项未执行（需独立真库与建库权限），本页不视为通过 |
 | 契约 | 11-27 执行 `cargo xtask openapi`，连跑两次 hash 一致；该批次契约净增 223 行、无删除 |
-| 前端 | 11-27 与 11-30 各跑一次 npm test（42/42）；11-27 执行 npm run build（vue-tsc + Vite）通过。12-02 未改前端源码故未重跑。均无浏览器实点结论 |
+| 前端 | 11-27 与 11-30 各跑一次 npm test（42/42）；11-27 执行 npm run build（vue-tsc + Vite）通过。12-02 与 12-04 未改前端源码故未重跑。均无浏览器实点结论 |
 | 文档 | 37 份 Markdown 的本地链接与锚点全部可解析；`docs/10` 模块索引覆盖 crates/kernel/src 全部 113 个 `.rs`，`docs/02` 覆盖 frontend/src 全部顶层条目 |
 | 文档一致性（12-02 第二轮） | 28 份维护中文档的 94 处内联路径全部可解析（12 处「找不到」经逐条核对为表头已声明的 `frontend/src/` 基准，或「尚不存在」的事实陈述，非笔误）；文档提到的 22 处 `/api/...` 与 `contracts/openapi.json`（135 条路径）对照，除挂载前缀、`EXPOSE_API_DOCS` 控管的 `/docs` 与 `/api/openapi.json`、以及刻意未入契约的 `/api/demo/ping` 外无真实不符 |
+| 插件契约核对（12-04） | docs/04 按 `plugin.rs`/`app.rs` 逐条复核：修正启动装配顺序（内核迁移先于插件校验且不回滚、权限/菜单同步在插件循环内、补种子与陈旧导出恢复阶段），并区分「强制校验」与「仅约定」（id 由 `validate` 校验；schema 与路由前缀由 id 自动推导；权限前缀 `{id}:` 无任何运行时或门禁校验） |
 
-审计范围：11-30 覆盖 docs/02、05、07、08、09、10、企业级管理后台-架构设计及本页（docs/06 未发现与代码冲突，未改）；12-02 覆盖 plugins/demo 与 plugins/workflow 的 CONTEXT。核对依据包括 `crates/xtask/src/main.rs` 的子命令表、`crates/kernel/src/config/env.rs` 的 28 个键、`.github/workflows/ci.yml`、`apps/mobile/README.md` 与三个插件的迁移和路由注册。
+审计范围：11-30 覆盖 docs/02、05、07、08、09、10、企业级管理后台-架构设计及本页（docs/06 未发现与代码冲突，未改）；12-02 覆盖 plugins/demo 与 plugins/workflow 的 CONTEXT；12-04 覆盖 docs/04 插件体系。核对依据包括 `crates/xtask/src/main.rs` 的子命令表、`crates/kernel/src/config/env.rs` 的 28 个键、`crates/kernel/src/plugin.rs` 与 `app.rs`、`scripts/check-perms*.mjs`、`.github/workflows/ci.yml`、`apps/mobile/README.md` 与三个插件的迁移和路由注册。
 
 环境阻塞（如实记录，非代码缺陷）：Windows 需把 MinGW 加入 PATH，否则 clippy 阶段 cc-rs 找不到 gcc；此前遗留的 dev server 进程会锁住 `target\debug\server.exe`，导致测试链接失败；期间 `target/debug` 曾被外部清空，最终门禁为全量重建后执行。
 `scripts/gen-perm-codes.mjs --check` 原先在 `core.autocrlf=true` 下必然误报「权限常量不是最新」（脚本写 LF、检出为 CRLF），已在比较前归一化行尾修复，CRLF/LF 两种工作区状态实测均通过。
