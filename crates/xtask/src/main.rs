@@ -62,7 +62,7 @@ fn print_help() {
     println!(
         r#"卓才智能 工程命令
 
-  cargo xtask doctor              检查工具链、配置与数据库连通性
+  cargo xtask doctor              检查工具链、默认配置及数据库连接串
   cargo xtask verify              验收：fmt + clippy + test + arch-check + RLS + 权限与错误码契约
   cargo xtask arch-check          架构规则：内核不得依赖插件，插件之间不得互相引用
   cargo xtask check-perms         权限一致性：后端声明、前端按钮、权限码常量
@@ -110,27 +110,12 @@ fn doctor() -> Result<(), String> {
 
     // 3. 数据库连接串
     match std::env::var("DATABASE_URL") {
-        Ok(url) => {
-            // 只打印主机部分，避免把密码打出来
-            let masked = mask_url(&url);
-            println!("  DATABASE_URL: {masked}");
-        }
+        Ok(_) => println!("  DATABASE_URL: 已设置"),
         Err(_) => println!("  DATABASE_URL: 未设置（将使用 config/default.toml 中的默认值）"),
     }
 
     println!("\n✅ 自检完成");
     Ok(())
-}
-
-/// 隐藏连接串里的密码，日志里永远不出现明文密码。
-fn mask_url(url: &str) -> String {
-    // postgres://user:password@host/db -> postgres://user:***@host/db
-    if let Some(at) = url.find('@') {
-        if let Some(colon) = url[..at].rfind(':') {
-            return format!("{}:***{}", &url[..colon], &url[at..]);
-        }
-    }
-    url.to_string()
 }
 
 // =============================================================================
@@ -456,7 +441,7 @@ pub fn router() -> Router<AppState> {{
 }}
 
 /// 连通性探测。
-async fn ping() -> ApiResult<&'static str> {{
+async fn ping(_user: CurrentUser) -> ApiResult<&'static str> {{
     Ok(ApiResponse::new("pong"))
 }}
 
@@ -493,15 +478,20 @@ CREATE POLICY tenant_isolation ON {id}_example
     fs::write(dir.join("migrations").join("0001_init.sql"), migration)
         .map_err(|e| e.to_string())?;
 
+    let context =
+        format!("# {id} 领域上下文\n\n## 术语与边界\n\n## 数据表与状态\n\n## 权限、接口和事件\n");
+    fs::write(dir.join("CONTEXT.md"), context).map_err(|e| e.to_string())?;
+
     println!("✅ 已生成插件: {}", dir.display());
     println!("\n还需要两步（缺一不可）：");
     println!("  1) 在 apps/server/Cargo.toml 的 [dependencies] 增加：");
     println!("     {crate_name} = {{ path = \"../../plugins/{id}\" }}");
     println!(
         "  2) 在 apps/server/src/main.rs 顶部加一行强制链接：
-     use plugin_crm as _;   // 链接器会丢弃未被引用的 crate"
+     use {} as _;   // 链接器会丢弃未被引用的 crate",
+        crate_name.replace('-', "_")
     );
-    println!("\n然后在插件目录补 CONTEXT.md（领域术语/表/权限点/事件），再写业务。");
+    println!("\n然后在插件目录填写 CONTEXT.md（领域术语/表/权限点/事件），再写业务。");
     Ok(())
 }
 

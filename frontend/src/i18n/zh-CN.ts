@@ -492,6 +492,8 @@ export default {
     recon: '对账',
     exportBills: '导出账单',
     exportExcel: '导出Excel',
+    purgeEmpty: '没有符合清理条件的租户',
+    purgeSummary: '{code} · {users} 个用户 · {files} 条文件记录',
     purgeConfirm: '清理超过 30 天的已删除租户？此操作不可恢复。',
     purge: '清理已删除',
     new: '新建租户',

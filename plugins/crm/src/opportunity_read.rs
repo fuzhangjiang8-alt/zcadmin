@@ -9,14 +9,18 @@ use kernel::response::Page;
 
 use crate::opportunity_types::*;
 
-/// 列表。
+/// 按租户和数据权限分页查询商机，支持客户与名称筛选。
+///
+/// `q` 包含分页、关键字与可选客户 ID。返回可见商机及匹配总数。
 #[utoipa::path(
     get,
     path = "/api/crm/opportunities",
     tag = "crm",
     params(
         ("page" = Option<u64>, Query, description = "页码"),
-        ("size" = Option<u64>, Query, description = "每页条数")
+        ("size" = Option<u64>, Query, description = "每页条数"),
+        ("keyword" = Option<String>, Query, description = "商机名称模糊匹配"),
+        ("customerId" = Option<Uuid>, Query, description = "所属客户")
     ),
     responses((status = 200, description = "分页列表", body = ApiResponse<Page<OpportunityVo>>))
 )]
@@ -39,6 +43,7 @@ pub async fn list(
         WHERE t.deleted_at IS NULL
           AND t.tenant_id = $2
           AND ($1::text IS NULL OR t.name ILIKE $1)
+          AND ($8::uuid IS NULL OR t.customer_id = $8)
           
           AND (
                 $5 LIKE '%all%'
@@ -73,6 +78,7 @@ OR ($5 LIKE '%child%' AND t.dept_id IN (
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)
+        .bind(q.customer_id)
         .fetch_all(&mut *tx)
         .await?;
 
@@ -82,6 +88,7 @@ OR ($5 LIKE '%child%' AND t.dept_id IN (
         WHERE t.deleted_at IS NULL
           AND t.tenant_id = $2
           AND ($1::text IS NULL OR t.name ILIKE $1)
+          AND ($6::uuid IS NULL OR t.customer_id = $6)
           
           AND (
                 $3 LIKE '%all%'
@@ -111,6 +118,7 @@ OR ($3 LIKE '%child%' AND t.dept_id IN (
     .bind(&user.data_scope)
     .bind(user.user_id)
     .bind(user.dept_id)
+    .bind(q.customer_id)
     .fetch_one(&mut *tx)
     .await?;
 

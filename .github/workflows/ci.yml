@@ -133,6 +133,9 @@ jobs:
         # sqlx::test 自动创建测试库，验证并发替换和提交失败补偿，不复用 smoke 的账号。
         run: cargo test -p kernel --test session_atomicity --test file_atomicity --test user_import_atomicity -- --ignored --test-threads=1
 
+      - name: Workflow decisions and tenant purge
+        run: cargo test -p server --test workflow_lifecycle -- --ignored --nocapture
+
       - name: CRM import partial-success test (per-row SAVEPOINT)
         run: cargo test -p server --test crm_import_partial -- --ignored --nocapture
 
@@ -219,6 +222,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Generated TypeScript contract is up to date
+        run: |
+          npm run gen:api
+          git diff --exit-code -- src/types/api.d.ts
 
       - name: Type check
         run: npm run typecheck

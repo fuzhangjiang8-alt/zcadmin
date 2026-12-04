@@ -1,5 +1,5 @@
 // =============================================================================
-// 底部导航：客户 / 商机。
+// CRM 导航及当前会话的退出入口。
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -21,6 +21,22 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _index = 0;
+  bool _loggingOut = false;
+
+  /// 页面退出前撤销服务端会话，失败时保留页面和当前身份。
+  Future<void> _logout() async {
+    setState(() => _loggingOut = true);
+    try {
+      await widget.api.logout();
+      if (mounted) Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _loggingOut = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,15 +51,28 @@ class _HomePageState extends State<HomePage> {
           PaymentsPage(api: widget.api),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (index) => setState(() => _index = index),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.dashboard), label: '看板'),
-          NavigationDestination(icon: Icon(Icons.people), label: '客户'),
-          NavigationDestination(icon: Icon(Icons.trending_up), label: '商机'),
-          NavigationDestination(icon: Icon(Icons.description), label: '合同'),
-          NavigationDestination(icon: Icon(Icons.payments), label: '回款'),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _loggingOut ? null : _logout,
+              child: const Text('退出登录'),
+            ),
+          ),
+          NavigationBar(
+            selectedIndex: _index,
+            onDestinationSelected: (index) => setState(() => _index = index),
+            destinations: const [
+              NavigationDestination(icon: Icon(Icons.dashboard), label: '看板'),
+              NavigationDestination(icon: Icon(Icons.people), label: '客户'),
+              NavigationDestination(icon: Icon(Icons.trending_up), label: '商机'),
+              NavigationDestination(icon: Icon(Icons.description), label: '合同'),
+              NavigationDestination(icon: Icon(Icons.payments), label: '回款'),
+            ],
+          ),
         ],
       ),
     );

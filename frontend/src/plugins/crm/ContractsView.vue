@@ -94,6 +94,7 @@ import { TABLE_PROPS } from '../../components/layout/table';
 interface ContractVo {
   id: string;
   customerId: string;
+  opportunityId?: string | null;
   contractNo: string;
   name: string;
   amountCents: number;

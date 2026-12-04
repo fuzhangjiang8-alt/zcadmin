@@ -11,8 +11,8 @@
 //! 只校验租户会让同租户的其他用户拿到别人导出的内容。
 
 use axum::extract::{Path, State};
-use axum::http::{header, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::response::Response;
 use uuid::Uuid;
 
 use crate::auth::CurrentUser;
@@ -33,6 +33,8 @@ pub(crate) async fn download(
     user: CurrentUser,
     mut tx: TenantTx,
     Path(id): Path<Uuid>,
+    method: Method,
+    headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let (status, key, name) = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
         "SELECT status, file_key, file_name FROM sys.sys_export_task WHERE id = $1 AND tenant_id = $2 AND user_id = $3",
@@ -49,9 +51,17 @@ pub(crate) async fn download(
     }
     let key = key.ok_or(AppError::NotFound)?;
     let name = name.unwrap_or_else(|| "export.xlsx".to_string());
-    let bytes = state.storage.load(&key).await.map_err(AppError::Internal)?;
-
-    let mut resp = (StatusCode::OK, bytes).into_response();
+    let mut resp = state
+        .storage
+        .stream(&key, method, &headers)
+        .await
+        .map_err(AppError::Internal)?;
+    if resp.status() == StatusCode::NOT_FOUND {
+        return Err(AppError::NotFound);
+    }
+    if !resp.status().is_success() {
+        return Ok(resp);
+    }
     resp.headers_mut().insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static(

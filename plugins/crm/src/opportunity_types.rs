@@ -77,4 +77,6 @@ pub struct OpportunityQuery {
     pub page: PageQuery,
     /// 关键字（模糊匹配可搜索字段）。
     pub keyword: Option<String>,
+    /// 仅返回此客户下可见的商机。
+    pub customer_id: Option<Uuid>,
 }

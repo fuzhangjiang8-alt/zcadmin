@@ -7,7 +7,7 @@
 -- 选择规则（而不是手写表名）：
 --   1) 已 ENABLE RLS；
 --   2) 至少存在一条策略（否则 FORCE 会导致该表完全不可读）；
---   3) schema ∈ sys / crm / demo。
+--   3) schema ∈ sys / crm / demo / workflow。
 -- 这样新增表会自动纳入，不会出现「迁移加了、运维脚本忘了」的漂移。
 --
 -- 执行：
@@ -29,7 +29,7 @@ BEGIN
         WHERE c.relkind = 'r'
           AND c.relrowsecurity
           AND NOT c.relforcerowsecurity
-          AND n.nspname IN ('sys', 'crm', 'demo')
+          AND n.nspname IN ('sys', 'crm', 'demo', 'workflow')
           AND EXISTS (
               SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid
           )

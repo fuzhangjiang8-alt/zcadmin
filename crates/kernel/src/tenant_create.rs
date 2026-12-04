@@ -158,6 +158,11 @@ async fn create_tenant(
         .execute(&mut *tx)
         .await?;
 
+    let plugins = crate::plugin::load_enabled_plugins(&state.config.plugins.disabled)
+        .map_err(AppError::Internal)?;
+    for plugin in plugins {
+        crate::system_menu_sync::insert_plugin_menus(&mut tx, tenant_id, &plugin.menus()).await?;
+    }
     tx.commit().await?;
 
     // 新租户补齐默认菜单（幂等，覆盖所有租户）

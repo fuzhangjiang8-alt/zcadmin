@@ -8,12 +8,11 @@
   >
     <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
       <a-form-item :label="t('crm.contract')" name="contractId">
-        <a-select
-          v-model:value="form.contractId"
-          :options="contractOptions"
+        <RelationSelect
+          v-if="open"
+          v-model="form.contractId"
+          resource="contracts"
           :disabled="!!payment"
-          show-search
-          option-filter-prop="label"
           :placeholder="t('crm.contractPlaceholder')"
         />
       </a-form-item>
@@ -34,14 +33,15 @@
 // =============================================================================
 // 回款登记/编辑弹窗
 //
-// 编辑时不允许更换合同；合同下拉在打开时加载（最多 200 条）。
+// 编辑时只回显已有合同，新建时可分页搜索可见合同。
 // =============================================================================
 
-import { computed, reactive, ref, watch } from 'vue';
+import { reactive, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance } from 'ant-design-vue';
 import { ApiError, http } from '../../api/client';
+import RelationSelect from './RelationSelect.vue';
 import { usePaymentMethod } from './usePaymentMethod';
 
 interface PaymentVo {
@@ -61,10 +61,6 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const submitting = ref(false);
 const formRef = ref<FormInstance>();
-const contracts = ref<{ id: string; contractNo: string; name: string }[]>([]);
-const contractOptions = computed(() =>
-  contracts.value.map((c) => ({ label: `${c.contractNo} · ${c.name}`, value: c.id })),
-);
 
 /** 回款方式来自系统字典 payment_method，字典为空时由 composable 回退内置项。 */
 const { options: methodOptions } = usePaymentMethod();
@@ -80,13 +76,6 @@ const rules = {
   contractId: [{ required: true, message: t('crm.selectContract') }],
   paymentNo: [{ required: true, max: 64, message: t('crm.paymentNoRule') }],
 };
-
-async function loadContracts(): Promise<void> {
-  const result = await http.get<{ data: { id: string; contractNo: string; name: string }[] }>(
-    '/api/crm/contracts?page=1&size=200',
-  );
-  contracts.value = result.data;
-}
 
 async function submit(): Promise<void> {
   try {
@@ -129,9 +118,6 @@ watch(
     form.paymentNo = props.payment?.paymentNo ?? '';
     form.amount = props.payment ? props.payment.amountCents / 100 : 0;
     form.method = props.payment?.method ?? 'transfer';
-    loadContracts().catch(() => {
-      message.error(t('crm.loadContractsFailed'));
-    });
   },
 );
 </script>

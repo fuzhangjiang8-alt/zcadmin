@@ -58,6 +58,10 @@ pub struct CustomerQuery {
     pub level: Option<String>,
     /// 按状态过滤。
     pub status: Option<String>,
+    /// 客户来源字典编码。
+    pub source: Option<String>,
+    /// 所属行业字典编码。
+    pub industry: Option<String>,
 }
 
 /// 创建客户请求体。

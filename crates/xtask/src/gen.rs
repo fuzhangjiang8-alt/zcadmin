@@ -6,7 +6,7 @@
 //! 3. 控制台打印挂载步骤（不自动改 lib.rs，避免破坏手写代码）
 //!
 //! 设计取舍：**只生成骨架，不生成业务规则**。
-//! 生成物可以自由修改，改完就是你的代码；schema 只在第一次生成时有用。
+//! 新实体的生成器，保护已有源码及其建表迁移。
 
 use std::fmt::Write as _;
 use std::fs;
@@ -95,8 +95,20 @@ pub fn generate(schema_path: &str, root: &Path) -> Result<(), String> {
         .join("src")
         .join(format!("{}.rs", schema.entity.table));
 
-    fs::write(&sql_path, migration).map_err(|e| format!("写入迁移失败: {e}"))?;
-    fs::write(&rs_path, code).map_err(|e| format!("写入代码失败: {e}"))?;
+    let suffix = format!("_create_{}.sql", schema.entity.table);
+    let migrations = fs::read_dir(plugin_dir.join("migrations")).map_err(|e| e.to_string())?;
+    for entry in migrations {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if entry.file_name().to_string_lossy().ends_with(&suffix) {
+            return Err(format!("实体 `{}` 已有建表迁移", schema.entity.table));
+        }
+    }
+    write_new(&rs_path, &code)?;
+    if let Err(error) = write_new(&sql_path, &migration) {
+        fs::remove_file(&rs_path)
+            .map_err(|cleanup| format!("{error}，清理新建代码失败: {cleanup}"))?;
+        return Err(error);
+    }
 
     println!("✅ 迁移: {}", sql_path.display());
     println!("✅ 代码: {}", rs_path.display());
@@ -749,6 +761,23 @@ pub async fn delete(
         update_binds = update_binds,
         return_cols = return_cols,
     ))
+}
+
+/// 以排他方式创建新文件，避免覆盖已有源码或迁移。
+fn write_new(path: &Path, content: &str) -> Result<(), String> {
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|error| format!("新建 {} 失败: {error}", path.display()))?;
+    if let Err(error) = file.write_all(content.as_bytes()) {
+        drop(file);
+        fs::remove_file(path)
+            .map_err(|cleanup| format!("写入失败: {error}，清理失败: {cleanup}"))?;
+        return Err(format!("写入 {} 失败: {error}", path.display()));
+    }
+    Ok(())
 }
 
 fn next_migration_seq(plugin_dir: &Path) -> Result<String, String> {

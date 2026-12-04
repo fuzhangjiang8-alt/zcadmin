@@ -20,6 +20,9 @@ import { createRouter, createWebHistory } from 'vue-router';
 import type { RouteRecordRaw } from 'vue-router';
 import { loadSession, hasPerm } from './stores/session';
 import { frontendPlugins } from './plugins';
+import { queryClient } from './api/query-client';
+import { http } from './api/client';
+import type { components } from './types/api';
 
 /** 带权限点的路由记录。 */
 type PermRoute = RouteRecordRaw & { meta?: { perm?: string } };
@@ -131,7 +134,10 @@ export const router = createRouter({
       children: [
         ...systemRoutes,
         // 业务插件路由（CRM / IM / AI / IoT ...）
-        ...frontendPlugins.flatMap((plugin) => plugin.routes),
+        ...frontendPlugins.flatMap((plugin) => plugin.routes.map((route) => ({
+          ...route,
+          meta: { ...route.meta, pluginId: plugin.id },
+        }))),
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -160,6 +166,17 @@ router.beforeEach(async (to) => {
   if (typeof perm === 'string' && perm.length > 0 && !hasPerm(perm)) {
     return { name: 'forbidden' };
   }
+  if (to.meta.pluginId) {
+    try {
+      const plugins = await queryClient.fetchQuery({
+        queryKey: ['enabled-plugins'],
+        queryFn: ({ signal }) => http.get<components['schemas']['PluginInfoVo'][]>('/api/system/plugins', signal),
+      });
+      if (!plugins.some((plugin) => plugin.id === to.meta.pluginId)) return { name: 'home' };
+    } catch {
+      return { name: 'home' };
+    }
+  }
   return true;
 });
 
@@ -169,5 +186,7 @@ declare module 'vue-router' {
     perm?: string;
     /** 无需登录。 */
     public?: boolean;
+    /** 需要在当前服务实例启用的业务插件。 */
+    pluginId?: string;
   }
 }

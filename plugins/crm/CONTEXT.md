@@ -114,7 +114,7 @@
 
 路由注册见 src/lib.rs:154-192，各子路由见 src/contact.rs:19-23、src/opportunity.rs:22-29、src/contract.rs:22-26、src/payment.rs:22-26。
 
-**客户列表的服务端过滤参数目前只有 `keyword` / `level` / `status`**（src/model.rs:51-61、src/api_customers.rs:18-24,47-49）。`source` 与 `industry` 只在响应里返回（src/api_customers.rs:42-43、src/model.rs:28-31），**尚不支持服务端筛选**；迁移里写明来源/行业筛选是后续规划（migrations/0019_customer_source_industry.sql:18）。前端当前也只传 `page` / `size` / `keyword`（frontend/src/plugins/crm/CustomersView.vue:145-147）。
+客户列表支持 `keyword`、`level`、`status`、`source`、`industry`，分页与计数共享过滤条件。Web 提供关键词、来源和行业筛选，来源与行业选项取自租户字典。依据 `src/api_customers.rs`、`src/model.rs` 和 `frontend/src/plugins/crm/CustomersView.vue`。
 
 导出固定写 6 列（编码/名称/等级/状态/电话/邮箱，src/excel.rs:29-36）；导入按表头名匹配、只读 编码/名称/等级/电话/邮箱 5 列，`status` 一律写 `potential`（src/excel_import.rs:188-194,216）。两者都**不含** `source` / `industry`。
 
@@ -175,8 +175,8 @@ following（跟进中）
 
 其余域的状态：
 
-- 商机 `stage`：无 CHECK、无默认值、无枚举校验（migrations/0005_create_opportunity.sql:13、src/opportunity_types.rs:49-50）；代码里唯一硬编码的终态是 `won` / `lost`（卡单查询把它们排除，src/api_stage.rs:242），前端漏斗按 initial / proposal / negotiation / won / lost 展示（frontend/src/plugins/crm/PipelineView.vue:69-73）。阶段变更由触发器写入 `opportunity_stage_history`（migrations/0016_opportunity_stage_history.sql:37-41,46-50）。
-- 合同 `status`：无 CHECK（migrations/0006_create_contract.sql:14）；代码只把 `void` 当「作废」排除在金额统计与排行外（src/api_dashboard.rs:58,75,119、src/api_relations.rs:205）；前端选项为 draft / active / completed / void（frontend/src/plugins/crm/ContractsView.vue:114-119）。
+- 商机 `stage`：无 CHECK、无默认值、无枚举校验（migrations/0005_create_opportunity.sql:13、src/opportunity_types.rs:49-50）；在线写入与导入统一校验阶段取值，卡单查询排除的终态是 `won` / `lost`（卡单查询把它们排除，src/api_stage.rs:242），前端漏斗按 initial / proposal / negotiation / won / lost 展示（frontend/src/plugins/crm/PipelineView.vue:69-73）。阶段变更由触发器写入 `opportunity_stage_history`（migrations/0016_opportunity_stage_history.sql:37-41,46-50）。
+- 合同 `status`：无 CHECK（migrations/0006_create_contract.sql:14）；在线写入与导入统一校验状态取值，`void` 从金额统计与排行中排除（src/api_dashboard.rs:58,75,119、src/api_relations.rs:205）；前端选项为 draft / active / completed / void（frontend/src/plugins/crm/ContractsView.vue:114-119）。
 - 回款没有状态字段，只有软删（migrations/0007_create_payment.sql:7-23）；软删会冲减 `contract.paid_cents` 与 `payment_daily`（migrations/0017_payment_soft_delete_fix.sql:18-81）。
 
 ## 8. 禁止事项

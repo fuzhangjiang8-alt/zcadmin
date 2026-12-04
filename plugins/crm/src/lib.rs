@@ -24,6 +24,7 @@ mod api_dashboard;
 mod api_metrics;
 mod api_relations;
 mod api_stage;
+mod business_values;
 mod contact;
 mod contact_read;
 mod contact_types;
@@ -205,7 +206,7 @@ pub fn router() -> Router<AppState> {
         api::opportunity_contracts, api::opportunity_stage_history, api::opportunity_stage_duration,
         api::opportunity_stage_conversion, api::stuck_opportunities,
         api::opportunity_stats,
-        api::contract_payments, api::dashboard_summary,
+        api::contract_payments, api::dashboard_summary, api::top_customers,
         excel::export, excel::import
     ),
     components(schemas(

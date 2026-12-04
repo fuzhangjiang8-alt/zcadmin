@@ -30,7 +30,7 @@ export const crmPlugin: FrontendPlugin = {
       path: 'crm/customers/:id',
       name: 'crm-customer-detail',
       component: () => import('./CustomerDetailView.vue'),
-      meta: { perm: 'crm:customer:list' },
+      meta: { perm: 'crm:customer:get' },
     },
     {
       path: 'crm/contacts',

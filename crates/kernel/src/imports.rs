@@ -77,7 +77,9 @@ pub async fn import_file(
     Path(kind): Path<String>,
     mut multipart: Multipart,
 ) -> Result<ApiResponse<ImportResult>, AppError> {
-    let reg = find_import(&kind).ok_or_else(|| AppError::Validation("不支持的导入类型".into()))?;
+    let reg = find_import(&kind)
+        .filter(|_| crate::plugin::registration_enabled(&kind, &state.config.plugins.disabled))
+        .ok_or_else(|| AppError::Validation("不支持的导入类型".into()))?;
     if !user.has_permission(reg.permission) {
         return Err(AppError::Forbidden);
     }
@@ -106,11 +108,12 @@ pub async fn import_file(
         data_scope: user.data_scope.clone(),
         dept_id: user.dept_id,
     };
-    // 插件返回的是「第 N 行: xxx」这类面向用户的消息；完整错误链只进日志，
-    // 避免把 SQL / 文件路径带进 problem+json 的 detail。
-    let result = (reg.run)(&bytes, &mut tx, &ctx).await.map_err(|e| {
-        tracing::warn!(kind, error = %format!("{e:#}"), "数据导入失败");
-        AppError::Validation(e.to_string())
+    // 类型化的参数和过载错误保留 HTTP 语义，未分类的内部错误只进入服务端日志。
+    let result = (reg.run)(&bytes, &mut tx, &ctx).await.map_err(|error| {
+        match error.downcast::<AppError>() {
+            Ok(error) => error,
+            Err(error) => AppError::Internal(error.context("插件数据导入失败")),
+        }
     })?;
     tx.commit().await?;
 

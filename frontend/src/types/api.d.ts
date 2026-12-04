@@ -337,6 +337,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crm/dashboard/top-customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** TOP 客户：按合同金额排序。 */
+        get: operations["top_customers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crm/opportunities": {
         parameters: {
             query?: never;
@@ -554,7 +571,7 @@ export interface paths {
         post?: never;
         /**
          * 删除示例（软删）。
-         * @description 软删保留审计线索；物理删除由归档任务统一处理（见数据架构文档）。
+         * @description 软删保留记录，租户达到物理清理条件后由租户清理流程处理。
          */
         delete: operations["delete_item"];
         options?: never;
@@ -3359,7 +3376,10 @@ export interface components {
                 content: string;
                 /** @description 级别：info / success / warning / error。 */
                 level: string;
-                /** @description 状态：draft（草稿，仅发布者可见）/ published（已发布）。 */
+                /**
+                 * @description 状态：draft（草稿）/ published（已发布）。
+                 *     草稿按权限隔离（需 `system:notice:add`），不是按发布者隔离；未读数固定只统计 published。
+                 */
                 status: string;
                 /**
                  * Format: date-time
@@ -3919,7 +3939,10 @@ export interface components {
                     content: string;
                     /** @description 级别：info / success / warning / error。 */
                     level: string;
-                    /** @description 状态：draft（草稿，仅发布者可见）/ published（已发布）。 */
+                    /**
+                     * @description 状态：draft（草稿）/ published（已发布）。
+                     *     草稿按权限隔离（需 `system:notice:add`），不是按发布者隔离；未读数固定只统计 published。
+                     */
                     status: string;
                     /**
                      * Format: date-time
@@ -5398,6 +5421,33 @@ export interface components {
             }[];
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_Vec_TopCustomer: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 客户 id。
+                 */
+                customerId: string;
+                /** @description 客户名称。 */
+                name: string;
+                /**
+                 * Format: int64
+                 * @description 合同数量。
+                 */
+                contractCount: number;
+                /**
+                 * Format: int64
+                 * @description 合同金额（分）。
+                 */
+                contractCents: number;
+                /**
+                 * Format: int64
+                 * @description 已回款（分）。
+                 */
+                paidCents: number;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_Vec_UsagePoint: {
             data: {
                 /**
@@ -6367,6 +6417,10 @@ export interface components {
             level?: string | null;
             /** @description 按状态过滤。 */
             status?: string | null;
+            /** @description 客户来源字典编码。 */
+            source?: string | null;
+            /** @description 所属行业字典编码。 */
+            industry?: string | null;
         };
         /** @description 客户视图对象。 */
         CustomerVo: {
@@ -6465,6 +6519,11 @@ export interface components {
             action: string;
             /** @description 审批意见（可选，最长 500 字符）。 */
             note?: string | null;
+            /**
+             * Format: int32
+             * @description 客户端读取的版本，旧客户端可省略。
+             */
+            expectedVersion?: number | null;
         };
         /** @description 死信原因统计。 */
         DeliveryErrorStat: {
@@ -6903,7 +6962,10 @@ export interface components {
             content: string;
             /** @description 级别：info / success / warning / error。 */
             level: string;
-            /** @description 状态：draft（草稿，仅发布者可见）/ published（已发布）。 */
+            /**
+             * @description 状态：draft（草稿）/ published（已发布）。
+             *     草稿按权限隔离（需 `system:notice:add`），不是按发布者隔离；未读数固定只统计 published。
+             */
             status: string;
             /**
              * Format: date-time
@@ -7791,15 +7853,24 @@ export interface components {
             /** @description 租户编码。 */
             code: string;
             /**
+             * Format: uuid
+             * @description 预览或实际处理的租户唯一标识。
+             */
+            tenantId: string;
+            /**
              * Format: int64
-             * @description 删除的用户数。
+             * @description 预览或删除的用户数。
              */
             users: number;
             /**
              * Format: int64
-             * @description 删除的文件数。
+             * @description 预览或删除的文件记录数。
              */
             files: number;
+            /** @description 预览时各表的记录数，实际执行时省略。 */
+            tableRows?: {
+                [key: string]: number;
+            } | null;
         };
         /** @description 租户物理清理参数。 */
         TenantPurgeQuery: {
@@ -7810,6 +7881,8 @@ export interface components {
             retentionDays?: number | null;
             /** @description 仅统计不删除。 */
             dryRun?: boolean | null;
+            /** @description 可选的租户 ID 列表，多个 ID 用逗号分隔。 */
+            tenantIds?: string | null;
         };
         /** @description 租户物理清理结果。 */
         TenantPurgeResult: {
@@ -8944,6 +9017,10 @@ export interface operations {
                 level?: string;
                 /** @description 生命周期状态 */
                 status?: string;
+                /** @description 客户来源 */
+                source?: string;
+                /** @description 所属行业 */
+                industry?: string;
             };
             header?: never;
             path?: never;
@@ -9187,6 +9264,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_DashboardSummary"];
+                };
+            };
+        };
+    };
+    top_customers: {
+        parameters: {
+            query?: {
+                /** @description 返回条数，默认 5，最大 20 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description TOP 客户 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_TopCustomer"];
                 };
             };
         };
@@ -12249,6 +12349,8 @@ export interface operations {
                 retentionDays?: number;
                 /** @description 仅统计 */
                 dryRun?: boolean;
+                /** @description 可选的租户 ID 列表，用逗号分隔 */
+                tenantIds?: string;
             };
             header?: never;
             path?: never;
@@ -12919,6 +13021,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_WorkflowRequestVo"];
                 };
+            };
+            /** @description 审批单不存在或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 审批单版本过期 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效或审批单已处于终态 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

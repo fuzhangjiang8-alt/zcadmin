@@ -16,7 +16,7 @@
 
 OpenAPI为HTTP源，errors.json为错误码源；TS通过正式命令生成，Dart生成能力/产物以移动端现状为准，不假定已有完整SDK。
 共享资产只有存在并实际生成时才称为已接入；目标中的WS协议、i18n/token全端自动同步需单独建设。
-令牌不进入前端localStorage；Cookie、域、HTTPS和跨域按真实运行环境验证。桌面侧凭据由 WebView 的 Cookie 容器管理；移动端**当前把会话 Cookie 明文存进 `SharedPreferences`**（移动端没有浏览器的 HttpOnly 容器，见[移动README](../apps/mobile/README.md)注意事项2），属骨架阶段的已知缺口，正式版需改为短期 token+刷新或平台安全存储，不得据此宣称已具备安全存储能力。
+令牌不进入前端localStorage；Cookie、域、HTTPS和跨域按真实运行环境验证。桌面侧凭据由 WebView 的 Cookie 容器管理；移动端**会话 Cookie 只保留在进程内**（不落盘，冷启动需重新登录），启动时清理旧版本写入 `SharedPreferences` 的 Cookie，退出登录先请服务端撤销会话、成功后才清本地凭据（见[移动README](../apps/mobile/README.md)注意事项2）。移动端仍没有浏览器的 HttpOnly 容器；若将来需要跨重启免登录，必须另行设计短期 token+刷新或平台安全存储，不能直接落盘。
 默认Web会话、PAT与scope遵循后端同一授权模型，客户端不能绕过租户/权限检查。
 
 ## 3. 当前工程入口

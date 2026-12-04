@@ -3,12 +3,10 @@
 //! 边界：通用单元格解析在 `import`；本模块只处理单一实体。
 //! 关键约束：单行失败不阻断整批，错误按行号收集。
 
-use calamine::{open_workbook_from_rs, Reader, Xlsx};
 use kernel::imports::{ImportContext, ImportFuture, ImportResult};
 use sqlx::PgConnection;
-use std::io::Cursor;
 
-use crate::import::cell_text;
+use crate::import::{cell_text, read_sheet};
 
 /// 导入实现。
 pub fn contracts<'a>(
@@ -17,19 +15,13 @@ pub fn contracts<'a>(
     ctx: &'a ImportContext,
 ) -> ImportFuture<'a> {
     Box::pin(async move {
-        let cursor = Cursor::new(bytes.to_vec());
-        let mut workbook: Xlsx<_> =
-            open_workbook_from_rs(cursor).map_err(|e| anyhow::anyhow!("无法读取 xlsx: {e}"))?;
-        let range = workbook
-            .worksheet_range_at(0)
-            .ok_or_else(|| anyhow::anyhow!("xlsx 没有工作表"))?
-            .map_err(|e| anyhow::anyhow!("读取工作表失败: {e}"))?;
+        let range = read_sheet(bytes).await?;
 
         let mut success = 0usize;
         let mut failed = 0usize;
         let mut errors: Vec<String> = Vec::new();
 
-        for (idx, row) in range.rows().enumerate().skip(1).take(2000) {
+        for (idx, row) in range.rows().enumerate().skip(1) {
             let line = idx + 1;
             let contract_no = row.first().map(cell_text).unwrap_or_default();
             let name = row.get(1).map(cell_text).unwrap_or_default();
@@ -61,7 +53,7 @@ pub fn contracts<'a>(
                     continue;
                 }
             };
-            if !["draft", "active", "completed", "void"].contains(&status.as_str()) {
+            if crate::business_values::validate_contract_status(&status).is_err() {
                 failed += 1;
                 if errors.len() < 50 {
                     errors.push(format!("第 {line} 行: 状态非法（{status}）"));

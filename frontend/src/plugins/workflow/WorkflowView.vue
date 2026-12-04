@@ -67,13 +67,13 @@
           </template>
           <template v-else-if="column.key === 'actions'">
             <a-space v-if="record.status === 'pending'">
-              <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" size="small" @click="openDecide(record.id, 'approve')">
+              <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" size="small" @click="openDecide(record, 'approve')">
                 {{ t('workflow.approveBtn') }}
               </a-button>
-              <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" danger size="small" @click="openDecide(record.id, 'reject')">
+              <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" danger size="small" @click="openDecide(record, 'reject')">
                 {{ t('workflow.rejectBtn') }}
               </a-button>
-              <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" size="small" @click="openDecide(record.id, 'cancel')">
+              <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" size="small" @click="openDecide(record, 'cancel')">
                 {{ t('workflow.cancelBtn') }}
               </a-button>
             </a-space>
@@ -123,29 +123,12 @@ import type { TablePaginationConfig } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { http } from '../../api/client';
 import { PERMS } from '../../permissions';
+import type { components } from '../../types/api';
 import PageCard from '../../components/layout/PageCard.vue';
 import { TABLE_PROPS } from '../../components/layout/table';
 
-interface WorkflowRequestVo {
-  id: string;
-  code: string;
-  title: string;
-  bizType: string;
-  bizId: string | null;
-  status: string;
-  amountCents: number;
-  remark: string | null;
-  decisionNote: string | null;
-  createdAt: string;
-}
-
-interface WorkflowStatsVo {
-  total: number;
-  pending: number;
-  approved: number;
-  rejected: number;
-  cancelled: number;
-}
+type WorkflowRequestVo = components['schemas']['WorkflowRequestVo'];
+type WorkflowStatsVo = components['schemas']['WorkflowStatsVo'];
 
 interface PageResult<T> {
   data: T[];
@@ -164,11 +147,11 @@ const createOpen = ref(false);
 const decideOpen = ref(false);
 
 const form = reactive({ code: '', title: '', bizType: 'contract', bizId: '', amountYuan: 0, remark: '' });
-const decideForm = reactive({ id: '', action: 'approve', note: '' });
+const decideForm = reactive({ id: '', action: 'approve', note: '', version: 0 });
 
 const statsQuery = useQuery({
   queryKey: ['workflow-stats'],
-  queryFn: () => http.get<WorkflowStatsVo>('/api/workflow/requests/stats'),
+  queryFn: ({ signal }) => http.get<WorkflowStatsVo>('/api/workflow/requests/stats', signal),
 });
 const stats = computed<WorkflowStatsVo>(
   () => statsQuery.data.value ?? { total: 0, pending: 0, approved: 0, rejected: 0, cancelled: 0 },
@@ -182,12 +165,12 @@ const statCards = computed(() => [
 
 const { data, isFetching } = useQuery({
   queryKey: computed(() => ['workflow-requests', page.value, size.value, statusFilter.value, bizTypeFilter.value, keyword.value]),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (statusFilter.value) params.set('status', statusFilter.value);
     if (bizTypeFilter.value) params.set('bizType', bizTypeFilter.value);
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
-    return http.get<PageResult<WorkflowRequestVo>>(`/api/workflow/requests?${params.toString()}`);
+    return http.get<PageResult<WorkflowRequestVo>>(`/api/workflow/requests?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });
@@ -268,8 +251,10 @@ function submitCreate() {
   createMutate();
 }
 
-function openDecide(id: string, action: string) {
-  decideForm.id = id;
+// 保留打开弹窗时的版本，避免确认操作覆盖更新后的审批状态。
+function openDecide(row: WorkflowRequestVo, action: string) {
+  decideForm.id = row.id;
+  decideForm.version = row.version;
   decideForm.action = action;
   decideForm.note = '';
   decideOpen.value = true;
@@ -280,6 +265,7 @@ const { mutate: decideMutate, isPending: deciding } = useMutation({
     http.post<WorkflowRequestVo>(`/api/workflow/requests/${decideForm.id}/decide`, {
       action: decideForm.action,
       note: decideForm.note.trim() || null,
+      expectedVersion: decideForm.version,
     }),
   onSuccess: () => {
     message.success(t('workflow.decidedSuccess'));

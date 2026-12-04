@@ -4,8 +4,8 @@
 //! 关键约束：下载校验租户；删除必须先提交元数据软删，再删物理文件。
 
 use axum::extract::{Path, State};
-use axum::http::{header, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::response::Response;
 use axum::Router;
 use uuid::Uuid;
 
@@ -76,6 +76,8 @@ async fn download(
     user: CurrentUser,
     mut tx: TenantTx,
     Path(id): Path<Uuid>,
+    method: Method,
+    headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let (name, mime, key) = sqlx::query_as::<_, (String, String, String)>(
         "SELECT name, mime, storage_key FROM sys.sys_file
@@ -92,9 +94,17 @@ async fn download(
 
     // 权限与元数据读取完成后先释放事务，磁盘读取不应长期占用数据库连接。
     tx.commit().await?;
-    let bytes = state.storage.load(&key).await.map_err(AppError::Internal)?;
-
-    let mut resp = (StatusCode::OK, bytes).into_response();
+    let mut resp = state
+        .storage
+        .stream(&key, method, &headers)
+        .await
+        .map_err(AppError::Internal)?;
+    if resp.status() == StatusCode::NOT_FOUND {
+        return Err(AppError::NotFound);
+    }
+    if !resp.status().is_success() {
+        return Ok(resp);
+    }
     if let Ok(v) = HeaderValue::from_str(&mime) {
         resp.headers_mut().insert(header::CONTENT_TYPE, v);
     }

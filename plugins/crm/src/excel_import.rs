@@ -44,14 +44,9 @@ pub struct ImportError {
 pub async fn import(
     State(state): State<AppState>,
     user: CurrentUser,
-    mut tx: TenantTx,
     mut multipart: Multipart,
 ) -> Result<ApiResponse<ImportResult>, AppError> {
     crate::perm::require(&user, crate::perm::CUSTOMER_IMPORT)?;
-    if !user.has_permission("crm:customer:import") {
-        return Err(AppError::Forbidden);
-    }
-
     let mut bytes: Option<Vec<u8>> = None;
     while let Some(field) = multipart
         .next_field()
@@ -72,14 +67,9 @@ pub async fn import(
     }
     let bytes = bytes.ok_or_else(|| AppError::Validation("未找到上传文件".into()))?;
 
-    let parsed = parse_rows(&bytes)?;
-    if parsed.len() > MAX_IMPORT_ROWS {
-        return Err(AppError::Validation(format!(
-            "单次最多导入 {MAX_IMPORT_ROWS} 行，当前 {} 行",
-            parsed.len()
-        )));
-    }
-
+    // 工作簿解压和解析走受控阻塞池，期间不占用数据库连接。
+    let parsed = kernel::blocking::run(move || parse_rows(&bytes)).await??;
+    let mut tx = TenantTx::begin(&state.db, user.tenant_id, user.user_id).await?;
     let mut result = ImportResult {
         total: parsed.len(),
         success: 0,
@@ -87,10 +77,10 @@ pub async fn import(
         errors: Vec::new(),
     };
 
-    for (idx, row) in parsed.iter().enumerate() {
-        let excel_row = idx + 2; // 表头占第 1 行
-                                 // 每行一个 SAVEPOINT：单行失败（唯一键/约束）只回滚该行，
-                                 // 否则 PostgreSQL 会把整个事务置为 aborted，后续行全部 25P02。
+    for row in &parsed {
+        let excel_row = row.excel_row;
+        // 每行一个 SAVEPOINT：单行失败（唯一键/约束）只回滚该行，
+        // 否则 PostgreSQL 会把整个事务置为 aborted，后续行全部 25P02。
         if let Err(e) = sqlx::query("SAVEPOINT import_row").execute(&mut *tx).await {
             return Err(AppError::Database(e));
         }
@@ -107,14 +97,11 @@ pub async fn import(
                 message: msg,
             });
         } else {
-            if let Err(e) = sqlx::query("RELEASE SAVEPOINT import_row")
-                .execute(&mut *tx)
-                .await
-            {
-                return Err(AppError::Database(e));
-            }
             result.success += 1;
         }
+        sqlx::query("RELEASE SAVEPOINT import_row")
+            .execute(&mut *tx)
+            .await?;
     }
     tx.commit().await?;
 
@@ -135,6 +122,7 @@ pub async fn import(
 
 /// 一行导入数据。
 pub(crate) struct ImportRow {
+    pub(crate) excel_row: usize,
     pub(crate) code: String,
     pub(crate) name: String,
     pub(crate) level: String,
@@ -146,7 +134,7 @@ pub(crate) struct ImportRow {
 pub(crate) fn parse_rows(bytes: &[u8]) -> Result<Vec<ImportRow>, AppError> {
     use calamine::{open_workbook_from_rs, Data, Reader, Xlsx};
 
-    let cursor = Cursor::new(bytes.to_vec());
+    let cursor = Cursor::new(bytes);
     let mut workbook: Xlsx<_> = open_workbook_from_rs(cursor)
         .map_err(|e| AppError::Validation(format!("无法解析 Excel: {e}")))?;
 
@@ -180,18 +168,24 @@ pub(crate) fn parse_rows(bytes: &[u8]) -> Result<Vec<ImportRow>, AppError> {
     };
 
     let mut out = Vec::new();
-    for row in range.rows().skip(1) {
+    for (index, row) in range.rows().enumerate().skip(1) {
         // 整行为空则跳过（Excel 常见的尾部空行）
         if row.iter().all(|c| c.to_string().trim().is_empty()) {
             continue;
         }
         out.push(ImportRow {
+            excel_row: index + 1,
             code: cell(row, "客户编码").unwrap_or_default(),
             name: cell(row, "客户名称").unwrap_or_default(),
             level: cell(row, "客户等级").unwrap_or_else(|| "normal".to_string()),
             phone: cell(row, "联系电话"),
             email: cell(row, "邮箱"),
         });
+        if out.len() > MAX_IMPORT_ROWS {
+            return Err(AppError::Validation(format!(
+                "单次最多导入 {MAX_IMPORT_ROWS} 行"
+            )));
+        }
     }
     Ok(out)
 }
@@ -233,6 +227,9 @@ async fn insert_row(
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("23505") => {
             Err("客户编码已存在".into())
         }
-        Err(e) => Err(format!("写入失败: {e}")),
+        Err(error) => {
+            tracing::warn!(%error, "客户导入行写入失败");
+            Err("写入失败，请检查字段内容".into())
+        }
     }
 }

@@ -1,4 +1,4 @@
-//! 应用装配器（AppBuilder）：建池 → 内核迁移 → 可插拔插件迁移与同步 → 种子数据 → 路由与中间件链 → 后台任务。
+//! 应用装配：校验插件 → 建池和迁移 → 种子与菜单 → 路由与中间件 → 后台任务。
 //!
 //! 关键约束：
 //! - 插件迁移失败则整体启动失败（禁止带着未知 schema 状态半残启动）；
@@ -45,6 +45,8 @@ pub struct App {
 pub async fn build(config: Config) -> anyhow::Result<App> {
     // 指标记录器必须在使用前安装（幂等）
     crate::metrics::install();
+    let plugins = plugin::load_enabled_plugins(&config.plugins.disabled)?;
+    plugin::validate(&plugins)?;
     // 1) 数据库
     let pool = db::connect(&config.database).await?;
     let state = AppState::new(pool, config.clone())?;
@@ -53,9 +55,6 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
     db::ensure_schema(&state.db, "sys").await?;
     db::run_migrations(&state.db, "sys", &KERNEL_MIGRATOR).await?;
 
-    // 3) 插件：收集 → 按配置过滤（可插拔） → 校验 → 拓扑排序
-    let plugins = plugin::load_enabled_plugins(&config.plugins.disabled)?;
-    plugin::validate(&plugins)?;
     tracing::info!(
         enabled = plugins.len(),
         disabled = ?config.plugins.disabled,
@@ -71,7 +70,6 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
         }
         // 权限点由插件声明，内核负责落库（幂等）
         system::sync_plugin_permissions(&state.db, meta.id, &p.permissions()).await?;
-        system::sync_plugin_menus(&state.db, &p.menus()).await?;
         tracing::info!(plugin = meta.id, version = meta.version, "插件迁移完成");
     }
 
@@ -79,8 +77,10 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
     system::ensure_seed(&state.db, &config.auth).await?;
     // 标准业务字典：按租户幂等补齐（见 system_dict_seed 为什么不能用迁移）
     system::ensure_default_dicts(&state.db).await?;
-    // 菜单初始化必须在种子之后（全新库此时才有租户），且幂等
     system::ensure_default_menus(&state.db).await?;
+    for plugin in &plugins {
+        system::sync_plugin_menus(&state.db, &plugin.menus()).await?;
+    }
     system::ensure_default_alert_rules(&state.db).await?;
 
     // 上次进程崩溃/重启时未完成的导出任务，标记为失败，避免永远 running

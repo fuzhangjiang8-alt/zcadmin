@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-/// 异步遥测事件队列容量（超出时 `try_send` 静默丢弃，保护业务接口）。
+/// 异步遥测事件队列容量，超出时记录丢弃指标并保护业务接口。
 const CHANNEL_CAPACITY: usize = 4096;
 
 static TELEMETRY: OnceLock<TelemetryStore> = OnceLock::new();
@@ -98,13 +98,18 @@ pub fn spawn_worker(state: AppState) {
 /// 非阻塞投递一次 HTTP 请求遥测事件（业务接口热路径调用，永不等待）。
 pub fn record_telemetry(method: &str, path: &str, status_code: u16, elapsed_us: u64) {
     if let Some(tx) = SENDER.get() {
-        // 后台异步管道已启动：try_send 纯非阻塞投递，队列满则静默丢弃，对业务接口零影响
-        let _ = tx.try_send(TelemetryEvent {
-            method: method.to_string(),
-            path: path.to_string(),
-            status_code,
-            elapsed_us,
-        });
+        // 遥测只做非阻塞投递，监控系统可以识别汇总指标的采样缺口。
+        if tx
+            .try_send(TelemetryEvent {
+                method: method.to_string(),
+                path: path.to_string(),
+                status_code,
+                elapsed_us,
+            })
+            .is_err()
+        {
+            metrics::counter!("ops_telemetry_dropped_total").increment(1);
+        }
     } else {
         // 单元测试等未启动后台 worker 的场景：直接走非阻塞原子更新
         apply_event(method, path, status_code, elapsed_us);

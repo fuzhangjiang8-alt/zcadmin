@@ -19,35 +19,39 @@ pub async fn sync_plugin_menus(
             .await?;
 
     for tenant_id in tenants {
-        let mut tx = pool.begin().await?;
-        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-            .bind(tenant_id.to_string())
-            .execute(&mut *tx)
-            .await?;
-
-        for m in menus {
-            sqlx::query(
-                r#"
-                INSERT INTO sys.sys_menu (id, tenant_id, parent_id, title, path, icon, perm, sort)
-                SELECT gen_random_uuid(), $1,
-                       (SELECT p.id FROM sys.sys_menu p WHERE p.tenant_id = $1 AND p.path = $6),
-                       $2, $3, $4, $5, $7
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM sys.sys_menu x WHERE x.tenant_id = $1 AND x.path = $3
-                )
-                "#,
-            )
-            .bind(tenant_id)
-            .bind(m.title)
-            .bind(m.path)
-            .bind(m.icon)
-            .bind(m.perm)
-            .bind(m.parent)
-            .bind(m.sort)
-            .execute(&mut *tx)
-            .await?;
-        }
+        let mut tx = crate::tenant::TenantTx::begin_tenant(pool, tenant_id).await?;
+        insert_plugin_menus(&mut tx, tenant_id, menus).await?;
         tx.commit().await?;
+    }
+    Ok(())
+}
+
+/// 向目标租户插入尚不存在的菜单，调用方需提供该租户的事务上下文。
+pub(crate) async fn insert_plugin_menus(
+    conn: &mut sqlx::PgConnection,
+    tenant_id: Uuid,
+    menus: &[crate::plugin::MenuDef],
+) -> Result<(), sqlx::Error> {
+    for m in menus {
+        sqlx::query(
+            r#"
+                INSERT INTO sys.sys_menu (id, tenant_id, parent_id, title, path, icon, perm, sort)
+                VALUES ($8, $1,
+                       (SELECT p.id FROM sys.sys_menu p WHERE p.tenant_id = $1 AND p.path = $6),
+                       $2, $3, $4, $5, $7)
+                ON CONFLICT (tenant_id, path) DO NOTHING
+                "#,
+        )
+        .bind(tenant_id)
+        .bind(m.title)
+        .bind(m.path)
+        .bind(m.icon)
+        .bind(m.perm)
+        .bind(m.parent)
+        .bind(m.sort)
+        .bind(Uuid::now_v7())
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(())
 }

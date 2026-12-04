@@ -20,7 +20,7 @@ BEGIN
         JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relkind = 'r'
           AND c.relforcerowsecurity
-          AND n.nspname IN ('sys', 'crm', 'demo')
+          AND n.nspname IN ('sys', 'crm', 'demo', 'workflow')
         ORDER BY 1, 2
     LOOP
         EXECUTE format(

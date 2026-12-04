@@ -1,6 +1,10 @@
 <template>
   <div class="page">
     <PageCard :title="t('crm.customersTitle')" :description="t('pages.crmCustomers')">
+      <template #filters>
+        <a-select v-model:value="source" :options="sourceOptions" :placeholder="t('crm.colSource')" allow-clear style="min-width: 140px" @change="onSearch" />
+        <a-select v-model:value="industry" :options="industryOptions" :placeholder="t('crm.colIndustry')" allow-clear style="min-width: 140px" @change="onSearch" />
+      </template>
       <template #actions>
         <a-space>
           <a-input-search
@@ -105,7 +109,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { TablePaginationConfig } from 'ant-design-vue';
-import { ApiError, http } from '../../api/client';
+import { ApiError, http, request } from '../../api/client';
 import PageCard from '../../components/layout/PageCard.vue';
 import { TABLE_PROPS } from '../../components/layout/table';
 import { useCustomerDicts } from './useCustomerDicts';
@@ -136,15 +140,19 @@ const { t } = useI18n();
 const queryClient = useQueryClient();
 const searchText = ref('');
 const keyword = ref('');
+const source = ref<string>();
+const industry = ref<string>();
 const page = ref(1);
 const size = ref(20);
 
 const query = useQuery({
-  queryKey: computed(() => ['crm-customers', page.value, size.value, keyword.value] as const),
-  queryFn: () => {
+  queryKey: computed(() => ['crm-customers', page.value, size.value, keyword.value, source.value, industry.value] as const),
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
-    return http.get<PageResult<CustomerVo>>(`/api/crm/customers?${params.toString()}`);
+    if (source.value) params.set('source', source.value);
+    if (industry.value) params.set('industry', industry.value);
+    return http.get<PageResult<CustomerVo>>(`/api/crm/customers?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });
@@ -169,7 +177,7 @@ const columns = computed(() => [
 ]);
 
 /** 客户分级来自系统字典（系统管理 → 字典管理），字典为空时回退内置文案。 */
-const { levelText, sourceText, industryText } = useCustomerDicts();
+const { levelText, sourceText, sourceOptions, industryText, industryOptions } = useCustomerDicts();
 
 function statusText(status: CustomerVo['status']): string {
   return (
@@ -231,18 +239,10 @@ async function onImport(options: UploadRequestOption): Promise<void> {
 
   importing.value = true;
   try {
-    const response = await fetch('/api/crm/customers/import', {
-      method: 'POST',
-      body: form,
-      credentials: 'include',
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new ApiError(payload.code ?? 'import.failed', payload.detail ?? t('crm.importFailed'), response.status);
-    }
-    importResult.value = payload.data as ImportResult;
+    const result = await request<ImportResult>('/api/crm/customers/import', { method: 'POST', body: form });
+    importResult.value = result;
     importOpen.value = true;
-    options.onSuccess?.(payload);
+    options.onSuccess?.(result);
     void queryClient.invalidateQueries({ queryKey: ['crm-customers'] });
   } catch (error) {
     const err = error instanceof ApiError ? error : new ApiError('import.failed', t('crm.importFailed'), 0);

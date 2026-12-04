@@ -32,7 +32,9 @@ export function useCustomerDicts() {
     levelText: level.text,
     /** 来源文案。 */
     sourceText: source.text,
+    sourceOptions: source.options,
     /** 所属行业文案。 */
     industryText: industry.text,
+    industryOptions: industry.options,
   };
 }

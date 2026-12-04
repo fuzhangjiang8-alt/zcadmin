@@ -24,12 +24,14 @@
 |---|---|---|
 | `workflow.workflow_request` | 审批单主表 | 含 `tenant_id, created_at, created_by, deleted_at, version`；`status` 有 CHECK；`(tenant_id, code)` 部分唯一；启用并 `FORCE ROW LEVEL SECURITY` |
 
-**已知缺口（做租户物理清理前必须先补）**：内核的租户清理与 RLS 维护脚本里 schema 是**硬编码白名单**，目前只含 `sys/crm/demo`，不含 `workflow`：
+租户清理范围：`workflow` schema 已纳入租户清理和 RLS 运维脚本。应用先按租户和表显示清理预览，再按确认的租户 ID 执行。
+
+**历史差距**：此前白名单漏掉 `workflow`，涉及以下维护点：
 
 - `crates/kernel/src/tenant_purge.rs`（`tenant_tables` 与 `fk_edges` 两处）
 - `ops/force_rls.sql`、`ops/disable_rls.sql`
 
-后果：清理已删除租户时**不会删除** `workflow.workflow_request` 的数据（该表没有指向 `sys_tenant` 的外键，不会被级联），会留下孤儿行；RLS 本身仍由本插件迁移的 ENABLE+FORCE 保证，不受影响。修法是把 `workflow` 加入上述白名单，或改为从已启用插件推导 schema；改完必须在真库上跑一次清理验证（静态门禁不能证明清表正确）。
+自迁移 `0002_request_decision_history.sql` 起，决议历史表和审批单状态同事务写入。历史记录保留来源状态、目标状态、审批单版本、意见、操作者与时间。旧终态审批单沿用主表中的决议字段。
 
 ## 3. 权限点
 
@@ -61,5 +63,5 @@ pending（待审批）
   └─ cancel  ──▶ cancelled（已撤回，终态）
 ```
 
-- 只有 `pending` 状态的审批单允许执行决议流转；已处于终态的审批单再次决议返回 `422 Validation`（或并发冲突）。
+- 只有 `pending` 状态的审批单允许执行决议流转；已处于终态的审批单再次决议返回 `422 Validation`。客户端传入 `expectedVersion` 时，版本过期返回 `409 Conflict`。不可见或不存在的审批单返回 `404`。
 - 每次决议更新均校验 `status = 'pending'` 并递增 `version = version + 1`，写入审计日志 `workflow.request.decide`。

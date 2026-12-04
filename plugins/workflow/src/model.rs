@@ -104,6 +104,8 @@ pub struct DecideWorkflowRequest {
     pub action: String,
     /// 审批意见（可选，最长 500 字符）。
     pub note: Option<String>,
+    /// 客户端读取的版本，旧客户端可省略。
+    pub expected_version: Option<i32>,
 }
 
 impl CreateWorkflowRequest {

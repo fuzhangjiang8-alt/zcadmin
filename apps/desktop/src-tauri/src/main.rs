@@ -16,8 +16,12 @@
 //! 这些能力通过 Tauri 插件逐步加，前端用 `isTauri()` 做能力探测。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-fn main() {
-    tauri::Builder::default()
-        .run(tauri::generate_context!())
-        .expect("启动 Tauri 应用失败");
+fn main() -> std::process::ExitCode {
+    match tauri::Builder::default().run(tauri::generate_context!()) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("桌面客户端启动失败: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }

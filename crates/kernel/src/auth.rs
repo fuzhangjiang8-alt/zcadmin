@@ -6,7 +6,7 @@
 //! |---|---|
 //! | 用户来源 | `sys.sys_user`（真实表） |
 //! | 密码校验 | Argon2id（[`crate::password`]） |
-//! | 会话存储 | 进程内 `HashMap`（多实例前需换 Redis / `sys_session`） |
+//! | 会话存储 | PostgreSQL `sys.sys_session` 与本实例短 TTL 缓存 |
 //! | 令牌 | 随机 UUID + HttpOnly Cookie |
 //! | 权限 | 登录时计算并写入会话，超级管理员为 `["*"]` |
 //!
@@ -14,7 +14,7 @@
 //!
 //! - 登录失败不区分「用户不存在 / 密码错误 / 账号被禁用」，统一 401，
 //!   避免账号枚举；具体原因只写日志。
-//! - 会话令牌只存内存，不落日志、不回传前端（HttpOnly Cookie）。
+//! - 服务端仅持久化令牌摘要，浏览器通过 HttpOnly Cookie 携带令牌，不写入日志。
 //! - 生产环境 Cookie 自动加 `Secure`（`cfg!(debug_assertions)` 为假时）。
 
 use crate::error::AppError;

@@ -20,28 +20,46 @@ const LOCK_TENANT_BILL: i64 = 0x7A63_0005;
 const LOCK_TENANT_OVERDUE: i64 = 0x7A63_0006;
 const LOCK_COLLECTION_REMIND: i64 = 0x7A63_0007;
 
-/// 尝试获取 PostgreSQL 会话级咨询锁并在持锁期间执行任务；未抢到锁则静默跳过。
+/// 尝试获取 PostgreSQL 会话级咨询锁并执行任务，区分正常锁竞争和数据库故障。
 async fn try_with_leader_lock<F, Fut>(pool: &sqlx::PgPool, lock_id: i64, task: F)
 where
     F: FnOnce() -> Fut,
     Fut: Future<Output = ()>,
 {
-    let Ok(mut conn) = pool.acquire().await else {
-        return;
+    let mut conn = match pool.acquire().await {
+        Ok(conn) => conn,
+        Err(error) => {
+            report_lock_error(lock_id, "acquire", &error);
+            return;
+        }
     };
-    let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+    match sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1)")
         .bind(lock_id)
         .fetch_one(&mut *conn)
         .await
-        .unwrap_or(false);
-    if !acquired {
-        return;
+    {
+        Ok(true) => task().await,
+        Ok(false) => return,
+        Err(error) => {
+            report_lock_error(lock_id, "lock", &error);
+            conn.close_on_drop();
+            return;
+        }
     }
-    task().await;
-    let _ = sqlx::query("SELECT pg_advisory_unlock($1)")
+    if let Err(error) = sqlx::query("SELECT pg_advisory_unlock($1)")
         .bind(lock_id)
         .execute(&mut *conn)
-        .await;
+        .await
+    {
+        report_lock_error(lock_id, "unlock", &error);
+        conn.close_on_drop();
+    }
+}
+
+/// 记录后台任务选主阶段故障，便于区分未执行与已由其他实例执行。
+fn report_lock_error(lock_id: i64, phase: &'static str, error: &sqlx::Error) {
+    metrics::counter!("job_leader_lock_errors_total", "phase" => phase).increment(1);
+    tracing::warn!(lock_id, phase, %error, "后台任务锁操作失败");
 }
 
 /// 启动全部后台周期任务（会话清理、审计告警与分区维护、租户计费与清理）。

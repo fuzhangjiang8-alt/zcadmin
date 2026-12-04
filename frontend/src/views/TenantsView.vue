@@ -19,9 +19,7 @@
 
       <template #actions>
         <TenantsBillingMenu @bills="billsOpen = true" @recon="reconOpen = true" />
-        <a-popconfirm :title="t('tenants.purgeConfirm')" @confirm="purgeTenants">
-          <a-button v-perm="PERMS.TENANT_DELETE" danger>{{ t('tenants.purge') }}</a-button>
-        </a-popconfirm>
+        <TenantPurgeButton @purged="invalidateTenants" />
         <a-button v-perm="PERMS.TENANT_ADD" type="primary" @click="createOpen = true">
           {{ t('tenants.new') }}
         </a-button>
@@ -101,6 +99,7 @@ import { ApiError, http } from '../api/client';
 import { PERMS } from '../permissions';
 import TenantsBillingMenu from '../features/tenants/TenantsBillingMenu.vue';
 import TenantBillsModal from '../features/tenants/TenantBillsModal.vue';
+import TenantPurgeButton from '../features/tenants/TenantPurgeButton.vue';
 import TenantBillingModal from '../features/tenants/TenantBillingModal.vue';
 import TenantCreateModal from '../features/tenants/TenantCreateModal.vue';
 import TenantDetailModal from '../features/tenants/TenantDetailModal.vue';
@@ -218,19 +217,9 @@ function openQuota(tenant: TenantVo): void {
   quotaOpen.value = true;
 }
 
-const purgeMutation = useMutation({
-  mutationFn: () => http.post<{ purged: number }>('/api/system/tenants/purge?retentionDays=30'),
-  onSuccess: (result) => {
-    message.success(t('tenants.purged', { n: result.purged }));
-    void queryClient.invalidateQueries({ queryKey: ['tenants'] });
-  },
-  onError: (error) => {
-    message.error(error instanceof ApiError ? error.message : t('tenants.purgeFailed'));
-  },
-});
-
-function purgeTenants(): void {
-  purgeMutation.mutate();
+/** 清理结束后刷新租户数据。 */
+function invalidateTenants(): void {
+  void queryClient.invalidateQueries({ queryKey: ['tenants'] });
 }
 
 function quickLogin(tenant: TenantVo): void {

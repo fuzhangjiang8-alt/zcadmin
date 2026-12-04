@@ -43,6 +43,7 @@ pub async fn create(
     Json(req): Json<CreateOpportunityRequest>,
 ) -> ApiResult<OpportunityVo> {
     crate::perm::require(&user, crate::perm::OPPORTUNITY_ADD)?;
+    crate::business_values::validate_opportunity_stage(&req.stage)?;
     crate::api::ensure_customer_visible(&mut tx, &user, req.customer_id).await?;
     let sql = r#"
         INSERT INTO crm.opportunity (id, tenant_id, customer_id, name, amount_cents, stage, expected_close, owner_id, dept_id, created_by)
@@ -95,6 +96,9 @@ pub async fn update(
     Json(req): Json<UpdateOpportunityRequest>,
 ) -> ApiResult<OpportunityVo> {
     crate::perm::require(&user, crate::perm::OPPORTUNITY_EDIT)?;
+    if let Some(stage) = &req.stage {
+        crate::business_values::validate_opportunity_stage(stage)?;
+    }
     if let Some(customer_id) = req.customer_id {
         crate::api::ensure_customer_visible(&mut tx, &user, customer_id).await?;
     }

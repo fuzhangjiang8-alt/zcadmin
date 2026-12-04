@@ -8,12 +8,11 @@
   >
     <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
       <a-form-item :label="t('crm.customer')" name="customerId">
-        <a-select
-          v-model:value="form.customerId"
-          :options="customerOptions"
+        <RelationSelect
+          v-if="open"
+          v-model="form.customerId"
+          resource="customers"
           :disabled="!!opportunity"
-          show-search
-          option-filter-prop="label"
           :placeholder="t('crm.customerPlaceholder')"
         />
       </a-form-item>
@@ -43,6 +42,7 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance } from 'ant-design-vue';
 import { ApiError, http } from '../../api/client';
+import RelationSelect from './RelationSelect.vue';
 
 interface OpportunityVo {
   id: string;
@@ -61,8 +61,6 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const submitting = ref(false);
 const formRef = ref<FormInstance>();
-const customers = ref<{ id: string; name: string }[]>([]);
-const customerOptions = computed(() => customers.value.map((c) => ({ label: c.name, value: c.id })));
 
 const stageOptions = computed(() => [
   { label: t('crm.stageInitial'), value: 'initial' },
@@ -83,13 +81,6 @@ const rules = {
   customerId: [{ required: true, message: t('crm.selectCustomer') }],
   name: [{ required: true, max: 128, message: t('crm.oppNameRule') }],
 };
-
-async function loadCustomers(): Promise<void> {
-  const result = await http.get<{ data: { id: string; name: string }[] }>(
-    '/api/crm/customers?page=1&size=200',
-  );
-  customers.value = result.data;
-}
 
 async function submit(): Promise<void> {
   try {
@@ -130,9 +121,6 @@ watch(
     form.name = props.opportunity?.name ?? '';
     form.amount = (props.opportunity?.amountCents ?? 0) / 100;
     form.stage = props.opportunity?.stage ?? 'initial';
-    loadCustomers().catch(() => {
-      message.error(t('crm.loadCustomersFailed'));
-    });
   },
 );
 </script>

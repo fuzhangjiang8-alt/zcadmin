@@ -64,19 +64,27 @@ pub struct MenuNode {
     responses((status = 200, description = "当前用户可见的菜单树", body = ApiResponse<Vec<MenuNode>>))
 )]
 async fn list_menus(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     user: CurrentUser,
     mut tx: TenantTx,
 ) -> Result<ApiResponse<Vec<MenuNode>>, AppError> {
+    let enabled: Vec<String> = crate::plugin::load_enabled_plugins(&state.config.plugins.disabled)
+        .map_err(AppError::Internal)?
+        .into_iter()
+        .map(|plugin| plugin.meta().id.to_owned())
+        .collect();
     let rows = sqlx::query_as::<_, MenuRow>(
         r#"
-        SELECT id, parent_id, title, path, icon, perm
-        FROM sys.sys_menu
-        WHERE tenant_id = $1 AND visible = true
-        ORDER BY sort, id
+        SELECT m.id, m.parent_id, m.title, m.path, m.icon, m.perm
+        FROM sys.sys_menu m
+        LEFT JOIN sys.sys_permission p ON p.code = m.perm
+        WHERE m.tenant_id = $1 AND m.visible = true
+          AND (p.plugin IS NULL OR p.plugin = 'system' OR p.plugin = ANY($2))
+        ORDER BY m.sort, m.id
         "#,
     )
     .bind(user.tenant_id)
+    .bind(&enabled)
     .fetch_all(&mut *tx)
     .await?;
 

@@ -1,5 +1,5 @@
 // =============================================================================
-// API 客户端：保存会话 Cookie、统一错误处理。
+// API 客户端：进程内会话和统一错误处理。
 // =============================================================================
 
 import 'dart:convert';
@@ -22,17 +22,28 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// 极简 API 客户端：保存会话 Cookie，统一错误处理。
+/// Cookie 随应用进程退出而清除，不持久化凭据。
 class ApiClient {
   String? _cookie;
 
-  /// 从本地恢复会话（冷启动时仍可请求）。
-  Future<void> restore() async {
+  /// 清理升级前遗留的持久化 Cookie，不将它恢复到当前会话。
+  Future<void> clearLegacySession() async {
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString('zcadmin.cookie');
-    if (saved != null && saved.isNotEmpty) {
-      _cookie = saved;
+    if (prefs.containsKey('zcadmin.cookie') && !await prefs.remove('zcadmin.cookie')) {
+      throw ApiException('无法清理旧会话，请重试');
     }
+  }
+
+  /// 请求服务器撤销会话，成功或会话已过期后才清空本地凭据。
+  Future<void> logout() async {
+    final resp = await http.post(
+      Uri.parse('$apiBase/api/auth/logout'),
+      headers: _headers,
+    ).timeout(const Duration(seconds: 30));
+    if (resp.statusCode != 200 && resp.statusCode != 204 && resp.statusCode != 401) {
+      throw ApiException(_problemDetail(resp));
+    }
+    _cookie = null;
   }
 
   Map<String, String> get _headers => {
@@ -49,7 +60,7 @@ class ApiClient {
         'password': password,
         'tenant': (tenant == null || tenant.isEmpty) ? null : tenant,
       }),
-    );
+    ).timeout(const Duration(seconds: 30));
 
     if (resp.statusCode != 200) {
       throw ApiException(_problemDetail(resp));
@@ -60,8 +71,7 @@ class ApiClient {
       throw ApiException('服务端未返回会话 Cookie');
     }
     _cookie = setCookie.split(';').first;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('zcadmin.cookie', _cookie!);
+
   }
 
   Future<List<Map<String, dynamic>>> customers() async {

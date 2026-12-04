@@ -64,12 +64,11 @@
     >
       <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
         <a-form-item :label="t('crm.customer')" name="customerId">
-          <a-select
-            v-model:value="form.customerId"
-            :options="customerOptions"
+          <RelationSelect
+            v-if="editOpen"
+            v-model="form.customerId"
+            resource="customers"
             :disabled="!!editing"
-            show-search
-            option-filter-prop="label"
             :placeholder="t('crm.customerPlaceholder')"
           />
         </a-form-item>
@@ -105,6 +104,7 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance, TablePaginationConfig } from 'ant-design-vue';
 import { ApiError, http } from '../../api/client';
+import RelationSelect from './RelationSelect.vue';
 import { useImport } from './useImport';
 import { useExport } from './useExport';
 import PageCard from '../../components/layout/PageCard.vue';
@@ -179,10 +179,6 @@ const columns = computed(() => [
   { title: t('crm.colActions'), key: 'actions', width: 150, fixed: 'right' as const },
 ]);
 
-const customerOptions = computed(() =>
-  customers.value.map((c) => ({ label: c.name, value: c.id })),
-);
-
 function customerName(id: string): string {
   return customers.value.find((c) => c.id === id)?.name ?? id.slice(0, 8);
 }
@@ -215,18 +211,15 @@ const rules = {
   name: [{ required: true, max: 64, message: t('crm.contactNameRule') }],
 };
 
-async function openCreate(): Promise<void> {
+/** 打开新建弹窗，客户选择器按需加载。 */
+function openCreate(): void {
   editing.value = null;
   Object.assign(form, { customerId: undefined, name: '', phone: '', email: '', isPrimary: false });
   editOpen.value = true;
-  try {
-    await loadCustomers();
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('crm.loadCustomerFailed'));
-  }
 }
 
-async function openEdit(record: ContactVo): Promise<void> {
+/** 打开编辑弹窗并回显联系人当前所属客户。 */
+function openEdit(record: ContactVo): void {
   editing.value = record;
   Object.assign(form, {
     customerId: record.customerId,
@@ -236,7 +229,6 @@ async function openEdit(record: ContactVo): Promise<void> {
     isPrimary: record.isPrimary,
   });
   editOpen.value = true;
-  void loadCustomers().catch(() => undefined);
 }
 
 async function submit(): Promise<void> {

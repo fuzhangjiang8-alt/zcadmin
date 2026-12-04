@@ -113,6 +113,16 @@ pub struct PluginRegistration {
 
 inventory::collect!(PluginRegistration);
 
+/// 检查已注册导入或导出类型所属插件是否被配置禁用。
+/// 注册类型沿用 `{plugin}.{resource}`，系统任务由调用方单独处理。
+pub(crate) fn registration_enabled(kind: &str, disabled: &[String]) -> bool {
+    kind.split_once('.').is_some_and(|(id, _)| {
+        !disabled
+            .iter()
+            .any(|entry| entry.trim().eq_ignore_ascii_case(id))
+    })
+}
+
 /// 收集并排序所有已注册插件（不禁用任何插件）。
 pub fn load_plugins() -> anyhow::Result<Vec<Box<dyn Plugin>>> {
     load_enabled_plugins(&[])
@@ -222,25 +232,8 @@ fn visit(
     Ok(())
 }
 
-/// 校验插件集合：id 合法、无重复、依赖完备。
-///
-/// 独立成函数是为了能在启动早期给出**可读的错误信息**，
-/// 而不是等到挂载路由时才 panic。
-pub fn validate(plugins: &[Box<dyn Plugin>]) -> anyhow::Result<()> {
-    let mut seen = HashSet::new();
-    for p in plugins {
-        let meta = p.meta();
-        let ok = !meta.id.is_empty()
-            && meta.id.len() <= 63
-            && meta
-                .id
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-        anyhow::ensure!(ok, "非法插件 id: {}", meta.id);
-        anyhow::ensure!(seen.insert(meta.id), "插件 id 重复: {}", meta.id);
-    }
-    Ok(())
-}
+mod validation;
+pub use validation::validate;
 
 #[cfg(test)]
 mod tests {

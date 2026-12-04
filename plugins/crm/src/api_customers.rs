@@ -20,7 +20,9 @@ use crate::model::{CustomerQuery, CustomerVo};
         ("size" = Option<u64>, Query, description = "每页条数，最大 200"),
         ("keyword" = Option<String>, Query, description = "编码或名称模糊匹配"),
         ("level" = Option<String>, Query, description = "客户等级"),
-        ("status" = Option<String>, Query, description = "生命周期状态")
+        ("status" = Option<String>, Query, description = "生命周期状态"),
+        ("source" = Option<String>, Query, description = "客户来源"),
+        ("industry" = Option<String>, Query, description = "所属行业")
     ),
     responses((status = 200, description = "客户分页列表", body = ApiResponse<Page<CustomerVo>>))
 )]
@@ -37,55 +39,44 @@ pub async fn list(
         .map(|s| format!("%{}%", s.trim()))
         .filter(|s| s != "%%");
 
-    let sql = format!(
-        r#"
-        SELECT c.id, c.code, c.name, c.level, c.status, c.source, c.industry,
-               c.owner_id, c.dept_id, c.phone, c.email, c.remark, c.created_at, c.updated_at
-        FROM crm.customer c
-        WHERE c.deleted_at IS NULL
-          AND c.tenant_id = $4
-          AND ($1::text IS NULL OR c.code ILIKE $1 OR c.name ILIKE $1)
-          AND ($2::text IS NULL OR c.level = $2)
-          AND ($3::text IS NULL OR c.status = $3)
-          {}
-        ORDER BY c.created_at DESC, c.id
-        LIMIT $5 OFFSET $6
-        "#,
+    // 列表与计数共享租户、可见范围和业务筛选条件，避免分页总数漂移。
+    let where_clause = format!(
+        "WHERE c.deleted_at IS NULL AND c.tenant_id = $1
+          AND ($2::text IS NULL OR c.code ILIKE $2 OR c.name ILIKE $2)
+          AND ($3::text IS NULL OR c.level = $3)
+          AND ($4::text IS NULL OR c.status = $4)
+          AND ($5::text IS NULL OR c.source = $5)
+          AND ($6::text IS NULL OR c.industry = $6) {}",
         scope_filter("$7", "$8", "$9")
     );
-
+    let sql = format!(
+        "SELECT c.id, c.code, c.name, c.level, c.status, c.source, c.industry,
+                c.owner_id, c.dept_id, c.phone, c.email, c.remark, c.created_at, c.updated_at
+         FROM crm.customer c {where_clause}
+         ORDER BY c.created_at DESC, c.id LIMIT $10 OFFSET $11"
+    );
+    let count_sql = format!("SELECT count(*) FROM crm.customer c {where_clause}");
     let rows = sqlx::query_as::<_, CustomerVo>(&sql)
+        .bind(user.tenant_id)
         .bind(keyword.as_deref())
         .bind(q.level.as_deref())
         .bind(q.status.as_deref())
-        .bind(user.tenant_id)
-        .bind(q.page.limit())
-        .bind(q.page.offset())
+        .bind(q.source.as_deref())
+        .bind(q.industry.as_deref())
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)
+        .bind(q.page.limit())
+        .bind(q.page.offset())
         .fetch_all(&mut *tx)
         .await?;
-
-    let count_sql = format!(
-        r#"
-        SELECT count(*)
-        FROM crm.customer c
-        WHERE c.deleted_at IS NULL
-          AND c.tenant_id = $4
-          AND ($1::text IS NULL OR c.code ILIKE $1 OR c.name ILIKE $1)
-          AND ($2::text IS NULL OR c.level = $2)
-          AND ($3::text IS NULL OR c.status = $3)
-          {}
-        "#,
-        scope_filter("$5", "$6", "$7")
-    );
-
     let total: i64 = sqlx::query_scalar(&count_sql)
+        .bind(user.tenant_id)
         .bind(keyword.as_deref())
         .bind(q.level.as_deref())
         .bind(q.status.as_deref())
-        .bind(user.tenant_id)
+        .bind(q.source.as_deref())
+        .bind(q.industry.as_deref())
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)

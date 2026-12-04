@@ -143,6 +143,7 @@ async fn create_task(
         "system.audit" => "system:audit:list",
         "system.users" => "system:user:list",
         other => find_export(other)
+            .filter(|_| crate::plugin::registration_enabled(other, &state.config.plugins.disabled))
             .map(|r| r.permission)
             .ok_or_else(|| AppError::Validation("不支持的导出类型".into()))?,
     };
@@ -150,6 +151,11 @@ async fn create_task(
         return Err(AppError::Forbidden);
     }
 
+    // 串行化同租户同用户的计数和入队，避免并发创建突破限制。
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("export:{}:{}", user.tenant_id, user.user_id))
+        .execute(&mut *tx)
+        .await?;
     let inflight: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM sys.sys_export_task
          WHERE tenant_id = $1 AND user_id = $2 AND status IN ('pending', 'running')",

@@ -17,7 +17,10 @@
 //! 2. CI 快照对比，拦截破坏性契约变更；
 //! 3. AI 读取该文件即可知道全部接口与字段，不需要翻代码。
 
+use axum::extract::State;
 use utoipa::OpenApi;
+
+use crate::{error::AppError, state::AppState};
 
 /// 全局 OpenAPI 文档。
 #[derive(OpenApi)]
@@ -72,9 +75,12 @@ pub fn build_with(plugins: &[Box<dyn crate::plugin::Plugin>]) -> utoipa::openapi
 }
 
 /// `GET /api/openapi.json` 的处理器（包含内核 + 已注册插件）。
-pub async fn serve() -> axum::Json<utoipa::openapi::OpenApi> {
-    let plugins = crate::plugin::load_plugins().unwrap_or_default();
-    axum::Json(build_with(&plugins))
+pub async fn serve(
+    State(state): State<AppState>,
+) -> Result<axum::Json<utoipa::openapi::OpenApi>, AppError> {
+    let plugins = crate::plugin::load_enabled_plugins(&state.config.plugins.disabled)
+        .map_err(AppError::Internal)?;
+    Ok(axum::Json(build_with(&plugins)))
 }
 
 /// `GET /docs`：服务端渲染的接口文档页。
@@ -82,9 +88,9 @@ pub async fn serve() -> axum::Json<utoipa::openapi::OpenApi> {
 /// 为什么不用 Swagger UI：它会引入几 MB 的前端资源，且 `utoipa-swagger-ui`
 /// 在构建时还要联网下载资源，私有化/离线环境不可用。这里直接渲染一份
 /// 只读的 HTML 表格，零 JS、零外部依赖，够查接口即可。
-pub async fn docs() -> axum::response::Html<String> {
-    let plugins = crate::plugin::load_plugins().unwrap_or_default();
-    axum::response::Html(render_docs(&build_with(&plugins)))
+pub async fn docs(state: State<AppState>) -> Result<axum::response::Html<String>, AppError> {
+    let axum::Json(doc) = serve(state).await?;
+    Ok(axum::response::Html(render_docs(&doc)))
 }
 
 /// 把契约渲染成 HTML 表格。

@@ -492,6 +492,8 @@ export default {
     recon: 'Reconciliation',
     exportBills: 'Export bills',
     exportExcel: 'Export Excel',
+    purgeEmpty: 'No tenants are eligible for cleanup',
+    purgeSummary: '{code} · {users} users · {files} file records',
     purgeConfirm: 'Purge tenants deleted more than 30 days ago? This cannot be undone.',
     purge: 'Purge deleted',
     new: 'New tenant',

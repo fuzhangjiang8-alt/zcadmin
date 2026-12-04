@@ -231,7 +231,7 @@ async fn create_item(
 
 /// 删除示例（软删）。
 ///
-/// 软删保留审计线索；物理删除由归档任务统一处理（见数据架构文档）。
+/// 软删保留记录，租户达到物理清理条件后由租户清理流程处理。
 #[utoipa::path(
     delete,
     path = "/api/demo/items/{id}",

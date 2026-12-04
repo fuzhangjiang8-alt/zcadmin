@@ -1,6 +1,6 @@
 # 卓才智能 移动端（Flutter）
 
-骨架阶段：**登录 + 客户列表（只读）**，用于验证后端 API 可以被移动端直接复用。
+当前 Flutter 页面覆盖登录、CRM 查询、审计告警确认与订阅。CI 构建 Android 调试包。
 
 ## 运行
 
@@ -20,8 +20,7 @@ flutter run --dart-define=API_BASE=http://192.168.1.10:8080
 1. Android 9+ 默认禁止明文 HTTP。本地调试需要在
    `android/app/src/main/AndroidManifest.xml` 的 `<application>` 上加
    `android:usesCleartextTraffic="true"`；生产必须走 HTTPS。
-2. 会话 Cookie 存在 `SharedPreferences`（移动端没有浏览器的 HttpOnly 容器）。
-   正式版建议改用短期 token + 刷新机制，避免长期凭据落盘。
+2. 会话 Cookie 仅保留在进程内，启动时清理旧版保存在 `SharedPreferences` 的 Cookie。应用冷启动需要重新登录。退出登录会请求服务端撤销会话。
 3. 目前没有 `android/`、`ios/` 平台目录，需要先执行：
 
 ```bash

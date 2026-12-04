@@ -8,23 +8,25 @@
   >
     <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
       <a-form-item :label="t('crm.customer')" name="customerId">
-        <a-select
-          v-model:value="form.customerId"
-          :options="customerOptions"
+        <RelationSelect
+          v-if="open"
+          v-model="form.customerId"
+          resource="customers"
           :disabled="!!contract"
-          show-search
-          option-filter-prop="label"
           :placeholder="t('crm.customerPlaceholder')"
+          @update:model-value="form.opportunityId = undefined"
         />
       </a-form-item>
       <a-form-item :label="t('crm.linkedOpportunity')" name="opportunityId">
-        <a-select
-          v-model:value="form.opportunityId"
-          :options="opportunityOptions"
-          allow-clear
-          show-search
-          option-filter-prop="label"
+        <RelationSelect
+          v-if="open"
+          v-model="form.opportunityId"
+          resource="opportunities"
+          :disabled="!form.customerId"
           :placeholder="t('crm.opportunityPlaceholder')"
+          :key="form.customerId"
+          :customer-id="form.customerId"
+          :allow-clear="!contract?.opportunityId"
         />
       </a-form-item>
       <a-form-item :label="t('crm.contractNo')" name="contractNo">
@@ -47,7 +49,7 @@
 // =============================================================================
 // 合同新建/编辑弹窗
 //
-// 编辑时不允许更换客户（避免历史对账错乱）；客户/商机下拉在打开时加载。
+// 编辑时保留所属客户，商机选择器只查询该客户下可见的商机。
 // =============================================================================
 
 import { computed, reactive, ref, watch } from 'vue';
@@ -55,10 +57,12 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance } from 'ant-design-vue';
 import { ApiError, http } from '../../api/client';
+import RelationSelect from './RelationSelect.vue';
 
 interface ContractVo {
   id: string;
   customerId: string;
+  opportunityId?: string | null;
   contractNo: string;
   name: string;
   amountCents: number;
@@ -74,15 +78,6 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const submitting = ref(false);
 const formRef = ref<FormInstance>();
-const customers = ref<{ id: string; name: string }[]>([]);
-const opportunities = ref<{ id: string; name: string; customerId: string }[]>([]);
-
-const customerOptions = computed(() => customers.value.map((c) => ({ label: c.name, value: c.id })));
-const opportunityOptions = computed(() =>
-  opportunities.value
-    .filter((o) => !form.customerId || o.customerId === form.customerId)
-    .map((o) => ({ label: o.name, value: o.id })),
-);
 
 const statusOptions = computed(() => [
   { label: t('crm.statusDraft'), value: 'draft' },
@@ -105,17 +100,6 @@ const rules = {
   contractNo: [{ required: true, max: 64, message: t('crm.contractNoRule') }],
   name: [{ required: true, max: 128, message: t('crm.oppNameRule') }],
 };
-
-async function loadOptions(): Promise<void> {
-  const [c, o] = await Promise.all([
-    http.get<{ data: { id: string; name: string }[] }>('/api/crm/customers?page=1&size=200'),
-    http.get<{ data: { id: string; name: string; customerId: string }[] }>(
-      '/api/crm/opportunities?page=1&size=200',
-    ),
-  ]);
-  customers.value = c.data;
-  opportunities.value = o.data;
-}
 
 async function submit(): Promise<void> {
   try {
@@ -158,14 +142,11 @@ watch(
   (open) => {
     if (!open) return;
     form.customerId = props.contract?.customerId ?? undefined;
-    form.opportunityId = undefined;
+    form.opportunityId = props.contract?.opportunityId ?? undefined;
     form.contractNo = props.contract?.contractNo ?? '';
     form.name = props.contract?.name ?? '';
     form.amount = props.contract ? props.contract.amountCents / 100 : 0;
     form.status = props.contract?.status ?? 'draft';
-    loadOptions().catch(() => {
-      message.error(t('crm.contractLoadFailed'));
-    });
   },
 );
 </script>

@@ -3,16 +3,13 @@
 //! 边界：只做参数绑定、权限与数据范围校验、事务提交与审计记录；
 //! 领域校验规则统一位于 [`crate::model`]。
 
-use crate::model::{
-    resolve_target_status, CreateWorkflowRequest, DecideWorkflowRequest, WorkflowQuery,
-    WorkflowRequestVo, WorkflowStatsVo,
-};
+use crate::model::{CreateWorkflowRequest, WorkflowQuery, WorkflowRequestVo, WorkflowStatsVo};
 use crate::perm;
 use kernel::prelude::*;
 use kernel::response::{Page, PageMeta};
 
 /// 数据权限 SQL 片段（复用内核统一实现，按负责人 `w.owner_id` 与部门 `w.dept_id` 过滤）。
-fn scope_sql(scope: &str, user_idx: &str, dept_idx: &str) -> String {
+pub(crate) fn scope_sql(scope: &str, user_idx: &str, dept_idx: &str) -> String {
     kernel::scope::condition("w", scope, user_idx, dept_idx)
 }
 
@@ -217,77 +214,6 @@ pub async fn create_request(
         "workflow_request",
         Some(&item.id.to_string()),
         Some(serde_json::json!({ "code": item.code, "bizType": item.biz_type, "amountCents": item.amount_cents })),
-    )
-    .await;
-    Ok(ApiResponse::new(item))
-}
-
-/// 审批决议（通过 / 驳回 / 撤回）。
-#[utoipa::path(
-    post,
-    path = "/api/workflow/requests/{id}/decide",
-    tag = "workflow",
-    params(("id" = Uuid, Path, description = "审批单 ID")),
-    request_body = DecideWorkflowRequest,
-    responses((status = 200, description = "状态流转后的审批单", body = ApiResponse<WorkflowRequestVo>))
-)]
-pub async fn decide_request(
-    State(state): State<AppState>,
-    user: CurrentUser,
-    mut tx: TenantTx,
-    Path(id): Path<Uuid>,
-    Json(req): Json<DecideWorkflowRequest>,
-) -> ApiResult<WorkflowRequestVo> {
-    perm::require(&user, perm::REQUEST_APPROVE)?;
-    let target_status = resolve_target_status(&req.action)?;
-    if let Some(note) = &req.note {
-        if note.chars().count() > 500 {
-            return Err(AppError::Validation("审批意见最长 500 字符".into()));
-        }
-    }
-
-    let sql = format!(
-        r#"
-        UPDATE workflow.workflow_request w
-        SET status = $3,
-            decision_note = $4,
-            decided_by = $5,
-            decided_at = now(),
-            version = w.version + 1
-        WHERE w.id = $1 AND w.tenant_id = $2 AND w.deleted_at IS NULL AND w.status = 'pending'
-          {}
-        RETURNING w.id, w.code, w.title, w.biz_type, w.biz_id, w.status, w.amount_cents,
-                  w.remark, w.decision_note, w.decided_by, w.decided_at,
-                  w.created_by, w.created_at, w.version
-        "#,
-        scope_sql("$6", "$7", "$8")
-    );
-    let updated = sqlx::query_as::<_, WorkflowRequestVo>(&sql)
-        .bind(id)
-        .bind(user.tenant_id)
-        .bind(target_status)
-        .bind(req.note.as_deref().map(str::trim).filter(|s| !s.is_empty()))
-        .bind(user.user_id)
-        .bind(&user.data_scope)
-        .bind(user.user_id)
-        .bind(user.dept_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-
-    let Some(item) = updated else {
-        return Err(AppError::Validation(
-            "审批单不存在、无权访问或已处于终态（仅待审批状态可操作）".into(),
-        ));
-    };
-
-    tx.commit().await?;
-    kernel::audit::record_user(
-        &state.db,
-        &user,
-        "workflow.request.decide",
-        "workflow_request",
-        Some(&item.id.to_string()),
-        Some(serde_json::json!({ "action": req.action, "status": item.status, "version": item.version })),
     )
     .await;
     Ok(ApiResponse::new(item))

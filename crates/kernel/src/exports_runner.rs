@@ -28,10 +28,8 @@ pub(crate) struct ExportJob {
 
 /// 后台执行导出。
 ///
-/// 分三段、两个事务：
-/// 1. 事务 A：置 running → 生成字节（查询 + xlsx）；
-/// 2. 事务外：落盘（外部 IO 不占用连接与事务）；
-/// 3. 事务 B：写 success。
+/// 单独认领 pending 任务，查询生成后释放连接再落盘。
+/// 发布时仅允许 running 进入 success，避免恢复任务或删除与旧执行结果冲突。
 pub(crate) async fn run_export(state: &AppState, job: ExportJob) -> anyhow::Result<()> {
     let ExportJob {
         task_id,
@@ -56,13 +54,21 @@ pub(crate) async fn run_export(state: &AppState, job: ExportJob) -> anyhow::Resu
 
     let mut tx = TenantTx::begin(&state.db, tenant_id, user_id).await?;
 
-    sqlx::query(
-        "UPDATE sys.sys_export_task SET status = 'running', started_at = now() WHERE id = $1",
+    let claimed = sqlx::query(
+        "UPDATE sys.sys_export_task SET status = 'running', started_at = now()
+         WHERE id = $1 AND user_id = $2 AND status = 'pending'",
     )
     .bind(task_id)
+    .bind(user_id)
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
+    tx.commit().await?;
+    if claimed == 0 {
+        return Ok(());
+    }
 
+    let mut tx = TenantTx::begin(&state.db, tenant_id, user_id).await?;
     let (bytes, file_name, rows) = if let Some(reg) = find_export(&kind) {
         let file = (reg.run)(&mut tx, &ctx).await?;
         (file.bytes, file.file_name, file.rows)
@@ -92,11 +98,11 @@ pub(crate) async fn run_export(state: &AppState, job: ExportJob) -> anyhow::Resu
     state.storage.save(&key, &bytes).await?;
 
     let mut tx = TenantTx::begin(&state.db, tenant_id, user_id).await?;
-    sqlx::query(
+    let published = sqlx::query(
         r#"
         UPDATE sys.sys_export_task
         SET status = 'success', file_key = $2, file_name = $3, total_rows = $4, finished_at = now()
-        WHERE id = $1
+        WHERE id = $1 AND status = 'running'
         "#,
     )
     .bind(task_id)
@@ -104,9 +110,14 @@ pub(crate) async fn run_export(state: &AppState, job: ExportJob) -> anyhow::Resu
     .bind(&file_name)
     .bind(rows as i64)
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
 
     tx.commit().await?;
+    // 零行更新表示任务已删除或回收，只有确定未发布时才删除产物。
+    if published == 0 {
+        state.storage.remove(&key).await?;
+    }
     Ok(())
 }
 
@@ -122,7 +133,8 @@ pub(crate) async fn mark_failed(
         return;
     };
     let _ = sqlx::query(
-        "UPDATE sys.sys_export_task SET status = 'failed', error = $2, finished_at = now() WHERE id = $1",
+        "UPDATE sys.sys_export_task SET status = 'failed', error = $2, finished_at = now()
+         WHERE id = $1 AND status IN ('pending', 'running')",
     )
     .bind(task_id)
     .bind(error)

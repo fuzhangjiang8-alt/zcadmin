@@ -12,6 +12,7 @@
 #![deny(missing_docs)]
 
 pub mod api;
+mod decision;
 pub mod model;
 pub mod perm;
 
@@ -91,7 +92,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/requests/stats", get(api::request_stats))
         .route("/requests/{id}", get(api::get_request))
-        .route("/requests/{id}/decide", post(api::decide_request))
+        .route("/requests/{id}/decide", post(decision::decide_request))
 }
 
 /// 审批流插件 OpenAPI 片段。
@@ -102,7 +103,7 @@ pub fn router() -> Router<AppState> {
         api::request_stats,
         api::get_request,
         api::create_request,
-        api::decide_request
+        decision::decide_request
     ),
     components(schemas(
         WorkflowRequestVo,

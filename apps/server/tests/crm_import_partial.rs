@@ -16,6 +16,7 @@
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use serde_json::{json, Value};
+use sqlx::{ConnectOptions, PgPool};
 use tower::ServiceExt;
 
 use plugin_crm as _;
@@ -136,13 +137,9 @@ async fn import_xlsx(router: &axum::Router, cookie: &str, xlsx: Vec<u8>) -> (Sta
     (status, json)
 }
 
-#[tokio::test]
-#[ignore = "需要真实 PostgreSQL（DATABASE_URL）"]
-async fn customer_import_partial_success() {
-    let url = std::env::var("DATABASE_URL").expect("必须设置 DATABASE_URL");
-    std::env::set_var("DATABASE_URL", &url);
-    let password = std::env::var("AUTH_DEV_PASSWORD").unwrap_or_else(|_| "admin123456".into());
-
+#[sqlx::test(migrations = false)]
+#[ignore = "需要真实 PostgreSQL（DATABASE_URL）及建库权限"]
+async fn customer_import_partial_success(pool: PgPool) {
     let suffix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock")
@@ -150,9 +147,34 @@ async fn customer_import_partial_success() {
     let duplicate = format!("DUP{suffix}");
     let fresh = format!("NEW{suffix}");
 
-    let config = kernel::config::Config::load("config/default.toml").expect("config");
-    let app = kernel::app::build(config).await.expect("build app");
-    let cookie = login(&app.router, "admin", &password, "default").await;
+    let mut config = kernel::config::Config::load("config/default.toml").expect("config");
+    config.database.url = pool.connect_options().to_url_lossy().to_string();
+    let storage = std::env::temp_dir().join(format!("zcadmin-import-{suffix}"));
+    config.storage.local_dir = storage.display().to_string();
+    let password = config.auth.dev_password.clone();
+    let app = kernel::app::build(config)
+        .await
+        .expect("build isolated app");
+    let mut cookie = login(&app.router, "admin", &password, "default").await;
+    let (status, identity) = call(&app.router, "GET", "/api/auth/me", &cookie, None).await;
+    assert_eq!(status, StatusCode::OK);
+    if identity["data"]["mustChangePassword"] == true {
+        let new_password = format!("Test!{}", uuid::Uuid::new_v4());
+        let (status, details) = call(
+            &app.router,
+            "POST",
+            "/api/auth/change-password",
+            &cookie,
+            Some(json!({ "oldPassword": password, "newPassword": new_password })),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "first sign-in password change: {details}"
+        );
+        cookie = login(&app.router, "admin", &new_password, "default").await;
+    }
 
     // 先创建一条，制造唯一键冲突
     let (status, body) = call(
@@ -163,7 +185,9 @@ async fn customer_import_partial_success() {
         Some(json!({
             "code": duplicate,
             "name": "已存在客户",
-            "level": "normal"
+            "level": "normal",
+            "source": "website",
+            "industry": "it"
         })),
     )
     .await;
@@ -188,5 +212,17 @@ async fn customer_import_partial_success() {
     let total = body["data"]["page"]["total"].as_u64().unwrap_or(0);
     assert_eq!(total, 1, "新客户应已落库: {body}");
 
-    println!("crm_import_partial: passed");
+    let (status, body) = call(
+        &app.router,
+        "GET",
+        "/api/crm/customers?source=website&industry=it&page=1&size=10",
+        &cookie,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "customer filters: {body}");
+    assert_eq!(body["data"]["page"]["total"], 1, "filtered count: {body}");
+    assert_eq!(body["data"]["data"][0]["code"], duplicate);
+    app.state.db.close().await;
+    std::fs::remove_dir(&storage).expect("clean storage");
 }

@@ -40,6 +40,7 @@ pub async fn create(
     Json(req): Json<CreateContractRequest>,
 ) -> ApiResult<ContractVo> {
     crate::perm::require(&user, crate::perm::CONTRACT_ADD)?;
+    crate::business_values::validate_contract_status(&req.status)?;
     crate::api::ensure_customer_visible(&mut tx, &user, req.customer_id).await?;
     let sql = r#"
         INSERT INTO crm.contract (id, tenant_id, customer_id, contract_no, name, amount_cents, status, signed_at, owner_id, dept_id, created_by, opportunity_id)
@@ -94,6 +95,9 @@ pub async fn update(
     Json(req): Json<UpdateContractRequest>,
 ) -> ApiResult<ContractVo> {
     crate::perm::require(&user, crate::perm::CONTRACT_EDIT)?;
+    if let Some(status) = &req.status {
+        crate::business_values::validate_contract_status(status)?;
+    }
     if let Some(customer_id) = req.customer_id {
         crate::api::ensure_customer_visible(&mut tx, &user, customer_id).await?;
     }

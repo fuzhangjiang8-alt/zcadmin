@@ -25,7 +25,24 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
-    _api.restore();
+    _clearLegacySession();
+  }
+
+  /// 应用启动即清理旧凭据，失败时保留提示，登录前还会重试。
+  Future<void> _clearLegacySession() async {
+    try {
+      await _api.clearLegacySession();
+    } catch (error) {
+      if (mounted && !_loading) setState(() => _error = error.toString());
+    }
+  }
+
+  @override
+  void dispose() {
+    _username.dispose();
+    _password.dispose();
+    _tenant.dispose();
+    super.dispose();
   }
 
   Future<void> _login() async {
@@ -34,13 +51,15 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
+      await _api.clearLegacySession();
       await _api.login(_username.text.trim(), _password.text, _tenant.text.trim());
       if (!mounted) return;
+      _password.clear();
       await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => HomePage(api: _api)),
       );
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
     }

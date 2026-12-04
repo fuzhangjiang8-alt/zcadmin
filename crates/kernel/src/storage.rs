@@ -41,7 +41,7 @@ impl LocalStorage {
         Ok(self.root.join(path))
     }
 
-    /// 写入文件（覆盖同 key）。
+    /// 在同目录写临时文件，并通过 rename 发布完整文件（覆盖同 key）。
     pub async fn save(&self, key: &str, bytes: &[u8]) -> anyhow::Result<()> {
         let path = self.resolve(key)?;
         if let Some(parent) = path.parent() {
@@ -49,10 +49,46 @@ impl LocalStorage {
                 .await
                 .with_context(|| format!("创建目录失败: {}", parent.display()))?;
         }
-        tokio::fs::write(&path, bytes)
-            .await
-            .with_context(|| format!("写入文件失败: {}", path.display()))?;
+        let temporary = path.with_file_name(format!(".upload-{}.tmp", uuid::Uuid::now_v7()));
+        let result = async {
+            tokio::fs::write(&temporary, bytes).await?;
+            tokio::fs::rename(&temporary, &path).await
+        }
+        .await;
+        if let Err(error) = result {
+            if let Err(cleanup) = tokio::fs::remove_file(&temporary).await {
+                if cleanup.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(%cleanup, "清理未发布的临时文件失败");
+                }
+            }
+            return Err(error).with_context(|| format!("写入文件失败: {}", path.display()));
+        }
         Ok(())
+    }
+
+    /// 将授权后的本地文件作为流响应，支持 GET、HEAD 和 Range。
+    /// 不存在的文件由 HTTP 文件服务返回 404，其他打开错误交给调用方处理。
+    pub(crate) async fn stream(
+        &self,
+        key: &str,
+        method: axum::http::Method,
+        headers: &axum::http::HeaderMap,
+    ) -> anyhow::Result<axum::response::Response> {
+        use axum::{
+            body::Body,
+            http::{header, Request},
+        };
+        let path = self.resolve(key)?;
+        let mut request = Request::new(Body::empty());
+        *request.method_mut() = method;
+        if let Some(range) = headers.get(header::RANGE) {
+            request.headers_mut().insert(header::RANGE, range.clone());
+        }
+        let response = tower_http::services::ServeFile::new(path)
+            .try_call(request)
+            .await
+            .context("打开下载文件失败")?;
+        Ok(response.map(Body::new))
     }
 
     /// 读取文件全部内容。
@@ -90,6 +126,38 @@ mod tests {
         assert!(s.resolve("/etc/passwd").is_err());
         assert!(s.resolve("a/../../b").is_err());
         assert!(s.resolve("tenant/file").is_ok());
+    }
+
+    /// 流响应只返回请求区间，并支持仅请求元数据。
+    #[tokio::test]
+    async fn streams_range_and_head() {
+        use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+        let root = temp_root();
+        let storage = LocalStorage::new(&root);
+        let key = "tenant/file";
+        storage.save(key, b"0123456789").await.expect("save");
+        let mut headers = HeaderMap::new();
+        headers.insert(header::RANGE, HeaderValue::from_static("bytes=2-4"));
+        let response = storage
+            .stream(key, Method::GET, &headers)
+            .await
+            .expect("range");
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes 2-4/10");
+        let bytes = axum::body::to_bytes(response.into_body(), 16)
+            .await
+            .expect("body");
+        assert_eq!(bytes.as_ref(), b"234");
+        let head = storage
+            .stream(key, Method::HEAD, &HeaderMap::new())
+            .await
+            .expect("head");
+        assert_eq!(head.headers()[header::CONTENT_LENGTH], "10");
+        assert!(axum::body::to_bytes(head.into_body(), 0)
+            .await
+            .expect("empty body")
+            .is_empty());
+        std::fs::remove_dir_all(root).expect("clean test files");
     }
 
     /// 写入后能读回，删除后读不到。
