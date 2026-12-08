@@ -361,7 +361,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 列表。 */
+        /**
+         * 按租户和数据权限分页查询商机，支持客户与名称筛选。
+         * @description `q` 包含分页、关键字与可选客户 ID。返回可见商机及匹配总数。
+         */
         get: operations["list"];
         put?: never;
         /** 创建。 */
@@ -9298,6 +9301,10 @@ export interface operations {
                 page?: number;
                 /** @description 每页条数 */
                 size?: number;
+                /** @description 商机名称模糊匹配 */
+                keyword?: string;
+                /** @description 所属客户 */
+                customerId?: string;
             };
             header?: never;
             path?: never;

@@ -18,6 +18,7 @@ use axum::http::{header, Request, StatusCode};
 use serde_json::{json, Value};
 use sqlx::{ConnectOptions, PgPool};
 use tower::ServiceExt;
+use uuid::Uuid;
 
 use plugin_crm as _;
 use plugin_demo as _;
@@ -137,6 +138,64 @@ async fn import_xlsx(router: &axum::Router, cookie: &str, xlsx: Vec<u8>) -> (Sta
     (status, json)
 }
 
+/// 准备 205 条目标客户商机和一条同名其他客户商机，核对分页与搜索共用客户过滤。
+async fn assert_opportunity_pagination(app: &kernel::app::App, cookie: &str, customer: Uuid) {
+    let tenant_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM sys.sys_tenant WHERE code = 'default'")
+            .fetch_one(&app.state.db)
+            .await
+            .expect("lookup fixture tenant");
+    let mut tx = kernel::tenant::TenantTx::begin_tenant(&app.state.db, tenant_id)
+        .await
+        .expect("tenant transaction");
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM sys.sys_user WHERE username = 'admin'")
+        .fetch_one(&mut *tx)
+        .await
+        .expect("lookup fixture account");
+    sqlx::query(
+        "INSERT INTO crm.opportunity (id, tenant_id, customer_id, name, stage, owner_id, created_at)
+         SELECT gen_random_uuid(), $1, $2, 'Lookup-' || n, 'initial', $3,
+                now() + make_interval(secs => n)
+         FROM generate_series(1, 205) n",
+    )
+    .bind(tenant_id)
+    .bind(customer)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .expect("seed linked opportunities");
+    sqlx::query(
+        "INSERT INTO crm.opportunity (id, tenant_id, customer_id, name, stage, owner_id)
+         SELECT gen_random_uuid(), $1, id, 'Lookup-1', 'initial', $2
+         FROM crm.customer WHERE tenant_id = $1 AND id <> $3",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .bind(customer)
+    .execute(&mut *tx)
+    .await
+    .expect("seed matching text for another customer");
+    tx.commit().await.expect("commit fixtures");
+
+    let path = format!("/api/crm/opportunities?customerId={customer}");
+    let cases = [
+        ("page=7&size=30", 205, 25, "Lookup-25"),
+        ("keyword=Lookup-1&page=1&size=1", 111, 1, "Lookup-199"),
+    ];
+    for (query, total, row_count, first_name) in cases {
+        let (status, body) =
+            call(&app.router, "GET", &format!("{path}&{query}"), cookie, None).await;
+        assert_eq!(status, StatusCode::OK, "opportunities: {body}");
+        assert_eq!(body["data"]["page"]["total"], total);
+        let rows = body["data"]["data"].as_array().expect("rows");
+        assert_eq!(rows.len(), row_count);
+        assert_eq!(rows[0]["name"], first_name);
+        assert!(rows
+            .iter()
+            .all(|row| row["customerId"] == customer.to_string()));
+    }
+}
+
 #[sqlx::test(migrations = false)]
 #[ignore = "需要真实 PostgreSQL（DATABASE_URL）及建库权限"]
 async fn customer_import_partial_success(pool: PgPool) {
@@ -223,6 +282,9 @@ async fn customer_import_partial_success(pool: PgPool) {
     assert_eq!(status, StatusCode::OK, "customer filters: {body}");
     assert_eq!(body["data"]["page"]["total"], 1, "filtered count: {body}");
     assert_eq!(body["data"]["data"][0]["code"], duplicate);
+    let customer = serde_json::from_value(body["data"]["data"][0]["id"].clone())
+        .expect("filtered customer id");
+    assert_opportunity_pagination(&app, &cookie, customer).await;
     app.state.db.close().await;
     std::fs::remove_dir(&storage).expect("clean storage");
 }

@@ -975,7 +975,8 @@
         "tags": [
           "crm"
         ],
-        "summary": "列表。",
+        "summary": "按租户和数据权限分页查询商机，支持客户与名称筛选。",
+        "description": "`q` 包含分页、关键字与可选客户 ID。返回可见商机及匹配总数。",
         "operationId": "list",
         "parameters": [
           {
@@ -998,6 +999,25 @@
               "type": "integer",
               "format": "int64",
               "minimum": 0
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "商机名称模糊匹配",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customerId",
+            "in": "query",
+            "description": "所属客户",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
