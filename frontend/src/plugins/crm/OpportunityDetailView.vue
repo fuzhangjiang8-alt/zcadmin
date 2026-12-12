@@ -60,7 +60,7 @@
             <a-tag>{{ h.fromStage ? stageText(h.fromStage) : t('crm.created') }}</a-tag>
             <span class="arrow">→</span>
             <a-tag color="blue">{{ stageText(h.toStage) }}</a-tag>
-            <span class="muted">{{ h.changedAt }}</span>
+            <span class="muted">{{ formatDateTime(h.changedAt) }}</span>
           </div>
         </div>
         <div v-else class="empty">{{ t('crm.noStageHistory') }}</div>
@@ -91,6 +91,7 @@
 
 <script setup lang="ts">
 import { PERMS } from '../../permissions';
+import { formatDateTime } from '../../utils/datetime';
 // =============================================================================
 // 商机详情：商机信息 + 由它转化出的合同
 // =============================================================================

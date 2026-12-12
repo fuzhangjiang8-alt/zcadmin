@@ -87,7 +87,7 @@
             {{ currentLog.resourceType }} / {{ currentLog.resourceId ?? '—' }}
           </a-descriptions-item>
           <a-descriptions-item :label="t('audit.dResult')">{{ currentLog.result }}</a-descriptions-item>
-          <a-descriptions-item :label="t('audit.dTime')">{{ currentLog.createdAt }}</a-descriptions-item>
+          <a-descriptions-item :label="t('audit.dTime')">{{ formatDateTime(currentLog.createdAt) }}</a-descriptions-item>
         </a-descriptions>
         <div class="json-title">{{ t('audit.changeContent') }}</div>
         <pre class="json">{{ prettyDetail }}</pre>
@@ -105,6 +105,7 @@
 // =============================================================================
 
 import { computed, reactive, ref } from 'vue';
+import { formatDateTime } from '../utils/datetime';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { DownOutlined } from '@ant-design/icons-vue';

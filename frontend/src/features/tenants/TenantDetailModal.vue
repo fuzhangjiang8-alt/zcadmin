@@ -11,7 +11,7 @@
         <a-descriptions-item :label="t('tenants.dCode')">{{ detail?.code }}</a-descriptions-item>
         <a-descriptions-item :label="t('tenants.dName')">{{ detail?.name }}</a-descriptions-item>
         <a-descriptions-item :label="t('tenants.dStatus')">{{ detail?.status }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dCreated')">{{ detail?.createdAt }}</a-descriptions-item>
+        <a-descriptions-item :label="t('tenants.dCreated')">{{ formatDateTime(detail?.createdAt) }}</a-descriptions-item>
         <a-descriptions-item :label="t('tenants.dUsers')">
           {{ detail?.userCount }} / {{ detail?.maxUsers || t('tenants.unlimited') }}
         </a-descriptions-item>

@@ -40,8 +40,8 @@
         :row-selection="{ selectedRowKeys: selectedKeys, onChange: onSelectChange }"
       >
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'createdAt'">{{ format(record.createdAt) }}</template>
-          <template v-else-if="column.key === 'expiresAt'">{{ format(record.expiresAt) }}</template>
+          <template v-if="column.key === 'createdAt'">{{ formatDateTime(record.createdAt) }}</template>
+          <template v-else-if="column.key === 'expiresAt'">{{ formatDateTime(record.expiresAt) }}</template>
           <template v-else-if="column.key === 'userAgent'">
             <a-tooltip :title="record.userAgent">{{ formatUserAgent(record.userAgent) }}</a-tooltip>
           </template>
@@ -69,11 +69,13 @@
 // =============================================================================
 
 import { computed, ref, watch } from 'vue';
+import { formatDateTime } from '../utils/datetime';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message, Modal } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { PERMS } from '../permissions';
 import { ApiError, http } from '../api/client';
+import { settleBatch } from '../api/batch';
 import PageCard from '../components/layout/PageCard.vue';
 import { TABLE_PROPS } from '../components/layout/table';
 import AccessTokenCard from '../features/sessions/AccessTokenCard.vue';
@@ -127,10 +129,6 @@ function load(): void {
   void sessionsQuery.refetch();
 }
 
-function format(value: string): string {
-  return value.replace('T', ' ').slice(0, 19);
-}
-
 const revokeMutation = useMutation({
   mutationFn: (id: string) => http.delete(`/api/system/sessions/${id}`),
   onSuccess: () => {
@@ -165,9 +163,7 @@ async function revokeMany(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
   revoking.value = true;
   try {
-    const results = await Promise.allSettled(
-      ids.map((id) => http.delete(`/api/system/sessions/${id}`)),
-    );
+    const results = await settleBatch(ids, (id) => http.delete(`/api/system/sessions/${id}`));
     const failed = results.filter((r) => r.status === 'rejected').length;
     const ok = ids.length - failed;
     if (failed === 0) {

@@ -22,7 +22,7 @@
           >
             <div class="notice-title">{{ n.title }}</div>
             <div class="notice-content">{{ n.content }}</div>
-            <div class="notice-time">{{ n.publishedAt }}</div>
+            <div class="notice-time">{{ formatDateTime(n.publishedAt) }}</div>
           </div>
         </a-spin>
       </div>
@@ -43,6 +43,7 @@
 // =============================================================================
 
 import { computed, ref } from 'vue';
+import { formatDateTime } from '../../utils/datetime';
 import { useI18n } from 'vue-i18n';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { http } from '../../api/client';

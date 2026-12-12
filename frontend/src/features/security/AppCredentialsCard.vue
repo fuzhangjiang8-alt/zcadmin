@@ -88,6 +88,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../../api/client';
+import { formatDateTime } from '../../utils/datetime';
 import { TABLE_PROPS } from '../../components/layout/table';
 import type { PageResult } from '../../types/page';
 
@@ -134,7 +135,7 @@ const columns = computed(() => [
   { title: t('securityCenter.appId'), dataIndex: 'appId', key: 'appId', width: 180 },
   { title: t('securityCenter.credentialName'), dataIndex: 'name', key: 'name' },
   { title: t('securityCenter.colRead'), dataIndex: 'enabled', key: 'enabled', width: 110 },
-  { title: t('securityCenter.colTime'), dataIndex: 'lastUsedAt', key: 'lastUsedAt', width: 180 },
+  { title: t('securityCenter.colTime'), dataIndex: 'lastUsedAt', key: 'lastUsedAt', width: 180, customRender: ({ text }: { text: string | null }) => formatDateTime(text) },
   { title: t('workflow.colActions'), key: 'actions', width: 180, fixed: 'right' as const },
 ]);
 

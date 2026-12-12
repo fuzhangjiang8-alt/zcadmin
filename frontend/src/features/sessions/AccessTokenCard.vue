@@ -19,12 +19,12 @@
       :pagination="false"
     >
       <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'createdAt'">{{ format(record.createdAt) }}</template>
+        <template v-if="column.key === 'createdAt'">{{ formatDateTime(record.createdAt) }}</template>
         <template v-else-if="column.key === 'expiresAt'">
-          {{ record.expiresAt ? format(record.expiresAt) : t('sessions.neverExpires') }}
+          {{ record.expiresAt ? formatDateTime(record.expiresAt) : t('sessions.neverExpires') }}
         </template>
         <template v-else-if="column.key === 'lastUsedAt'">
-          {{ record.lastUsedAt ? format(record.lastUsedAt) : t('sessions.neverUsed') }}
+          {{ record.lastUsedAt ? formatDateTime(record.lastUsedAt) : t('sessions.neverUsed') }}
         </template>
         <template v-else-if="column.key === 'scopes'">
           {{ record.scopes.length ? record.scopes.join(', ') : t('sessions.allScopes') }}
@@ -74,6 +74,7 @@
 // =============================================================================
 
 import { computed, reactive, ref, watch } from 'vue';
+import { formatDateTime } from '../../utils/datetime';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
@@ -121,10 +122,6 @@ const tokenForm = reactive<{ name: string; days: number | null; scopes: string }
 });
 const tokenResultOpen = ref(false);
 const createdToken = ref('');
-
-function format(value: string): string {
-  return value.replace('T', ' ').slice(0, 19);
-}
 
 function openTokenModal(): void {
   tokenForm.name = '';

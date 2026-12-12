@@ -24,7 +24,7 @@
           {{ status.recoveryCodesRemaining }}
         </a-descriptions-item>
         <a-descriptions-item v-if="status.enrolledAt" :label="t('mfa.enrolledAt')" :span="2">
-          {{ status.enrolledAt }}
+          {{ formatDateTime(status.enrolledAt) }}
         </a-descriptions-item>
       </a-descriptions>
 
@@ -79,6 +79,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue';
+import { formatDateTime } from '../../utils/datetime';
 import { useQuery } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';

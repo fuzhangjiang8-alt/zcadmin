@@ -95,7 +95,7 @@
             {{ selectedRoute.avgMs }} ms / {{ selectedRoute.maxMs }} ms
           </a-descriptions-item>
           <a-descriptions-item :label="t('ops.colLastStatus')">{{ selectedRoute.lastStatus }}</a-descriptions-item>
-          <a-descriptions-item :label="t('ops.lastSeen')">{{ selectedRoute.lastSeenAt ?? '-' }}</a-descriptions-item>
+          <a-descriptions-item :label="t('ops.lastSeen')">{{ formatDateTime(selectedRoute.lastSeenAt) }}</a-descriptions-item>
         </a-descriptions>
       </div>
     </a-modal>
@@ -108,6 +108,7 @@
  * 职责：轮询或手动拉取 /api/system/ops/overview，支持点击探针下钻 /api/system/ops/detail/{section}。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { formatDateTime } from '../utils/datetime';
 import { useQuery } from '@tanstack/vue-query';
 import { useI18n } from 'vue-i18n';
 import { http } from '../api/client';
@@ -122,6 +123,7 @@ const detailLoading = ref(false);
 const detailData = ref<OpsDetailVo | null>(null);
 const routeModalOpen = ref(false);
 const selectedRoute = ref<RouteMetricVo | null>(null);
+let detailController: AbortController | null = null;
 
 const forceRefresh = ref(false);
 const { data: overview, isFetching, refetch } = useQuery({
@@ -149,6 +151,7 @@ watch(autoRefresh, (enabled) => {
 
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
+  detailController?.abort();
 });
 
 const poolPercent = computed(() => {
@@ -221,14 +224,22 @@ function routeSuccessRate(r: RouteMetricVo): number {
   return r.total > 0 ? Math.round((r.ok2xx / r.total) * 100) : 100;
 }
 
+/** 打开探针详情并取消上一条请求，避免快速切换时旧响应覆盖当前面板。 */
 async function openSectionDetail(section: string): Promise<void> {
+  detailController?.abort();
+  const controller = new AbortController();
+  detailController = controller;
   activeSection.value = section;
   drawerOpen.value = true;
   detailLoading.value = true;
   try {
-    detailData.value = await http.get<OpsDetailVo>(`/api/system/ops/detail/${section}`);
+    const data = await http.get<OpsDetailVo>(`/api/system/ops/detail/${section}`, controller.signal);
+    if (!controller.signal.aborted) detailData.value = data;
   } finally {
-    detailLoading.value = false;
+    if (detailController === controller) {
+      detailController = null;
+      detailLoading.value = false;
+    }
   }
 }
 
