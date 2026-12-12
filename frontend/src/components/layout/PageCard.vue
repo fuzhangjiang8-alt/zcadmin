@@ -48,6 +48,10 @@ defineProps<{
   box-shadow: var(--ad-shadow-card);
   /* 裁掉表格最后一行与圆角的毛边 */
   overflow: hidden;
+  /* 纵向布局：父级限高时主体区吃满剩余高度（全高列表页），父级不限高时按内容自然高度 */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .page-card-head {
@@ -99,6 +103,13 @@ defineProps<{
 
 .page-card-body {
   padding: 4px 20px 20px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* 非表格直挂页面（多卡片堆叠）时主体区内部滚动，不撑出整页滚动条；
+     表格直挂页面由 styles.css 改为 overflow hidden + 表格体内部滚动 */
+  overflow-y: auto;
 }
 
 @media (max-width: 768px) {

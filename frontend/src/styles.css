@@ -87,6 +87,64 @@ code {
   background: var(--ad-color-primary);
 }
 
+/* ---------- 全高列表页：单 PageCard 页面铺满视口，表格内部滚动、页面不滚动 ---------- */
+/* 内容区限高并纵向布局；视图根元素（.page 容器或 PageCard 本身）吃满剩余高度 */
+.content-inner:has(.page-card) {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.content-inner:has(.page-card) > * {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.page-card {
+  flex: 1;
+  min-height: 0;
+}
+/* 表格直挂主体区：隐藏主体溢出，高度全部交给表格（表头/分页固定，表体滚动） */
+.page-card-body:has(> .ant-table-wrapper) {
+  overflow: hidden;
+}
+.page-card-body > .ant-table-wrapper {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.page-card-body > .ant-table-wrapper > .ant-spin-nested-loading,
+.page-card-body > .ant-table-wrapper .ant-spin-container,
+.page-card-body > .ant-table-wrapper .ant-table,
+.page-card-body > .ant-table-wrapper .ant-table-container {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.page-card-body > .ant-table-wrapper .ant-table-container {
+  overflow: hidden;
+}
+/* 未设 scroll.y 时 AntD 用单个 .ant-table-content 承载整表，须由它内部滚动 */
+.page-card-body > .ant-table-wrapper .ant-table-content,
+.page-card-body > .ant-table-wrapper .ant-table-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto !important;
+  overflow-x: auto;
+}
+/* 整表滚动时表头吸顶 */
+.page-card-body > .ant-table-wrapper .ant-table-content thead th,
+.page-card-body > .ant-table-wrapper .ant-table-body thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.page-card-body > .ant-table-wrapper .ant-table-pagination {
+  flex: none;
+}
+
 /* 下拉触发按钮内的箭头：与文案保持 4px 间距，字号比正文小一号 */
 .btn-caret {
   margin-inline-start: 4px;
