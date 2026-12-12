@@ -161,17 +161,54 @@ pub(crate) async fn load_enabled_flow(
     Ok((flow, steps))
 }
 
+/// 步骤是否因金额条件跳过。
+pub(crate) fn step_skipped_by_condition(step: &FlowStepVo, amount_cents: i64) -> bool {
+    step.condition_min_amount_cents
+        .is_some_and(|min| amount_cents < min)
+}
+
 /// 把流程步骤快照为请求步骤实例（同事务）。
+///
+/// - 金额条件不满足的步骤直接 skipped；
+/// - any/all：为每位审批人建审批行（user 型取 approver_user_ids，空则回退 approver_ref；
+///   role 型快照当前成员）；
+/// - single：user 型 assignee_id=approver_ref，role 型动态判成员。
 pub(crate) async fn insert_request_steps(
     conn: &mut sqlx::PgConnection,
     tenant_id: Uuid,
     request_id: Uuid,
     created_by: Uuid,
     steps: &[FlowStepVo],
+    amount_cents: i64,
 ) -> Result<(), AppError> {
     let now = Utc::now();
     for step in steps {
-        let assignee_id = if step.approver_kind == "user" {
+        let skipped = step_skipped_by_condition(step, amount_cents);
+        let status = if skipped { "skipped" } else { "pending" };
+        let multi = matches!(step.sign_mode.as_str(), "any" | "all");
+        let approvers: Vec<Uuid> = if skipped || !multi {
+            Vec::new()
+        } else if step.approver_kind == "user" {
+            if step.approver_user_ids.is_empty() {
+                vec![step.approver_ref]
+            } else {
+                let mut ids = step.approver_user_ids.clone();
+                ids.sort_unstable();
+                ids.dedup();
+                ids
+            }
+        } else {
+            sqlx::query_scalar(
+                "SELECT ur.user_id FROM sys.sys_user_role ur \
+                 JOIN sys.sys_role r ON r.id = ur.role_id \
+                 WHERE ur.role_id = $1 AND r.tenant_id = $2 AND r.deleted_at IS NULL ORDER BY ur.user_id",
+            )
+            .bind(step.approver_ref)
+            .bind(tenant_id)
+            .fetch_all(&mut *conn)
+            .await?
+        };
+        let assignee_id = if !multi && step.approver_kind == "user" {
             Some(step.approver_ref)
         } else {
             None
@@ -179,12 +216,13 @@ pub(crate) async fn insert_request_steps(
         let due_at: Option<DateTime<Utc>> = step
             .timeout_hours
             .map(|h| now + chrono::Duration::hours(i64::from(h)));
+        let step_id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO workflow.workflow_request_step \
-             (id, tenant_id, request_id, step_no, name, approver_kind, approver_ref, assignee_id, due_at, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+             (id, tenant_id, request_id, step_no, name, approver_kind, approver_ref, assignee_id, status, sign_mode, due_at, created_by) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
-        .bind(Uuid::now_v7())
+        .bind(step_id)
         .bind(tenant_id)
         .bind(request_id)
         .bind(step.step_no)
@@ -192,10 +230,28 @@ pub(crate) async fn insert_request_steps(
         .bind(&step.approver_kind)
         .bind(step.approver_ref)
         .bind(assignee_id)
+        .bind(status)
+        .bind(&step.sign_mode)
         .bind(due_at)
         .bind(created_by)
         .execute(&mut *conn)
         .await?;
+        for approver in &approvers {
+            sqlx::query(
+                "INSERT INTO workflow.workflow_request_step_approval \
+                 (id, tenant_id, request_id, step_id, step_no, user_id, created_by) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(tenant_id)
+            .bind(request_id)
+            .bind(step_id)
+            .bind(step.step_no)
+            .bind(approver)
+            .bind(created_by)
+            .execute(&mut *conn)
+            .await?;
+        }
     }
     Ok(())
 }

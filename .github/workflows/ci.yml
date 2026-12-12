@@ -188,7 +188,7 @@ jobs:
         run: cargo test -p server --test mfa --test notify_center --test app_credentials --test tenant_export -- --ignored --nocapture --test-threads=1
 
       - name: Multi-step workflow and OIDC SSO (mock IdP via python+openssl)
-        run: cargo test -p server --test workflow_multistep --test oidc_sso -- --ignored --nocapture --test-threads=1
+        run: cargo test -p server --test workflow_multistep --test workflow_sign --test oidc_sso -- --ignored --nocapture --test-threads=1
 
       - name: Performance baseline (informational)
         run: cargo test -p server --test bench -- --ignored --nocapture

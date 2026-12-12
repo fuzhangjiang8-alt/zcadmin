@@ -35,7 +35,8 @@ pub(crate) async fn steps_of(
     flow_id: Uuid,
 ) -> Result<Vec<FlowStepVo>, AppError> {
     Ok(sqlx::query_as(
-        "SELECT id, step_no, name, approver_kind, approver_ref, timeout_hours \
+        "SELECT id, step_no, name, approver_kind, approver_ref, timeout_hours, \
+                sign_mode, approver_user_ids, condition_min_amount_cents \
          FROM workflow.workflow_flow_step \
          WHERE tenant_id = $1 AND flow_id = $2 AND deleted_at IS NULL ORDER BY step_no",
     )
@@ -134,8 +135,9 @@ pub(crate) async fn insert_steps(
     for step in steps {
         sqlx::query(
             "INSERT INTO workflow.workflow_flow_step \
-             (id, tenant_id, flow_id, step_no, name, approver_kind, approver_ref, timeout_hours, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+             (id, tenant_id, flow_id, step_no, name, approver_kind, approver_ref, timeout_hours, \
+              sign_mode, approver_user_ids, condition_min_amount_cents, created_by) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(Uuid::now_v7())
         .bind(tenant_id)
@@ -145,6 +147,9 @@ pub(crate) async fn insert_steps(
         .bind(&step.approver_kind)
         .bind(step.approver_ref)
         .bind(step.timeout_hours)
+        .bind(&step.sign_mode)
+        .bind(&step.approver_user_ids)
+        .bind(step.condition_min_amount_cents)
         .bind(created_by)
         .execute(&mut *conn)
         .await?;
@@ -184,10 +189,14 @@ pub async fn list_request_steps(
         return Err(AppError::NotFound);
     }
     let rows: Vec<RequestStepVo> = sqlx::query_as(
-        "SELECT id, step_no, name, approver_kind, approver_ref, assignee_id, status, \
-                note, decided_by, decided_at, due_at \
-         FROM workflow.workflow_request_step \
-         WHERE tenant_id = $1 AND request_id = $2 AND deleted_at IS NULL ORDER BY step_no",
+        "SELECT s.id, s.step_no, s.name, s.approver_kind, s.approver_ref, s.assignee_id, s.status, \
+                s.note, s.decided_by, s.decided_at, s.due_at, s.sign_mode, \
+                (SELECT count(*) FROM workflow.workflow_request_step_approval a \
+                 WHERE a.step_id = s.id AND a.deleted_at IS NULL AND a.status = 'approved') AS approval_done, \
+                (SELECT count(*) FROM workflow.workflow_request_step_approval a \
+                 WHERE a.step_id = s.id AND a.deleted_at IS NULL) AS approval_total \
+         FROM workflow.workflow_request_step s \
+         WHERE s.tenant_id = $1 AND s.request_id = $2 AND s.deleted_at IS NULL ORDER BY s.step_no",
     )
     .bind(user.tenant_id)
     .bind(id)

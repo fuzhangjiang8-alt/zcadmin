@@ -1215,6 +1215,17 @@ export default {
     stepSkipped: '已跳过',
     stepCancelled: '已撤回',
     stepsTitle: '审批进度',
+    signAll: '会签（全部通过）',
+    signAny: '或签（任一通过）',
+    stepProgress: '{done}/{total} 已通过',
+    transferBtn: '转交',
+    addSignBtn: '加签',
+    addSignAfter: '加签到下一步',
+    addSignBefore: '加签到当前步之前',
+    addSignPosition: '加签位置',
+    selectUser: '选择用户',
+    userIdPlaceholder: '输入用户 ID',
+    actionFailed: '操作失败',
   },
   auditAction: {
     entities: {

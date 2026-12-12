@@ -175,9 +175,38 @@ pub struct RequestStepVo {
     pub decided_at: Option<DateTime<Utc>>,
     /// 期望完成时间。
     pub due_at: Option<DateTime<Utc>>,
+    /// 签名模式：single / any / all。
+    pub sign_mode: String,
+    /// 会签/或签已表态人数（single 为 0）。
+    pub approval_done: i64,
+    /// 会签/或签应表态总人数（single 为 0）。
+    pub approval_total: i64,
 }
 
 pub use crate::model_flow::{CreateFlowRequest, FlowStepInput, FlowStepVo, FlowVo};
+
+/// 转交当前步骤审批请求。
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferStepRequest {
+    /// 受让人用户 id。
+    pub to_user_id: Uuid,
+    /// 转交说明（可选）。
+    pub note: Option<String>,
+}
+
+/// 加签请求（在当前步之前/之后插入一步）。
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AddSignRequest {
+    /// 加签审批人用户 id。
+    pub user_id: Uuid,
+    /// 位置：after_current（缺省）/ before_current。
+    #[serde(default)]
+    pub position: Option<String>,
+    /// 步骤名称（可选，缺省「加签审批」）。
+    pub name: Option<String>,
+}
 
 /// 将审批动作映射为目标状态（`approve -> approved`，`reject -> rejected`，`cancel -> cancelled`）。
 pub fn resolve_target_status(action: &str) -> Result<&'static str, AppError> {

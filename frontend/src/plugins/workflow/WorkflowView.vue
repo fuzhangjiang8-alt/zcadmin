@@ -109,7 +109,7 @@
     </a-modal>
 
     <a-modal v-model:open="decideOpen" :title="t('workflow.modalDecideTitle')" :confirm-loading="deciding" @ok="submitDecide">
-      <WorkflowStepsBar :request-id="decideForm.id" :open="decideOpen" />
+      <WorkflowStepsBar :request-id="decideForm.id" :open="decideOpen" @changed="onStepsChanged" />
       <a-form layout="vertical">
         <a-form-item :label="t('workflow.fieldDecisionNote')"><a-input v-model:value="decideForm.note" /></a-form-item>
       </a-form>
@@ -159,10 +159,7 @@ const createOpen = ref(false);
 const decideOpen = ref(false);
 
 const form = reactive({ code: '', title: '', bizType: 'contract', bizId: '', amountYuan: 0, remark: '', flowId: undefined as string | undefined });
-const flowsQuery = useQuery({
-  queryKey: ['workflow-flows'],
-  queryFn: ({ signal }) => http.get<FlowOption[]>('/api/workflow/flows', signal),
-});
+const flowsQuery = useQuery({ queryKey: ['workflow-flows'], queryFn: ({ signal }) => http.get<FlowOption[]>('/api/workflow/flows', signal) });
 const flowOptions = computed(() => (flowsQuery.data.value ?? []).filter((f) => f.enabled));
 const decideForm = reactive({ id: '', action: 'approve', note: '', version: 0 });
 
@@ -227,9 +224,7 @@ function bizTypeLabel(bizType: string): string {
   return t('workflow.typeGeneral');
 }
 
-function onFilterChange() {
-  page.value = 1;
-}
+function onFilterChange(): void { page.value = 1; }
 
 function onTableChange(pagination: TablePaginationConfig) {
   page.value = pagination.current ?? 1;
@@ -269,6 +264,12 @@ function submitCreate() {
   createMutate();
 }
 
+/** 转交/加签后刷新单据版本（加签递增 version），避免决议 409；失败保留旧版本。 */
+async function onStepsChanged(): Promise<void> {
+  refreshAll();
+  try { decideForm.version = (await http.get<WorkflowRequestVo>(`/api/workflow/requests/${decideForm.id}`)).version; } catch { /* 保留旧版本 */ }
+}
+
 // 保留打开弹窗时的版本，避免确认操作覆盖更新后的审批状态。
 function openDecide(row: WorkflowRequestVo, action: string) {
   decideForm.id = row.id;
@@ -293,7 +294,5 @@ const { mutate: decideMutate, isPending: deciding } = useMutation({
   onError: (err: Error) => message.error(err.message),
 });
 
-function submitDecide() {
-  decideMutate();
-}
+function submitDecide(): void { decideMutate(); }
 </script>

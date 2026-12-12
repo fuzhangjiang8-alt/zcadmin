@@ -13,7 +13,11 @@
 
 pub mod api;
 mod decision;
+mod decision_addsign;
+mod decision_common;
+mod decision_events;
 mod decision_step;
+mod decision_transfer;
 pub mod flows;
 pub mod flows_query;
 pub mod model;
@@ -101,6 +105,11 @@ pub fn router() -> Router<AppState> {
         .route("/requests/stats", get(api::request_stats))
         .route("/requests/{id}", get(api::get_request))
         .route("/requests/{id}/decide", post(decision::decide_request))
+        .route(
+            "/requests/{id}/steps/{stepId}/transfer",
+            post(decision_transfer::transfer_step),
+        )
+        .route("/requests/{id}/add-sign", post(decision_addsign::add_sign))
         .merge(flows::router())
 }
 
@@ -113,6 +122,8 @@ pub fn router() -> Router<AppState> {
         api::get_request,
         api::create_request,
         decision::decide_request,
+        decision_transfer::transfer_step,
+        decision_addsign::add_sign,
         flows_query::list_flows,
         flows_query::get_flow,
         flows::create_flow,
@@ -128,7 +139,9 @@ pub fn router() -> Router<AppState> {
         model::FlowStepVo,
         model::FlowStepInput,
         model::CreateFlowRequest,
-        model::RequestStepVo
+        model::RequestStepVo,
+        model::TransferStepRequest,
+        model::AddSignRequest
     )),
     tags((name = "workflow", description = "企业轻量审批流（可插拔）"))
 )]

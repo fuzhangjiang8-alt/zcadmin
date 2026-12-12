@@ -1,18 +1,18 @@
-//! 多级审批决议（F3）：当前步骤审批（用户/角色）、中间流转与终态、Outbox 事件。
+//! 多级审批决议（F3）：当前步骤审批（用户/角色/会签/或签）、中间流转与终态、Outbox 事件。
 //!
 //! 规则：
-//! - approve：当前步通过 → 最后一步则单据 approved，否则步号 +1 继续 pending；
-//! - reject：当前步驳回 → 单据 rejected，后续步骤 skipped；
-//! - cancel：仅发起人（或超级管理员）可撤回 → 单据 cancelled，后续步骤 skipped；
-//! - 发起人自己不可审批自己发起的单据（超级管理员除外）；
-//! - 每步决议同事务写决议历史（中间步 to_status=pending）并发 Outbox 事件。
+//! - approve：当前步完成 → 有下一步 pending 则继续流转，否则单据 approved；
+//! - reject：任一审批人驳回 → 单据 rejected，后续步骤 skipped；cancel 仅发起人/超管。
+//! - 发起人不可自审（超级管理员除外）；
+//! - 会签(all)：每位审批人逐个表态，全部通过才完成本步（中间态发 countersign_progress 事件）；
+//! - 或签(any)：任一通过即完成本步。
 
 use chrono::Utc;
-use kernel::outbox::{OutboxEvent, OutboxFuture, OutboxHandlerRegistration};
 use kernel::prelude::*;
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::decision_common::record_history;
 use crate::model::{DecideWorkflowRequest, WorkflowRequestVo};
 
 #[derive(Debug, FromRow)]
@@ -22,9 +22,10 @@ struct StepRow {
     approver_kind: String,
     approver_ref: Uuid,
     assignee_id: Option<Uuid>,
+    sign_mode: String,
 }
 
-async fn actor_can_decide(
+async fn actor_can_decide_single(
     tx: &mut TenantTx,
     user: &CurrentUser,
     step: &StepRow,
@@ -32,8 +33,12 @@ async fn actor_can_decide(
     if user.is_super_admin() {
         return Ok(true);
     }
+    // 指派人优先：user 型初始 assignee=approver_ref；转交后 assignee 为受让人且唯一有效。
+    if let Some(assignee) = step.assignee_id {
+        return Ok(assignee == user.user_id);
+    }
     match step.approver_kind.as_str() {
-        "user" => Ok(step.assignee_id == Some(user.user_id) || step.approver_ref == user.user_id),
+        "user" => Ok(step.approver_ref == user.user_id),
         "role" => {
             let has: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM sys.sys_user_role ur \
@@ -51,27 +56,48 @@ async fn actor_can_decide(
     }
 }
 
-async fn record_history(
+/// 记录本人审批行（会签/或签）；超级管理员无预置行时补建。
+async fn record_approval(
     tx: &mut TenantTx,
     user: &CurrentUser,
-    item: &WorkflowRequestVo,
-    to_status: &str,
+    current: &WorkflowRequestVo,
+    step: &StepRow,
+    new_status: &str,
+    note: Option<&str>,
+    now: chrono::DateTime<Utc>,
 ) -> Result<(), AppError> {
-    sqlx::query(
-        "INSERT INTO workflow.workflow_request_decision \
-         (id, tenant_id, request_id, request_version, from_status, to_status, note, created_at, created_by) \
-         VALUES ($1, $2, $3, $4, 'pending', $5, $6, COALESCE($7, now()), $8)",
+    let affected = sqlx::query(
+        "UPDATE workflow.workflow_request_step_approval SET status = $1, note = $2, decided_at = $3, \
+         updated_at = now(), version = version + 1 \
+         WHERE step_id = $4 AND user_id = $5 AND status = 'pending' AND deleted_at IS NULL",
     )
-    .bind(Uuid::now_v7())
-    .bind(user.tenant_id)
-    .bind(item.id)
-    .bind(item.version)
-    .bind(to_status)
-    .bind(&item.decision_note)
-    .bind(item.decided_at)
+    .bind(new_status)
+    .bind(note)
+    .bind(now)
+    .bind(step.id)
     .bind(user.user_id)
     .execute(&mut **tx)
-    .await?;
+    .await?
+    .rows_affected();
+    if affected == 0 && user.is_super_admin() {
+        sqlx::query(
+            "INSERT INTO workflow.workflow_request_step_approval \
+             (id, tenant_id, request_id, step_id, step_no, user_id, status, note, decided_at, created_by) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $6) \
+             ON CONFLICT (step_id, user_id) WHERE deleted_at IS NULL DO NOTHING",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user.tenant_id)
+        .bind(current.id)
+        .bind(step.id)
+        .bind(current.current_step_no.unwrap_or(1))
+        .bind(user.user_id)
+        .bind(new_status)
+        .bind(note)
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(())
 }
 
@@ -90,7 +116,7 @@ pub(crate) async fn decide_multi_step(
     }
     let step_no = current.current_step_no.unwrap_or(1);
     let step: StepRow = sqlx::query_as(
-        "SELECT id, name, approver_kind, approver_ref, assignee_id \
+        "SELECT id, name, approver_kind, approver_ref, assignee_id, sign_mode \
          FROM workflow.workflow_request_step \
          WHERE tenant_id = $1 AND request_id = $2 AND step_no = $3 AND deleted_at IS NULL FOR UPDATE",
     )
@@ -101,6 +127,7 @@ pub(crate) async fn decide_multi_step(
     .await?
     .ok_or_else(|| AppError::Validation("审批步骤缺失".into()))?;
 
+    let multi = matches!(step.sign_mode.as_str(), "any" | "all");
     let is_initiator = user.user_id == current.created_by;
     let is_super = user.is_super_admin();
     if action == "cancel" {
@@ -111,65 +138,124 @@ pub(crate) async fn decide_multi_step(
         if is_initiator && !is_super {
             return Err(AppError::Forbidden);
         }
-        if !actor_can_decide(tx, user, &step).await? {
+        if multi {
+            if !is_super {
+                let has_pending: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM workflow.workflow_request_step_approval \
+                     WHERE step_id = $1 AND user_id = $2 AND status = 'pending' AND deleted_at IS NULL)",
+                )
+                .bind(step.id)
+                .bind(user.user_id)
+                .fetch_one(&mut **tx)
+                .await?;
+                if !has_pending {
+                    return Err(AppError::Forbidden);
+                }
+            }
+        } else if !actor_can_decide_single(tx, user, &step).await? {
             return Err(AppError::Forbidden);
         }
     }
 
     let note = req.note.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let now = Utc::now();
-    let is_last = step_no >= current.total_steps;
-    let (step_status, req_status, next_step_no, topic) = match action {
-        "approve" if is_last => (
-            "approved",
-            "approved",
-            current.current_step_no,
-            "workflow.request.approved",
-        ),
-        "approve" => (
-            "approved",
-            "pending",
-            Some(step_no + 1),
-            "workflow.request.step_approved",
-        ),
-        "reject" => (
-            "rejected",
-            "rejected",
-            current.current_step_no,
-            "workflow.request.rejected",
-        ),
-        _ => (
-            "cancelled",
-            "cancelled",
-            current.current_step_no,
-            "workflow.request.cancelled",
-        ),
-    };
 
-    sqlx::query(
-        "UPDATE workflow.workflow_request_step SET status = $1, note = $2, decided_by = $3, \
-         decided_at = $4, updated_at = now(), version = version + 1 WHERE id = $5",
+    // 会签/或签：先落本人审批行，再判定本步是否完成。
+    let mut step_completed = true;
+    if multi && action != "cancel" {
+        let row_status = if action == "approve" {
+            "approved"
+        } else {
+            "rejected"
+        };
+        record_approval(tx, user, &current, &step, row_status, note, now).await?;
+        if action == "approve" && step.sign_mode == "all" {
+            let pending_left: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM workflow.workflow_request_step_approval \
+                 WHERE step_id = $1 AND status = 'pending' AND deleted_at IS NULL",
+            )
+            .bind(step.id)
+            .fetch_one(&mut **tx)
+            .await?;
+            step_completed = pending_left == 0;
+        }
+    }
+
+    // 下一待处理步骤（跳过金额条件已置 skipped 的步骤）。
+    let next_pending: Option<i32> = sqlx::query_scalar(
+        "SELECT min(step_no) FROM workflow.workflow_request_step \
+         WHERE tenant_id = $1 AND request_id = $2 AND step_no > $3 AND status = 'pending' AND deleted_at IS NULL",
     )
-    .bind(step_status)
-    .bind(note)
-    .bind(user.user_id)
-    .bind(now)
-    .bind(step.id)
-    .execute(&mut **tx)
+    .bind(user.tenant_id)
+    .bind(current.id)
+    .bind(step_no)
+    .fetch_one(&mut **tx)
     .await?;
 
-    if action != "approve" || is_last {
-        // 终态：后续步骤跳过
+    let terminal_approved = action == "approve" && step_completed && next_pending.is_none();
+    let (step_status, req_status, next_step_no, topic): (&str, &str, Option<i32>, &str) =
+        if !step_completed {
+            (
+                "pending",
+                "pending",
+                Some(step_no),
+                "workflow.request.countersign_progress",
+            )
+        } else {
+            match action {
+                "approve" if terminal_approved => (
+                    "approved",
+                    "approved",
+                    current.current_step_no,
+                    "workflow.request.approved",
+                ),
+                "approve" => (
+                    "approved",
+                    "pending",
+                    next_pending,
+                    "workflow.request.step_approved",
+                ),
+                "reject" => (
+                    "rejected",
+                    "rejected",
+                    current.current_step_no,
+                    "workflow.request.rejected",
+                ),
+                _ => (
+                    "cancelled",
+                    "cancelled",
+                    current.current_step_no,
+                    "workflow.request.cancelled",
+                ),
+            }
+        };
+
+    if step_completed {
         sqlx::query(
-            "UPDATE workflow.workflow_request_step SET status = 'skipped', updated_at = now(), \
-             version = version + 1 \
-             WHERE tenant_id = $1 AND request_id = $2 AND step_no > $3 AND status = 'pending'",
+            "UPDATE workflow.workflow_request_step SET status = $1, note = $2, decided_by = $3, \
+             decided_at = $4, updated_at = now(), version = version + 1 WHERE id = $5",
         )
-        .bind(user.tenant_id)
-        .bind(current.id)
-        .bind(step_no)
+        .bind(step_status)
+        .bind(note)
+        .bind(user.user_id)
+        .bind(now)
+        .bind(step.id)
         .execute(&mut **tx)
         .await?;
+
+        if action != "approve" || terminal_approved {
+            // 终态：后续步骤跳过
+            sqlx::query(
+                "UPDATE workflow.workflow_request_step SET status = 'skipped', updated_at = now(), \
+                 version = version + 1 \
+                 WHERE tenant_id = $1 AND request_id = $2 AND step_no > $3 AND status = 'pending'",
+            )
+            .bind(user.tenant_id)
+            .bind(current.id)
+            .bind(step_no)
+            .execute(&mut **tx)
+            .await?;
+        }
     }
 
     let updated: WorkflowRequestVo = sqlx::query_as(
@@ -204,48 +290,11 @@ pub(crate) async fn decide_multi_step(
             "code": updated.code,
             "stepNo": step_no,
             "stepName": step.name,
+            "signMode": step.sign_mode,
             "status": updated.status,
             "decidedBy": user.user_id,
         }),
     )
     .await?;
     Ok(kernel::ApiResponse::new(updated))
-}
-
-/// Outbox 消费示例：把审批事件落一条审计事件日志（幂等键为事件 payload，不依赖外部状态）。
-pub fn on_workflow_event<'a>(pool: &'a sqlx::PgPool, event: &'a OutboxEvent) -> OutboxFuture<'a> {
-    Box::pin(async move {
-        kernel::audit::record_with_meta(
-            pool,
-            event.tenant_id,
-            None,
-            &format!("{}.event", event.topic),
-            event
-                .aggregate_type
-                .as_deref()
-                .unwrap_or("workflow_request"),
-            event.aggregate_id.as_deref(),
-            None,
-            None,
-            Some(event.payload.clone()),
-        )
-        .await;
-        Ok(())
-    })
-}
-
-inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.created", run: on_workflow_event }
-}
-inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.approved", run: on_workflow_event }
-}
-inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.rejected", run: on_workflow_event }
-}
-inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.cancelled", run: on_workflow_event }
-}
-inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.step_approved", run: on_workflow_event }
 }

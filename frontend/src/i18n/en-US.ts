@@ -1215,6 +1215,17 @@ export default {
     stepSkipped: 'Skipped',
     stepCancelled: 'Cancelled',
     stepsTitle: 'Approval progress',
+    signAll: 'Countersign (all)',
+    signAny: 'Or-sign (any)',
+    stepProgress: '{done}/{total} approved',
+    transferBtn: 'Transfer',
+    addSignBtn: 'Add approver',
+    addSignAfter: 'Insert after current',
+    addSignBefore: 'Insert before current',
+    addSignPosition: 'Position',
+    selectUser: 'Select user',
+    userIdPlaceholder: 'Enter user ID',
+    actionFailed: 'Operation failed',
   },
   auditAction: {
     entities: {

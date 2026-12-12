@@ -7150,6 +7150,58 @@
         }
       }
     },
+    "/api/workflow/requests/{id}/add-sign": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "summary": "加签：在当前步之前/之后插入新步骤（单人，用户型）。",
+        "operationId": "add_sign",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "审批单 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "新增步骤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RequestStepVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权加签"
+          },
+          "404": {
+            "description": "审批单不存在或不可见"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
+    },
     "/api/workflow/requests/{id}/decide": {
       "post": {
         "tags": [
@@ -7234,6 +7286,68 @@
           }
         }
       }
+    },
+    "/api/workflow/requests/{id}/steps/{stepId}/transfer": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "summary": "转交当前步骤给另一用户。",
+        "operationId": "transfer_step",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "审批单 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stepId",
+            "in": "path",
+            "description": "步骤实例 ID（须为当前步）",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "转交后的步骤",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RequestStepVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权转交"
+          },
+          "404": {
+            "description": "审批单不存在或不可见"
+          },
+          "422": {
+            "description": "参数无效或非当前步"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7254,6 +7368,34 @@
             "type": "integer",
             "format": "int64",
             "description": "次数。"
+          }
+        }
+      },
+      "AddSignRequest": {
+        "type": "object",
+        "description": "加签请求（在当前步之前/之后插入一步）。",
+        "required": [
+          "userId"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "加签审批人用户 id。"
+          },
+          "position": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "位置：after_current（缺省）/ before_current。"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "步骤名称（可选，缺省「加签审批」）。"
           }
         }
       },
@@ -11767,6 +11909,112 @@
           }
         }
       },
+      "ApiResponse_RequestStepVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "审批单步骤实例视图。",
+            "required": [
+              "id",
+              "stepNo",
+              "name",
+              "approverKind",
+              "approverRef",
+              "status",
+              "signMode",
+              "approvalDone",
+              "approvalTotal"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "实例 id。"
+              },
+              "stepNo": {
+                "type": "integer",
+                "format": "int32",
+                "description": "序号。"
+              },
+              "name": {
+                "type": "string",
+                "description": "名称。"
+              },
+              "approverKind": {
+                "type": "string",
+                "description": "审批人类型。"
+              },
+              "approverRef": {
+                "type": "string",
+                "format": "uuid",
+                "description": "审批人引用。"
+              },
+              "assigneeId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "指派用户（user 型）。"
+              },
+              "status": {
+                "type": "string",
+                "description": "状态：pending / approved / rejected / skipped / cancelled。"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "意见。"
+              },
+              "decidedBy": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "决议人。"
+              },
+              "decidedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "决议时间。"
+              },
+              "dueAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "期望完成时间。"
+              },
+              "signMode": {
+                "type": "string",
+                "description": "签名模式：single / any / all。"
+              },
+              "approvalDone": {
+                "type": "integer",
+                "format": "int64",
+                "description": "会签/或签已表态人数（single 为 0）。"
+              },
+              "approvalTotal": {
+                "type": "integer",
+                "format": "int64",
+                "description": "会签/或签应表态总人数（single 为 0）。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_RoleVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -13870,7 +14118,10 @@
                 "name",
                 "approverKind",
                 "approverRef",
-                "status"
+                "status",
+                "signMode",
+                "approvalDone",
+                "approvalTotal"
               ],
               "properties": {
                 "id": {
@@ -13938,6 +14189,20 @@
                   ],
                   "format": "date-time",
                   "description": "期望完成时间。"
+                },
+                "signMode": {
+                  "type": "string",
+                  "description": "签名模式：single / any / all。"
+                },
+                "approvalDone": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "会签/或签已表态人数（single 为 0）。"
+                },
+                "approvalTotal": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "会签/或签应表态总人数（single 为 0）。"
                 }
               }
             }
@@ -17664,6 +17929,26 @@
             ],
             "format": "int32",
             "description": "期望完成时限（小时，可选）。"
+          },
+          "signMode": {
+            "type": "string",
+            "description": "签名模式：single 单人 / any 或签（任一通过）/ all 会签（全部通过）。缺省 single。"
+          },
+          "approverUserIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "多审批人（user 型 any/all 必填其一：approver_ref 或本数组的并集去重）。"
+          },
+          "conditionMinAmountCents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "金额条件（分）：单据金额低于该值时本步跳过；None 表示无条件。"
           }
         }
       },
@@ -17675,7 +17960,9 @@
           "stepNo",
           "name",
           "approverKind",
-          "approverRef"
+          "approverRef",
+          "signMode",
+          "approverUserIds"
         ],
         "properties": {
           "id": {
@@ -17708,6 +17995,26 @@
             ],
             "format": "int32",
             "description": "时限（小时）。"
+          },
+          "signMode": {
+            "type": "string",
+            "description": "签名模式：single / any / all。"
+          },
+          "approverUserIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "多审批人（user 型）。"
+          },
+          "conditionMinAmountCents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "金额条件（分）。"
           }
         }
       },
@@ -19279,7 +19586,10 @@
           "name",
           "approverKind",
           "approverRef",
-          "status"
+          "status",
+          "signMode",
+          "approvalDone",
+          "approvalTotal"
         ],
         "properties": {
           "id": {
@@ -19347,6 +19657,20 @@
             ],
             "format": "date-time",
             "description": "期望完成时间。"
+          },
+          "signMode": {
+            "type": "string",
+            "description": "签名模式：single / any / all。"
+          },
+          "approvalDone": {
+            "type": "integer",
+            "format": "int64",
+            "description": "会签/或签已表态人数（single 为 0）。"
+          },
+          "approvalTotal": {
+            "type": "integer",
+            "format": "int64",
+            "description": "会签/或签应表态总人数（single 为 0）。"
           }
         }
       },
@@ -21120,6 +21444,27 @@
             "type": "number",
             "format": "double",
             "description": "全局峰值响应耗时（毫秒）。"
+          }
+        }
+      },
+      "TransferStepRequest": {
+        "type": "object",
+        "description": "转交当前步骤审批请求。",
+        "required": [
+          "toUserId"
+        ],
+        "properties": {
+          "toUserId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "受让人用户 id。"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "转交说明（可选）。"
           }
         }
       },

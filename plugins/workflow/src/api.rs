@@ -194,6 +194,12 @@ pub async fn create_request(
         }
         None => (None, 0, Vec::new()),
     };
+    // 条件分支：首个未被金额条件跳过的步骤为当前步；全跳过则建单即通过。
+    let first_applicable = flow_steps
+        .iter()
+        .find(|s| !crate::flows::step_skipped_by_condition(s, req.amount_cents))
+        .map(|s| s.step_no);
+    let all_skipped = total_steps > 0 && first_applicable.is_none();
     let request_id = Uuid::now_v7();
     let item = sqlx::query_as::<_, WorkflowRequestVo>(
         r#"
@@ -227,11 +233,7 @@ pub async fn create_request(
     .bind(user.user_id)
     .bind(user.dept_id)
     .bind(flow_id)
-    .bind(if total_steps > 0 {
-        Some(1)
-    } else {
-        None::<i32>
-    })
+    .bind(first_applicable)
     .bind(total_steps)
     .fetch_one(&mut *tx)
     .await?;
@@ -243,8 +245,35 @@ pub async fn create_request(
             request_id,
             user.user_id,
             &flow_steps,
+            req.amount_cents,
         )
         .await?;
+    }
+    // 全条件跳过：无审批人，直接通过并留决议历史（版本号按建单版 1）。
+    let mut item = item;
+    if all_skipped {
+        sqlx::query(
+            "UPDATE workflow.workflow_request SET status = 'approved', decided_by = $2, \
+             decided_at = now(), version = version + 1 WHERE id = $1",
+        )
+        .bind(request_id)
+        .bind(user.user_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO workflow.workflow_request_decision \
+             (id, tenant_id, request_id, request_version, from_status, to_status, note, created_by) \
+             VALUES ($1, $2, $3, $4, 'pending', 'approved', '全部步骤因金额条件跳过，自动通过', $5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user.tenant_id)
+        .bind(request_id)
+        .bind(item.version + 1)
+        .bind(user.user_id)
+        .execute(&mut *tx)
+        .await?;
+        item.status = "approved".to_string();
+        item.version += 1;
     }
     kernel::outbox::record(
         &mut tx,

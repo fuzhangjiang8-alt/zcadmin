@@ -20,6 +20,18 @@ pub struct FlowStepInput {
     pub approver_ref: Uuid,
     /// 期望完成时限（小时，可选）。
     pub timeout_hours: Option<i32>,
+    /// 签名模式：single 单人 / any 或签（任一通过）/ all 会签（全部通过）。缺省 single。
+    #[serde(default = "default_sign_mode")]
+    pub sign_mode: String,
+    /// 多审批人（user 型 any/all 必填其一：approver_ref 或本数组的并集去重）。
+    #[serde(default)]
+    pub approver_user_ids: Vec<Uuid>,
+    /// 金额条件（分）：单据金额低于该值时本步跳过；None 表示无条件。
+    pub condition_min_amount_cents: Option<i64>,
+}
+
+fn default_sign_mode() -> String {
+    "single".to_string()
 }
 
 /// 流程步骤视图。
@@ -38,6 +50,12 @@ pub struct FlowStepVo {
     pub approver_ref: Uuid,
     /// 时限（小时）。
     pub timeout_hours: Option<i32>,
+    /// 签名模式：single / any / all。
+    pub sign_mode: String,
+    /// 多审批人（user 型）。
+    pub approver_user_ids: Vec<Uuid>,
+    /// 金额条件（分）。
+    pub condition_min_amount_cents: Option<i64>,
 }
 
 /// 流程定义视图（含步骤）。
@@ -125,6 +143,31 @@ impl CreateFlowRequest {
             if let Some(h) = step.timeout_hours {
                 if !(1..=8760).contains(&h) {
                     return Err(AppError::Validation("步骤时限需为 1~8760 小时".into()));
+                }
+            }
+            if !matches!(step.sign_mode.as_str(), "single" | "any" | "all") {
+                return Err(AppError::Validation(
+                    "signMode 只支持 single / any / all".into(),
+                ));
+            }
+            if step.approver_user_ids.len() > 50
+                || step.approver_user_ids.iter().any(|id| id.is_nil())
+            {
+                return Err(AppError::Validation(
+                    "approverUserIds 非法（最多 50 人且不可为空 id）".into(),
+                ));
+            }
+            if step.sign_mode != "single"
+                && step.approver_kind == "user"
+                && step.approver_user_ids.is_empty()
+            {
+                return Err(AppError::Validation(
+                    "user 型会签/或签步骤必须填写 approverUserIds".into(),
+                ));
+            }
+            if let Some(min) = step.condition_min_amount_cents {
+                if min < 0 {
+                    return Err(AppError::Validation("条件金额不能为负数".into()));
                 }
             }
         }

@@ -2856,6 +2856,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow/requests/{id}/add-sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 加签：在当前步之前/之后插入新步骤（单人，用户型）。 */
+        post: operations["add_sign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflow/requests/{id}/decide": {
         parameters: {
             query?: never;
@@ -2890,6 +2907,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow/requests/{id}/steps/{stepId}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 转交当前步骤给另一用户。 */
+        post: operations["transfer_step"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2903,6 +2937,18 @@ export interface components {
              * @description 次数。
              */
             count: number;
+        };
+        /** @description 加签请求（在当前步之前/之后插入一步）。 */
+        AddSignRequest: {
+            /**
+             * Format: uuid
+             * @description 加签审批人用户 id。
+             */
+            userId: string;
+            /** @description 位置：after_current（缺省）/ before_current。 */
+            position?: string | null;
+            /** @description 步骤名称（可选，缺省「加签审批」）。 */
+            name?: string | null;
         };
         /** @description 未启用 MFA 的超级管理员。 */
         AdminWithoutMfaVo: {
@@ -5132,6 +5178,67 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_RequestStepVo: {
+            /** @description 审批单步骤实例视图。 */
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 实例 id。
+                 */
+                id: string;
+                /**
+                 * Format: int32
+                 * @description 序号。
+                 */
+                stepNo: number;
+                /** @description 名称。 */
+                name: string;
+                /** @description 审批人类型。 */
+                approverKind: string;
+                /**
+                 * Format: uuid
+                 * @description 审批人引用。
+                 */
+                approverRef: string;
+                /**
+                 * Format: uuid
+                 * @description 指派用户（user 型）。
+                 */
+                assigneeId?: string | null;
+                /** @description 状态：pending / approved / rejected / skipped / cancelled。 */
+                status: string;
+                /** @description 意见。 */
+                note?: string | null;
+                /**
+                 * Format: uuid
+                 * @description 决议人。
+                 */
+                decidedBy?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 决议时间。
+                 */
+                decidedAt?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 期望完成时间。
+                 */
+                dueAt?: string | null;
+                /** @description 签名模式：single / any / all。 */
+                signMode: string;
+                /**
+                 * Format: int64
+                 * @description 会签/或签已表态人数（single 为 0）。
+                 */
+                approvalDone: number;
+                /**
+                 * Format: int64
+                 * @description 会签/或签应表态总人数（single 为 0）。
+                 */
+                approvalTotal: number;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_RoleVo: {
             /** @description 角色视图对象。 */
             data: {
@@ -6211,6 +6318,18 @@ export interface components {
                  * @description 期望完成时间。
                  */
                 dueAt?: string | null;
+                /** @description 签名模式：single / any / all。 */
+                signMode: string;
+                /**
+                 * Format: int64
+                 * @description 会签/或签已表态人数（single 为 0）。
+                 */
+                approvalDone: number;
+                /**
+                 * Format: int64
+                 * @description 会签/或签应表态总人数（single 为 0）。
+                 */
+                approvalTotal: number;
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -8053,6 +8172,15 @@ export interface components {
              * @description 期望完成时限（小时，可选）。
              */
             timeoutHours?: number | null;
+            /** @description 签名模式：single 单人 / any 或签（任一通过）/ all 会签（全部通过）。缺省 single。 */
+            signMode?: string;
+            /** @description 多审批人（user 型 any/all 必填其一：approver_ref 或本数组的并集去重）。 */
+            approverUserIds?: string[];
+            /**
+             * Format: int64
+             * @description 金额条件（分）：单据金额低于该值时本步跳过；None 表示无条件。
+             */
+            conditionMinAmountCents?: number | null;
         };
         /** @description 流程步骤视图。 */
         FlowStepVo: {
@@ -8080,6 +8208,15 @@ export interface components {
              * @description 时限（小时）。
              */
             timeoutHours?: number | null;
+            /** @description 签名模式：single / any / all。 */
+            signMode: string;
+            /** @description 多审批人（user 型）。 */
+            approverUserIds: string[];
+            /**
+             * Format: int64
+             * @description 金额条件（分）。
+             */
+            conditionMinAmountCents?: number | null;
         };
         /** @description 流程定义视图（含步骤）。 */
         FlowVo: {
@@ -8900,6 +9037,18 @@ export interface components {
              * @description 期望完成时间。
              */
             dueAt?: string | null;
+            /** @description 签名模式：single / any / all。 */
+            signMode: string;
+            /**
+             * Format: int64
+             * @description 会签/或签已表态人数（single 为 0）。
+             */
+            approvalDone: number;
+            /**
+             * Format: int64
+             * @description 会签/或签应表态总人数（single 为 0）。
+             */
+            approvalTotal: number;
         };
         /** @description 管理员重置用户密码请求体。 */
         ResetPasswordRequest: {
@@ -9866,6 +10015,16 @@ export interface components {
              * @description 全局峰值响应耗时（毫秒）。
              */
             maxLatencyMs: number;
+        };
+        /** @description 转交当前步骤审批请求。 */
+        TransferStepRequest: {
+            /**
+             * Format: uuid
+             * @description 受让人用户 id。
+             */
+            toUserId: string;
+            /** @description 转交说明（可选）。 */
+            note?: string | null;
         };
         /** @description 未读数。 */
         UnreadCount: {
@@ -15653,6 +15812,54 @@ export interface operations {
             };
         };
     };
+    add_sign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 审批单 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddSignRequest"];
+            };
+        };
+        responses: {
+            /** @description 新增步骤 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RequestStepVo"];
+                };
+            };
+            /** @description 无权加签 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 审批单不存在或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     decide_request: {
         parameters: {
             query?: never;
@@ -15721,6 +15928,56 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Vec_RequestStepVo"];
                 };
+            };
+        };
+    };
+    transfer_step: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 审批单 ID */
+                id: string;
+                /** @description 步骤实例 ID（须为当前步） */
+                stepId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferStepRequest"];
+            };
+        };
+        responses: {
+            /** @description 转交后的步骤 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RequestStepVo"];
+                };
+            };
+            /** @description 无权转交 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 审批单不存在或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效或非当前步 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
