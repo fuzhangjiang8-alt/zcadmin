@@ -71,6 +71,7 @@ async fn dispatch_tenant(
     crypto: &crate::crypto::Crypto,
     client: &reqwest::Client,
     tenant_id: Uuid,
+    lease_token: Uuid,
 ) -> anyhow::Result<u64> {
     let claimed: Vec<Notification> = {
         let mut tx = TenantTx::begin_tenant(pool, tenant_id).await?;
@@ -78,17 +79,20 @@ async fn dispatch_tenant(
             r#"
             WITH claimed AS (
                 SELECT id FROM sys.sys_notification
-                WHERE tenant_id = $1 AND status = 'pending' AND deleted_at IS NULL
-                  AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+                WHERE tenant_id = $1 AND deleted_at IS NULL
+                  AND ((status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= now()))
+                    OR (status = 'processing' AND next_attempt_at <= now()))
                 ORDER BY created_at LIMIT 20 FOR UPDATE SKIP LOCKED
             )
-            UPDATE sys.sys_notification n SET next_attempt_at = now() + interval '60 seconds',
+            UPDATE sys.sys_notification n SET status = 'processing', lease_token = $2,
+                   next_attempt_at = now() + interval '60 seconds',
                    updated_at = now(), version = n.version + 1
             FROM claimed c WHERE n.id = c.id
-            RETURNING n.id, n.user_id, n.kind, n.title, n.content, n.payload, n.attempts
+            RETURNING n.id, n.user_id, n.kind, n.title, n.content, n.payload, n.attempts, n.lease_token
             "#,
         )
         .bind(tenant_id)
+        .bind(lease_token)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -124,7 +128,18 @@ async fn dispatch_tenant(
         let attempts = n.attempts + 1;
         match failure {
             None => {
-                mark(pool, tenant_id, n.id, "sent", attempts, None, None, true).await?;
+                mark(
+                    pool,
+                    tenant_id,
+                    n.id,
+                    "sent",
+                    attempts,
+                    n.lease_token.unwrap_or(lease_token),
+                    None,
+                    None,
+                    true,
+                )
+                .await?;
                 sent += 1;
             }
             Some(message) => {
@@ -136,6 +151,7 @@ async fn dispatch_tenant(
                         n.id,
                         "dead",
                         attempts,
+                        n.lease_token.unwrap_or(lease_token),
                         None,
                         Some(&message),
                         false,
@@ -151,6 +167,7 @@ async fn dispatch_tenant(
                         n.id,
                         "pending",
                         attempts,
+                        n.lease_token.unwrap_or(lease_token),
                         Some(next),
                         Some(&message),
                         false,
@@ -178,7 +195,7 @@ pub async fn dispatch_pending(
             .await?;
     let mut total = 0u64;
     for tenant in tenants {
-        match dispatch_tenant(pool, crypto, &client, tenant).await {
+        match dispatch_tenant(pool, crypto, &client, tenant, Uuid::now_v7()).await {
             Ok(n) => total += n,
             Err(error) => tracing::warn!(%tenant, %error, "通知租户投递失败"),
         }

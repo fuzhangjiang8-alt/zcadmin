@@ -109,6 +109,7 @@ import { useI18n } from 'vue-i18n';
 import type { TablePaginationConfig } from 'ant-design-vue';
 import { PERMS } from '../permissions';
 import { ApiError, http } from '../api/client';
+import { settleBatch } from '../api/batch';
 import { useSession } from '../stores/session';
 import PageCard from '../components/layout/PageCard.vue';
 import { TABLE_PROPS } from '../components/layout/table';
@@ -237,9 +238,7 @@ async function deleteMany(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
   deleting.value = true;
   try {
-    const results = await Promise.allSettled(
-      ids.map((id) => http.delete(`/api/system/notices/${id}`)),
-    );
+    const results = await settleBatch(ids, (id) => http.delete(`/api/system/notices/${id}`));
     const failed = results.filter((r) => r.status === 'rejected').length;
     const ok = ids.length - failed;
     if (failed === 0) {

@@ -43,6 +43,8 @@ pub struct OutboxEvent {
     pub attempts: i32,
     /// 创建时间。
     pub created_at: DateTime<Utc>,
+    /// 当前领取租约令牌，完成回写时必须匹配。
+    pub lease_token: Option<Uuid>,
 }
 
 /// handler future 类型。
@@ -106,6 +108,7 @@ async fn mark(
     event_id: Uuid,
     status: &str,
     attempts: i32,
+    lease_token: Uuid,
     next_attempt_at: Option<DateTime<Utc>>,
     last_error: Option<&str>,
     published: bool,
@@ -119,7 +122,7 @@ async fn mark(
         "UPDATE sys.sys_outbox_event SET status = $3, attempts = $4, next_attempt_at = $5, \
          last_error = $6, published_at = CASE WHEN $7 THEN now() ELSE published_at END, \
          updated_at = now(), version = version + 1 \
-         WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
+         WHERE tenant_id = $1 AND id = $2 AND lease_token = $8 AND deleted_at IS NULL",
     )
     .bind(tenant_id)
     .bind(event_id)
@@ -128,13 +131,14 @@ async fn mark(
     .bind(next_attempt_at)
     .bind(last_error)
     .bind(published)
+    .bind(lease_token)
     .execute(&mut *tx)
     .await?;
     tx.commit().await
 }
 
 /// 投递一个租户的一批 pending 事件（先抢占租约再逐个调用 handler）。
-async fn dispatch_tenant(pool: &PgPool, tenant_id: Uuid) -> anyhow::Result<u64> {
+async fn dispatch_tenant(pool: &PgPool, tenant_id: Uuid, lease_token: Uuid) -> anyhow::Result<u64> {
     let claimed: Vec<OutboxEvent> = {
         let mut tx = pool.begin().await?;
         sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
@@ -145,18 +149,21 @@ async fn dispatch_tenant(pool: &PgPool, tenant_id: Uuid) -> anyhow::Result<u64> 
             r#"
             WITH claimed AS (
                 SELECT id FROM sys.sys_outbox_event
-                WHERE tenant_id = $1 AND status = 'pending' AND deleted_at IS NULL
-                  AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+                WHERE tenant_id = $1 AND deleted_at IS NULL
+                  AND ((status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= now()))
+                    OR (status = 'processing' AND next_attempt_at <= now()))
                 ORDER BY created_at LIMIT 20 FOR UPDATE SKIP LOCKED
             )
-            UPDATE sys.sys_outbox_event e SET next_attempt_at = now() + interval '60 seconds',
+            UPDATE sys.sys_outbox_event e SET status = 'processing', lease_token = $2,
+                   next_attempt_at = now() + interval '60 seconds',
                    updated_at = now(), version = e.version + 1
             FROM claimed c WHERE e.id = c.id
             RETURNING e.id, e.tenant_id, e.topic, e.aggregate_type, e.aggregate_id,
-                      e.payload, e.attempts, e.created_at
+                      e.payload, e.attempts, e.created_at, e.lease_token
             "#,
         )
         .bind(tenant_id)
+        .bind(lease_token)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -172,6 +179,7 @@ async fn dispatch_tenant(pool: &PgPool, tenant_id: Uuid) -> anyhow::Result<u64> 
                 event.id,
                 "dead",
                 event.attempts + 1,
+                event.lease_token.unwrap_or(lease_token),
                 None,
                 Some("no handler registered for topic"),
                 false,
@@ -188,6 +196,7 @@ async fn dispatch_tenant(pool: &PgPool, tenant_id: Uuid) -> anyhow::Result<u64> 
                     event.id,
                     "published",
                     event.attempts + 1,
+                    event.lease_token.unwrap_or(lease_token),
                     None,
                     None,
                     true,
@@ -205,6 +214,7 @@ async fn dispatch_tenant(pool: &PgPool, tenant_id: Uuid) -> anyhow::Result<u64> 
                         event.id,
                         "dead",
                         attempts,
+                        event.lease_token.unwrap_or(lease_token),
                         None,
                         Some(&message),
                         false,
@@ -219,6 +229,7 @@ async fn dispatch_tenant(pool: &PgPool, tenant_id: Uuid) -> anyhow::Result<u64> 
                         event.id,
                         "pending",
                         attempts,
+                        event.lease_token.unwrap_or(lease_token),
                         Some(next),
                         Some(&message),
                         false,
@@ -240,7 +251,7 @@ pub async fn dispatch_pending(pool: &PgPool) -> anyhow::Result<u64> {
             .await?;
     let mut total = 0u64;
     for tenant in tenants {
-        match dispatch_tenant(pool, tenant).await {
+        match dispatch_tenant(pool, tenant, Uuid::now_v7()).await {
             Ok(n) => total += n,
             Err(error) => tracing::warn!(%tenant, %error, "Outbox 租户投递失败"),
         }

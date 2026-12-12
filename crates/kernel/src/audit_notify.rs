@@ -7,11 +7,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 /// 标记 Webhook 投递失败并按指数退避安排下次重试。
+///
+/// 仅当 `notify_lease_token` 仍等于本轮领取令牌时回写；租约已被其他实例接管则忽略。
 async fn mark_failed(
     pool: &PgPool,
     tenant: Uuid,
     alert_id: Uuid,
     attempts: i32,
+    lease_token: Uuid,
 ) -> anyhow::Result<()> {
     const MAX_NOTIFY_ATTEMPTS: i32 = 8;
     let next = attempts.saturating_add(1);
@@ -26,11 +29,12 @@ async fn mark_failed(
         sqlx::query(
             "UPDATE sys.sys_audit_alert
              SET notify_attempts = $3, next_notify_at = NULL, notify_failed_at = now()
-             WHERE tenant_id = $1 AND id = $2",
+             WHERE tenant_id = $1 AND id = $2 AND notify_lease_token = $4",
         )
         .bind(tenant)
         .bind(alert_id)
         .bind(next)
+        .bind(lease_token)
         .execute(&mut *tx)
         .await?;
     } else {
@@ -38,12 +42,13 @@ async fn mark_failed(
             "UPDATE sys.sys_audit_alert
              SET notify_attempts = $3,
                  next_notify_at = now() + make_interval(secs => $4)
-             WHERE tenant_id = $1 AND id = $2",
+             WHERE tenant_id = $1 AND id = $2 AND notify_lease_token = $5",
         )
         .bind(tenant)
         .bind(alert_id)
         .bind(next)
         .bind(delay as i32)
+        .bind(lease_token)
         .execute(&mut *tx)
         .await?;
     }
@@ -55,11 +60,13 @@ async fn mark_failed(
 ///
 /// 用于「重试也不会成功」的原因（例如目标地址被 SSRF 策略拒绝）：
 /// 继续按退避重试只会在每轮里多打一次内网。
+/// 仅当 `lease_token` 仍匹配本轮领取时生效，租约已被接管则不覆盖新状态。
 pub(crate) async fn mark_dead(
     pool: &PgPool,
     tenant: Uuid,
     id: Uuid,
     attempts: i32,
+    lease_token: Uuid,
     error: &str,
     kind: &str,
 ) -> anyhow::Result<()> {
@@ -71,13 +78,14 @@ pub(crate) async fn mark_dead(
     sqlx::query(
         "UPDATE sys.sys_audit_alert_delivery
          SET status = 'dead', attempts = $3, last_error = $4, last_error_kind = $5
-         WHERE tenant_id = $1 AND id = $2",
+         WHERE tenant_id = $1 AND id = $2 AND lease_token = $6",
     )
     .bind(tenant)
     .bind(id)
     .bind(attempts)
     .bind(error)
     .bind(kind)
+    .bind(lease_token)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -167,7 +175,9 @@ pub async fn notify_pending(pool: &PgPool) -> anyhow::Result<u64> {
         }
 
         // 多实例并发安全：FOR UPDATE SKIP LOCKED 抢占最多 20 条记录并续期 60s 租约，
-        // 避免多个副本在同一扫描周期拉出相同告警重复推送。
+        // 同时写入本轮租约令牌：慢速 Webhook 超过租约后即使被其他实例重新领取，
+        // 旧 worker 迟到的成功/失败回写也因令牌不符而被忽略。
+        let lease_token = Uuid::now_v7();
         let rows: Vec<(Uuid, String, i64, String, String, i32)> = sqlx::query_as(
             r#"
             WITH claimed AS (
@@ -182,13 +192,14 @@ pub async fn notify_pending(pool: &PgPool) -> anyhow::Result<u64> {
                 FOR UPDATE SKIP LOCKED
             )
             UPDATE sys.sys_audit_alert a
-            SET next_notify_at = now() + interval '60 seconds'
+            SET next_notify_at = now() + interval '60 seconds', notify_lease_token = $2
             FROM claimed c
             WHERE a.id = c.id AND a.tenant_id = $1
             RETURNING a.id, a.action, a.count, a.window_start::text, a.window_end::text, a.notify_attempts
             "#,
         )
         .bind(tenant)
+        .bind(lease_token)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -233,11 +244,12 @@ pub async fn notify_pending(pool: &PgPool) -> anyhow::Result<u64> {
                     sqlx::query(
                         "UPDATE sys.sys_audit_alert
                          SET notified_at = now(), notify_attempts = $3
-                         WHERE tenant_id = $1 AND id = $2",
+                         WHERE tenant_id = $1 AND id = $2 AND notify_lease_token = $4",
                     )
                     .bind(tenant)
                     .bind(id)
                     .bind(attempts + 1)
+                    .bind(lease_token)
                     .execute(&mut *mark)
                     .await?;
                     mark.commit().await?;
@@ -245,11 +257,11 @@ pub async fn notify_pending(pool: &PgPool) -> anyhow::Result<u64> {
                 }
                 Ok(resp) => {
                     tracing::warn!(status = %resp.status(), %url, "Webhook 返回非 2xx");
-                    mark_failed(pool, tenant, id, attempts).await?;
+                    mark_failed(pool, tenant, id, attempts, lease_token).await?;
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, %url, "Webhook 推送失败");
-                    mark_failed(pool, tenant, id, attempts).await?;
+                    mark_failed(pool, tenant, id, attempts, lease_token).await?;
                 }
             }
         }
@@ -262,6 +274,7 @@ pub(crate) type DeliveryRow = (
     String,
     Option<String>,
     i32,
+    Uuid,
     String,
     i64,
     String,

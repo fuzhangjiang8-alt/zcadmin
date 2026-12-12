@@ -81,21 +81,24 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
         .execute(&mut *tx)
         .await?;
 
-        // 多实例并发安全：FOR UPDATE SKIP LOCKED 抢占待投递记录并设置 60s 租约
+        // 多实例并发安全：FOR UPDATE SKIP LOCKED 抢占待投递记录，置为 processing 并写入本轮
+        // 租约令牌（60s）。租约内不会被重复领取；到期后（实例崩溃/慢请求）可被重新领取，
+        // 且所有回写都必须匹配 lease_token，旧 worker 迟到的结果不会覆盖新领取。
         let rows: Vec<DeliveryRow> = sqlx::query_as(
             r#"
             WITH claimed AS (
                 SELECT d.id
                 FROM sys.sys_audit_alert_delivery d
                 WHERE d.tenant_id = $1
-                  AND d.status = 'pending'
-                  AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= now())
+                  AND ((d.status = 'pending' AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= now()))
+                    OR (d.status = 'processing' AND d.next_attempt_at <= now()))
                 ORDER BY d.created_at
                 LIMIT 20
                 FOR UPDATE SKIP LOCKED
             )
             UPDATE sys.sys_audit_alert_delivery d
-            SET next_attempt_at = now() + interval '60 seconds'
+            SET status = 'processing', lease_token = $2,
+                next_attempt_at = now() + interval '60 seconds'
             FROM claimed c, sys.sys_audit_alert a
             WHERE d.id = c.id AND d.tenant_id = $1 AND a.id = d.alert_id
             RETURNING d.id, d.url,
@@ -104,18 +107,31 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
                          JOIN sys.sys_audit_alert_subscription_config c
                            ON c.tenant_id = s.tenant_id AND c.user_id = s.user_id
                         WHERE s.id = d.subscription_id AND s.tenant_id = d.tenant_id) AS secret,
-                      d.attempts,
+                      d.attempts, d.lease_token,
                       a.action, a.count, a.window_start::text, a.window_end::text,
                       (SELECT s.user_id FROM sys.sys_audit_alert_subscription s
                         WHERE s.id = d.subscription_id AND s.tenant_id = d.tenant_id) AS owner_id
             "#,
         )
         .bind(tenant)
+        .bind(Uuid::now_v7())
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
 
-        for (id, url, secret, attempts, action, count, window_start, window_end, owner_id) in rows {
+        for (
+            id,
+            url,
+            secret,
+            attempts,
+            lease_token,
+            action,
+            count,
+            window_start,
+            window_end,
+            owner_id,
+        ) in rows
+        {
             // 发送前复检（含域名解析）：配置写入时的校验挡不住「配置包导入覆盖」
             // 与「域名后来改指内网」。策略拒绝不重试，直接进死信。
             if let Err(reason) = crate::ssrf::validate_webhook_url_async(&url).await {
@@ -125,6 +141,7 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
                     tenant,
                     id,
                     attempts.saturating_add(1),
+                    lease_token,
                     &reason,
                     "ssrf_blocked",
                 )
@@ -174,11 +191,12 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
                 sqlx::query(
                     "UPDATE sys.sys_audit_alert_delivery
                      SET status = 'sent', sent_at = now(), attempts = $3, last_error = NULL
-                     WHERE tenant_id = $1 AND id = $2",
+                     WHERE tenant_id = $1 AND id = $2 AND lease_token = $4",
                 )
                 .bind(tenant)
                 .bind(id)
                 .bind(attempts + 1)
+                .bind(lease_token)
                 .execute(&mut *mark)
                 .await?;
                 sent += 1;
@@ -191,13 +209,14 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
                     sqlx::query(
                         "UPDATE sys.sys_audit_alert_delivery
                          SET status = 'dead', attempts = $3, last_error = $4, last_error_kind = $5
-                         WHERE tenant_id = $1 AND id = $2",
+                         WHERE tenant_id = $1 AND id = $2 AND lease_token = $6",
                     )
                     .bind(tenant)
                     .bind(id)
                     .bind(next)
                     .bind(&error)
                     .bind(error_kind)
+                    .bind(lease_token)
                     .execute(&mut *mark)
                     .await?;
                     // 死信本身再生成一条审计告警（订阅分发已排除该动作，避免递归）
@@ -241,9 +260,10 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
                 } else {
                     sqlx::query(
                         "UPDATE sys.sys_audit_alert_delivery
-                         SET attempts = $3, next_attempt_at = now() + make_interval(secs => $4),
+                         SET status = 'pending', lease_token = NULL, attempts = $3,
+                             next_attempt_at = now() + make_interval(secs => $4),
                              last_error = $5, last_error_kind = $6
-                         WHERE tenant_id = $1 AND id = $2",
+                         WHERE tenant_id = $1 AND id = $2 AND lease_token = $7",
                     )
                     .bind(tenant)
                     .bind(id)
@@ -251,6 +271,7 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
                     .bind(delay as i32)
                     .bind(&error)
                     .bind(error_kind)
+                    .bind(lease_token)
                     .execute(&mut *mark)
                     .await?;
                 }

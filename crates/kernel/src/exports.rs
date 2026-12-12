@@ -70,7 +70,7 @@ pub fn find_export(kind: &str) -> Option<&'static ExportRegistration> {
         .find(|r| r.kind == kind)
 }
 pub use crate::exports_api::routes;
-pub use crate::exports_runner::recover_stale;
+pub use crate::exports_runner::{cleanup_expired_files, recover_stale, startup_maintenance};
 use chrono::{DateTime, Utc};
 use rust_xlsxwriter::Workbook;
 use uuid::Uuid;

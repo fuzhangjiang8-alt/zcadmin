@@ -38,6 +38,8 @@ pub struct Notification {
     pub payload: Value,
     /// 已尝试次数。
     pub attempts: i32,
+    /// 当前领取租约令牌，完成回写时必须匹配。
+    pub lease_token: Option<Uuid>,
 }
 
 /// 解密后的渠道配置。
@@ -199,6 +201,7 @@ pub(crate) async fn mark(
     id: Uuid,
     status: &str,
     attempts: i32,
+    lease_token: Uuid,
     next: Option<DateTime<Utc>>,
     error: Option<&str>,
     sent: bool,
@@ -210,7 +213,7 @@ pub(crate) async fn mark(
         "UPDATE sys.sys_notification SET status = $3, attempts = $4, next_attempt_at = $5, \
          last_error = $6, sent_at = CASE WHEN $7 THEN now() ELSE sent_at END, \
          updated_at = now(), version = version + 1 \
-         WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
+         WHERE tenant_id = $1 AND id = $2 AND lease_token = $8 AND deleted_at IS NULL",
     )
     .bind(tenant_id)
     .bind(id)
@@ -219,6 +222,7 @@ pub(crate) async fn mark(
     .bind(next)
     .bind(error)
     .bind(sent)
+    .bind(lease_token)
     .execute(&mut *tx)
     .await?;
     tx.commit().await.map_err(db_err)

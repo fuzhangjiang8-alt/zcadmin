@@ -143,6 +143,14 @@ pub(crate) async fn mark_failed(
     let _ = tx.commit().await;
 }
 
+/// 启动时的导出维护入口：先清理过期文件（文件删除成功后才删记录），再回收超时任务。
+///
+/// 两步均只记录告警、不阻断启动；重复执行幂等。
+pub async fn startup_maintenance(state: &AppState) {
+    cleanup_expired_files(state).await;
+    recover_stale(&state.db).await;
+}
+
 /// 启动时收尾「超时未完成」的导出任务，并清理过期的历史任务。
 ///
 /// 只回收超过 15 分钟的 pending/running 任务：滚动发布时新实例启动，
@@ -185,6 +193,7 @@ pub async fn recover_stale(pool: &sqlx::PgPool) {
                 "DELETE FROM sys.sys_export_task
                  WHERE tenant_id = $1
                    AND status IN ('success', 'failed')
+                   AND (status = 'failed' OR file_key IS NULL)
                    AND finished_at < now() - interval '30 days'",
             )
             .bind(tenant_id)
@@ -208,6 +217,77 @@ pub async fn recover_stale(pool: &sqlx::PgPool) {
             }
             Ok(_) => {}
             Err(e) => tracing::warn!(error = %e, tenant = %tenant_id, "恢复中断的导出任务失败"),
+        }
+    }
+}
+
+/// 清理过期导出文件，确保物理文件删除成功后才删除任务记录。
+///
+/// 删除失败会保留任务记录，下一轮继续重试，避免数据库记录与存储对象失联。
+pub async fn cleanup_expired_files(state: &AppState) {
+    let tenants: Vec<Uuid> =
+        match sqlx::query_scalar("SELECT id FROM sys.sys_tenant WHERE deleted_at IS NULL")
+            .fetch_all(&state.db)
+            .await
+        {
+            Ok(v) => v,
+            Err(error) => {
+                tracing::warn!(%error, "读取租户列表失败，跳过过期导出文件清理");
+                return;
+            }
+        };
+    for tenant_id in tenants {
+        let keys: Vec<(Uuid, String)> = match async {
+            let mut tx = state.db.begin().await?;
+            sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+                .bind(tenant_id.to_string())
+                .execute(&mut *tx)
+                .await?;
+            let rows = sqlx::query_as(
+                "SELECT id, file_key FROM sys.sys_export_task
+                 WHERE tenant_id = $1 AND status = 'success' AND file_key IS NOT NULL
+                   AND finished_at < now() - interval '30 days'",
+            )
+            .bind(tenant_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok::<_, sqlx::Error>(rows)
+        }
+        .await
+        {
+            Ok(v) => v,
+            Err(error) => {
+                tracing::warn!(%error, tenant = %tenant_id, "读取过期导出文件失败");
+                continue;
+            }
+        };
+        for (task_id, key) in keys {
+            if let Err(error) = state.storage.remove(&key).await {
+                tracing::warn!(%error, %key, task = %task_id, "删除过期导出文件失败，将保留任务记录重试");
+                continue;
+            }
+            let result = async {
+                let mut tx = state.db.begin().await?;
+                sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+                    .bind(tenant_id.to_string())
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query(
+                    "DELETE FROM sys.sys_export_task
+                     WHERE id = $1 AND tenant_id = $2 AND status = 'success' AND file_key = $3",
+                )
+                .bind(task_id)
+                .bind(tenant_id)
+                .bind(&key)
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await
+            }
+            .await;
+            if let Err(error) = result {
+                tracing::warn!(%error, %key, task = %task_id, "删除过期导出任务记录失败");
+            }
         }
     }
 }

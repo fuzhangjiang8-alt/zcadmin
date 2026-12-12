@@ -96,7 +96,7 @@ async fn audit_delivery_stats(
     let (total, pending, sent, dead, avg_attempts): (i64, i64, i64, i64, Option<f64>) =
         sqlx::query_as(
             "SELECT count(*)::bigint,
-                    count(*) FILTER (WHERE status = 'pending')::bigint,
+                    count(*) FILTER (WHERE status IN ('pending', 'processing'))::bigint,
                     count(*) FILTER (WHERE status = 'sent')::bigint,
                     count(*) FILTER (WHERE status = 'dead')::bigint,
                     avg(attempts)::float8
