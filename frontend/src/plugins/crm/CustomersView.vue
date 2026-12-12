@@ -131,10 +131,8 @@ interface CustomerVo {
   updatedAt: string | null;
 }
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+import type { PageResult } from '../../types/page';
+import { formatDateTime } from '../../utils/datetime';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -172,7 +170,7 @@ const columns = computed(() => [
   { title: t('crm.colSource'), dataIndex: 'source', key: 'source', width: 120 },
   { title: t('crm.colIndustry'), dataIndex: 'industry', key: 'industry', width: 130 },
   { title: t('crm.colPhone'), dataIndex: 'phone', key: 'phone', width: 140 },
-  { title: t('crm.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 190 },
+  { title: t('crm.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 190, customRender: ({ text }: { text: string | null }) => formatDateTime(text) },
   { title: t('crm.colActions'), key: 'actions', width: 90, fixed: 'right' as const },
 ]);
 

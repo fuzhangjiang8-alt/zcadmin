@@ -17,7 +17,7 @@
   <a-divider orientation="left">{{ t('crm.stageAvgStay') }}</a-divider>
   <a-table size="small" :columns="stageColumns" :data-source="stageDurations" row-key="stage" :pagination="false">
     <template #bodyCell="{ column, record }">
-      <template v-if="column.key === 'stage'">{{ stageLabel(record.stage) }}</template>
+      <template v-if="column.key === 'stage'">{{ stageLabel(record.stage, t) }}</template>
       <template v-else-if="column.key === 'avg'">{{ record.avgDays.toFixed(1) }}</template>
     </template>
   </a-table>
@@ -25,8 +25,8 @@
   <a-divider orientation="left">{{ t('crm.stageConversion') }}</a-divider>
   <a-table size="small" :columns="conversionColumns" :data-source="conversions" row-key="fromStage" :pagination="false">
     <template #bodyCell="{ column, record }">
-      <template v-if="column.key === 'from'">{{ stageLabel(record.fromStage) }}</template>
-      <template v-else-if="column.key === 'to'">{{ stageLabel(record.toStage) }}</template>
+      <template v-if="column.key === 'from'">{{ stageLabel(record.fromStage, t) }}</template>
+      <template v-else-if="column.key === 'to'">{{ stageLabel(record.toStage, t) }}</template>
       <template v-else-if="column.key === 'percent'">{{ record.percent.toFixed(1) }}%</template>
     </template>
   </a-table>
@@ -34,7 +34,7 @@
   <a-divider orientation="left">{{ t('crm.stageOverdue') }}</a-divider>
   <a-table size="small" :columns="stuckColumns" :data-source="stuck" row-key="opportunityId" :pagination="false">
     <template #bodyCell="{ column, record }">
-      <template v-if="column.key === 'stage'">{{ stageLabel(record.stage) }}</template>
+      <template v-if="column.key === 'stage'">{{ stageLabel(record.stage, t) }}</template>
       <template v-else-if="column.key === 'days'">
         <a-tag :color="record.daysInStage >= 30 ? 'red' : 'orange'">
           {{ t('crm.days', { n: record.daysInStage.toFixed(1) }) }}

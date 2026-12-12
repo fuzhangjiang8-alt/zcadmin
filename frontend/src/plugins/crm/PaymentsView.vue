@@ -43,7 +43,7 @@
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'contract'">{{ contractName(record.contractId) }}</template>
           <template v-else-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
-          <template v-else-if="column.key === 'paidAt'">{{ record.paidAt ?? '-' }}</template>
+          <template v-else-if="column.key === 'paidAt'">{{ formatDateTime(record.paidAt) }}</template>
           <template v-else-if="column.key === 'method'">{{ methodText(record.method) }}</template>
           <template v-else-if="column.key === 'actions'">
             <a-space>
@@ -102,10 +102,8 @@ interface ContractVo {
   name: string;
 }
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+import type { PageResult } from '../../types/page';
+import { formatDateTime } from '../../utils/datetime';
 
 const { t } = useI18n();
 /** 回款方式展示走字典，避免列表出现裸 value（transfer/cash…）。 */
@@ -121,14 +119,14 @@ const query = useQuery({
   queryKey: computed(
     () => ['crm-payments', page.value, size.value, keyword.value, paidRange.value] as const,
   ),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
     if (paidRange.value && paidRange.value.length === 2) {
       params.set('paidFrom', paidRange.value[0]);
       params.set('paidTo', paidRange.value[1]);
     }
-    return http.get<PageResult<PaymentVo>>(`/api/crm/payments?${params.toString()}`);
+    return http.get<PageResult<PaymentVo>>(`/api/crm/payments?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });
@@ -142,7 +140,7 @@ watch(query.error, (error) => {
 
 const contractsQuery = useQuery({
   queryKey: ['crm-contracts-options'],
-  queryFn: () => http.get<PageResult<ContractVo>>('/api/crm/contracts?page=1&size=200'),
+  queryFn: ({ signal }) => http.get<PageResult<ContractVo>>('/api/crm/contracts?page=1&size=200', signal),
   staleTime: 5 * 60_000,
 });
 const contracts = computed(() => contractsQuery.data.value?.data ?? []);

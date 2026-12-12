@@ -205,7 +205,7 @@ async fn get_subscription_config(
     responses((status = 200, description = "保存后的配置", body = ApiResponse<SubscriptionConfigVo>))
 )]
 async fn update_subscription_config(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     user: CurrentUser,
     mut tx: TenantTx,
     Json(req): Json<SubscriptionConfigRequest>,
@@ -216,6 +216,21 @@ async fn update_subscription_config(
             .await
             .map_err(AppError::Validation)?;
     }
+    let sealed_secret = match req.secret.as_deref() {
+        Some(s) => Some(
+            crate::secret_field::seal_value(
+                &state.crypto,
+                s,
+                &crate::secret_field::aad(
+                    user.tenant_id,
+                    "sys_audit_alert_subscription_config.secret",
+                    user.user_id,
+                ),
+            )
+            .map_err(|e| AppError::Internal(e.into()))?,
+        ),
+        None => None,
+    };
     let (has_secret, payload_template): (bool, Option<String>) = sqlx::query_as(
         r#"
         INSERT INTO sys.sys_audit_alert_subscription_config
@@ -233,7 +248,7 @@ async fn update_subscription_config(
     .bind(user.tenant_id)
     .bind(user.user_id)
     .bind(&req.url)
-    .bind(&req.secret)
+    .bind(&sealed_secret)
     .bind(req.enabled)
     .bind(&req.payload_template)
     .fetch_one(&mut *tx)

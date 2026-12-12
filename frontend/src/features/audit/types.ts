@@ -27,61 +27,14 @@ export interface AuditSnapshotRow {
 }
 
 
-/** 审计日志行。 */
-export interface AuditLogVo {
-  id: string;
-  userId: string | null;
-  action: string;
-  resourceType: string;
-  resourceId: string | null;
-  result: string;
-  createdAt: string;
-  detail: Record<string, unknown> | null;
-  ip: string | null;
-  userAgent: string | null;
-}
-
-/** 审计告警。 */
-export interface AuditAlert {
-  id: string;
-  action: string;
-  count: number;
-  threshold: number;
-  windowStart: string;
-  notifyFailedAt: string | null;
-  username: string | null;
-}
-
-/** 告警统计。 */
-export interface AlertStats {
-  total: number;
-  unacked: number;
-  acknowledged: number;
-  avgAckMinutes: number;
-  notifyFailed: number;
-}
-
-/** 投递统计。 */
-export interface DeliveryStats {
-  total: number;
-  pending: number;
-  sent: number;
-  dead: number;
-  avgAttempts: number;
-  byUser: { username: string; total: number; sent: number; dead: number }[];
-  byError: { error: string; count: number }[];
-}
-
-/** 审计统计。 */
-export interface AuditStats {
-  days: number;
-  total: number;
-  byAction: { action: string; count: number }[];
-  byDay: { day: string; count: number }[];
-}
+/** 通用审计读模型从 types/audit 再导出，保持既有导入路径兼容。 */
+export type {
+  AlertStats,
+  AuditAlert,
+  AuditLogVo,
+  AuditStats,
+  DeliveryStats,
+} from '../../types/audit';
 
 /** 分页结果。 */
-export interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+export type { PageResult } from '../../types/page';

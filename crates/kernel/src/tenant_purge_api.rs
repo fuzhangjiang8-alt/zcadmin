@@ -82,6 +82,10 @@ async fn purge_tenants(
 ) -> Result<ApiResponse<TenantPurgeResult>, AppError> {
     require_platform(&user)?;
     require_perm(&user, crate::perms::TENANT_DELETE)?;
+    // 物理删除不可恢复：非预览必须具备 15 分钟内的一手认证证据（登录或 step-up）。
+    if !q.dry_run.unwrap_or(false) {
+        user.require_fresh_auth(900)?;
+    }
     let retention_days = q.retention_days.unwrap_or(30).clamp(0, 3650);
     let dry_run = q.dry_run.unwrap_or(false);
     let selected = q.tenant_ids.as_deref().map(parse_tenant_ids).transpose()?;

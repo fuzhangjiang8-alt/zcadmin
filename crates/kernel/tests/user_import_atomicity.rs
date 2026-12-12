@@ -62,6 +62,15 @@ async fn session(state: &AppState, tenant_id: Uuid) -> Session {
             .fetch_one(&state.db)
             .await
             .expect("expires"),
+        last_seen_at: sqlx::query_scalar("SELECT now()")
+            .fetch_one(&state.db)
+            .await
+            .expect("last seen"),
+        authenticated_at: sqlx::query_scalar("SELECT now()")
+            .fetch_one(&state.db)
+            .await
+            .expect("auth time"),
+        stepped_up_at: None,
     }
 }
 

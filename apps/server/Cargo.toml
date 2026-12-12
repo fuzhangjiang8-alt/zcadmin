@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 description = "唯一可执行入口：装配内核与所有插件"
 
 [dependencies]
@@ -49,6 +50,8 @@ uuid = { workspace = true }
 rust_xlsxwriter = { workspace = true }
 hmac = { workspace = true }
 sha2 = { workspace = true }
+jsonwebtoken = { workspace = true }
+serde = { workspace = true }
 # 测试二进制同样需要显式引用插件，否则链接器会丢弃（与 main.rs 同理）
 plugin-demo = { workspace = true }
 plugin-crm = { path = "../../plugins/crm" }

@@ -53,6 +53,14 @@ pub fn contacts<'a>(
                 continue;
             };
 
+            let contact_id = uuid::Uuid::now_v7();
+            let sealed = crate::sensitive::seal_fields_global(
+                ctx.tenant_id,
+                "contact",
+                contact_id,
+                Some(phone.as_str()),
+                Some(email.as_str()),
+            )?;
             sqlx::query("SAVEPOINT import_row")
                 .execute(&mut *conn)
                 .await?;
@@ -60,17 +68,19 @@ pub fn contacts<'a>(
             let result = sqlx::query(
                 r#"
                 INSERT INTO crm.contact
-                    (id, tenant_id, customer_id, name, phone, email, is_primary,
-                     owner_id, dept_id, created_by)
-                VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, $8, $9, $8)
+                    (id, tenant_id, customer_id, name, phone_enc, email_enc, phone_blind, email_blind,
+                     is_primary, owner_id, dept_id, created_by)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $10)
                 "#,
             )
-            .bind(uuid::Uuid::now_v7())
+            .bind(contact_id)
             .bind(ctx.tenant_id)
             .bind(customer_id)
             .bind(&name)
-            .bind(&phone)
-            .bind(&email)
+            .bind(&sealed.phone_enc)
+            .bind(&sealed.email_enc)
+            .bind(&sealed.phone_blind)
+            .bind(&sealed.email_blind)
             .bind(is_primary)
             .bind(ctx.user_id)
             .bind(ctx.dept_id)

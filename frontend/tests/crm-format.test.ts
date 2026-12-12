@@ -11,8 +11,9 @@ test('金额按分转人民币，保留两位小数', () => {
   assert.equal(formatAmount(123456), '¥1,234.56');
 });
 
-test('阶段中文名覆盖全部枚举并保留未知值', () => {
-  assert.equal(stageLabel('initial'), '初步接触');
-  assert.equal(stageLabel('won'), '赢单');
-  assert.equal(stageLabel('unknown_stage'), 'unknown_stage');
+test('阶段走 i18n 键映射并保留未知值原样返回', () => {
+  const t = (key: string) => `tr:${key}`;
+  assert.equal(stageLabel('initial', t), 'tr:crm.stageInitial');
+  assert.equal(stageLabel('won', t), 'tr:crm.stageWon');
+  assert.equal(stageLabel('unknown_stage', t), 'unknown_stage');
 });

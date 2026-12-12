@@ -70,6 +70,15 @@ pub fn text(value: &str, keep: usize) -> String {
     format!("{head}***{tail}")
 }
 
+/// 值是否像「脱敏产物」（含连续 `*`）。
+///
+/// 用途：没有查看敏感字段权限的用户拿到的是打码值（`138****5678`、`zh***@a.com`），
+/// 编辑弹窗会把表单原样 PATCH 回来；若不拒绝，保存一次就会**用打码串覆盖真实数据**。
+/// 真实手机号/邮箱不会包含 `*`，因此写入口遇到它直接按校验失败处理。
+pub fn is_masked(value: &str) -> bool {
+    value.contains('*')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +115,19 @@ mod tests {
     fn text_handles_short_input() {
         assert_eq!(text("abcdef", 2), "ab***ef");
         assert_eq!(text("abc", 2), "***");
+    }
+
+    #[test]
+    fn masked_values_are_detected_so_they_cannot_be_written_back() {
+        for v in [
+            phone("13812345678"),
+            email("zhangsan@example.com"),
+            text("abcdef", 2),
+            "***".into(),
+        ] {
+            assert!(is_masked(&v), "{v}");
+        }
+        assert!(!is_masked("13812345678"));
+        assert!(!is_masked("zhangsan@example.com"));
     }
 }

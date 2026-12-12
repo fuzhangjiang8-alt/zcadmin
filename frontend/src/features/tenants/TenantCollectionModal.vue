@@ -42,6 +42,7 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../../api/client';
 import type { BillCollection } from './types';
+import { formatDateTime } from '../../utils/datetime';
 
 const props = defineProps<{ open: boolean; billId: string }>();
 const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>();
@@ -53,7 +54,7 @@ const collections = ref<BillCollection[]>([]);
 const form = reactive({ note: '', promisedAmountCents: 0, promisedDate: '' });
 
 const columns = computed(() => [
-  { title: t('tenants.colTime'), dataIndex: 'createdAt', key: 'createdAt', width: 180 },
+  { title: t('tenants.colTime'), dataIndex: 'createdAt', key: 'createdAt', width: 180, customRender: ({ text }: { text: string | null }) => formatDateTime(text) },
   { title: t('tenants.colNote'), dataIndex: 'note', key: 'note' },
   { title: t('tenants.colPromisedAmount'), dataIndex: 'promisedAmountCents', key: 'promisedAmountCents', width: 110 },
   { title: t('tenants.colPromisedDate'), dataIndex: 'promisedDate', key: 'promisedDate', width: 110 },

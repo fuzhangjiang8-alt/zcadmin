@@ -1,7 +1,7 @@
 // HTTP 客户端回归：覆盖网关错误、响应契约和三种 HeadersInit，使用真实 Response 模拟网络边界。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ApiError, request } from '../src/api/client.ts';
+import { ApiError, http, request } from '../src/api/client.ts';
 
 test('请求头合并保留自定义值，JSON 请求带 Cookie', async (t) => {
   for (const headers of [new Headers({ 'X-Test': 'ok' }), [['X-Test', 'ok']], { 'X-Test': 'ok' }]) {
@@ -59,4 +59,56 @@ test('成功响应缺失 data 或无法解析时显式失败，避免把 undefin
     await assert.rejects(request('/api/test'), ApiError);
     t.mock.restoreAll();
   }
+});
+
+test('Retry-After 头透传到 ApiError，且仅非负数生效', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    new Response(JSON.stringify({ code: 'sys.rate_limit.exceeded', detail: 'slow down' }), {
+      status: 429,
+      headers: { 'Retry-After': '12' },
+    }),
+  );
+  await assert.rejects(request('/api/test'), (error: unknown) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.status, 429);
+    assert.equal(error.retryAfter, 12);
+    return true;
+  });
+  t.mock.restoreAll();
+
+  t.mock.method(globalThis, 'fetch', async () =>
+    new Response(JSON.stringify({ detail: 'invalid' }), {
+      status: 503,
+      headers: { 'Retry-After': 'not-a-number' },
+    }),
+  );
+  await assert.rejects(http.downloadBlob('/api/download', { a: 1 }), (error: unknown) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.status, 503);
+    assert.equal(error.message, 'invalid');
+    assert.equal(error.retryAfter, undefined);
+    return true;
+  });
+});
+
+test('所有 vue-query queryFn 必须透传 AbortSignal（防止退出后旧请求回填缓存）', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { join, relative } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const srcRoot = fileURLToPath(new URL('../src', import.meta.url));
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = join(dir, entry.name);
+      return entry.isDirectory() ? walk(full) : entry.name.endsWith('.vue') || entry.name.endsWith('.ts') ? [full] : [];
+    });
+  const missing: string[] = [];
+  for (const file of walk(srcRoot)) {
+    const lines = readFileSync(file, 'utf8').split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      if (/\bqueryFn:\s*(?:async\s*)?\(\s*\)\s*=>/.test(line)) {
+        missing.push(`${relative(srcRoot, file)}:${idx + 1}`);
+      }
+    });
+  }
+  assert.deepEqual(missing, [], `以下 queryFn 缺少 AbortSignal：\n${missing.join('\n')}`);
 });

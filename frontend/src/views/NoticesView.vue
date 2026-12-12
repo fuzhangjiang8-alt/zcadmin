@@ -126,10 +126,7 @@ interface NoticeVo {
   isRead: boolean;
 }
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+import type { PageResult } from '../types/page';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -153,14 +150,14 @@ const query = useQuery({
   queryKey: computed(
     () => ['notices', page.value, size.value, keyword.value, statusFilter.value] as const,
   ),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams({
       page: String(page.value),
       size: String(size.value),
       status: statusFilter.value,
     });
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
-    return http.get<PageResult<NoticeVo>>(`/api/system/notices?${params.toString()}`);
+    return http.get<PageResult<NoticeVo>>(`/api/system/notices?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });

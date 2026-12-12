@@ -13,7 +13,11 @@
 
 pub mod api;
 mod decision;
+mod decision_step;
+pub mod flows;
+pub mod flows_query;
 pub mod model;
+pub mod model_flow;
 pub mod perm;
 
 use axum::routing::{get, post};
@@ -64,6 +68,10 @@ impl kernel::plugin::Plugin for WorkflowPlugin {
                 code: "workflow:request:approve",
                 name: "审批处理",
             },
+            kernel::plugin::PermissionDef {
+                code: "workflow:flow:manage",
+                name: "审批流程管理",
+            },
         ]
     }
 
@@ -93,6 +101,7 @@ pub fn router() -> Router<AppState> {
         .route("/requests/stats", get(api::request_stats))
         .route("/requests/{id}", get(api::get_request))
         .route("/requests/{id}/decide", post(decision::decide_request))
+        .merge(flows::router())
 }
 
 /// 审批流插件 OpenAPI 片段。
@@ -103,13 +112,23 @@ pub fn router() -> Router<AppState> {
         api::request_stats,
         api::get_request,
         api::create_request,
-        decision::decide_request
+        decision::decide_request,
+        flows_query::list_flows,
+        flows_query::get_flow,
+        flows::create_flow,
+        flows::update_flow,
+        flows_query::list_request_steps
     ),
     components(schemas(
         WorkflowRequestVo,
         WorkflowStatsVo,
         CreateWorkflowRequest,
-        DecideWorkflowRequest
+        DecideWorkflowRequest,
+        model::FlowVo,
+        model::FlowStepVo,
+        model::FlowStepInput,
+        model::CreateFlowRequest,
+        model::RequestStepVo
     )),
     tags((name = "workflow", description = "企业轻量审批流（可插拔）"))
 )]

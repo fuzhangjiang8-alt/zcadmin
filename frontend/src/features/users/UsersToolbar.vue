@@ -33,7 +33,7 @@
 //   300 行上限（crates/xtask arch-check 会拦），且与「列表展示」是两件事。
 // =============================================================================
 
-import { ref } from 'vue';
+import { onUnmounted, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { DownOutlined } from '@ant-design/icons-vue';
@@ -82,7 +82,13 @@ function onPolicyMenu({ key }: { key: string }): void {
   if (key === 'login') loginPolicyOpen.value = true;
 }
 
-/** 异步导出用户列表：创建任务 → 轮询 → 下载。 */
+/** 组件卸载标志：轮询循环据此停止（在途请求返回后不再继续下一轮）。 */
+let exportCancelled = false;
+onUnmounted(() => {
+  exportCancelled = true;
+});
+
+/** 异步导出用户列表：创建任务 → 轮询（退避）→ 下载。 */
 async function onExport(): Promise<void> {
   exporting.value = true;
   try {
@@ -90,8 +96,9 @@ async function onExport(): Promise<void> {
       kind: 'system.users',
       keyword: props.keyword.trim() || null,
     });
-    for (let i = 0; i < 60; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
+    for (let i = 0; i < 60 && !exportCancelled; i += 1) {
+      // 退避轮询：500ms 起步逐步放缓至 3s 上限，避免任务慢时固定间隔打满接口。
+      await new Promise((resolve) => setTimeout(resolve, Math.min(500 + i * 100, 3000)));
       const pageData = await http.get<{ data: ExportTaskVo[] }>(
         '/api/system/export-tasks?page=1&size=10',
       );
@@ -120,18 +127,13 @@ async function onImport(options: UploadRequestOption): Promise<void> {
 
   importing.value = true;
   try {
-    const response = await fetch(`/api/system/users/import?dryRun=${dryRun.value ? 'true' : 'false'}`, {
-      method: 'POST',
+    const result = await http.upload<ImportResult>(
+      `/api/system/users/import?dryRun=${dryRun.value ? 'true' : 'false'}`,
       body,
-      credentials: 'include',
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new ApiError(payload.code ?? 'import.failed', payload.detail ?? t('users.importFailed'), response.status);
-    }
-    importResult.value = payload.data as ImportResult;
+    );
+    importResult.value = result;
     importOpen.value = true;
-    options.onSuccess?.(payload);
+    options.onSuccess?.(result);
     emit('changed');
   } catch (error) {
     const err = error instanceof ApiError ? error : new ApiError('import.failed', t('users.importFailed'), 0);

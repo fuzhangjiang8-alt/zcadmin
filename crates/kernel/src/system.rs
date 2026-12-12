@@ -68,10 +68,22 @@ pub fn routes() -> Router<AppState> {
         .merge(crate::system_identity::router())
         .merge(crate::system_org::router())
         .merge(crate::system_security::router())
+        .merge(crate::security_center::router())
+        .merge(crate::outbox_api::router())
+        .merge(crate::notify_api::router())
+        .merge(crate::notify_channel_api::router())
+        .merge(crate::app_credentials::router())
+        .merge(crate::app_credentials_manage::router())
+        .merge(crate::tenant_export::router())
+        .merge(crate::oidc_admin_api::router())
         .merge(crate::system_ops::router())
         .route("/plugins", get(list_enabled_plugins))
         .route("/roles/{id}/depts", get(get_role_depts).put(set_role_depts))
-        .route("/imports/{kind}", post(crate::imports::import_file))
+        .route(
+            "/imports/{kind}",
+            post(crate::imports::import_file)
+                .layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
+        )
 }
 
 /// 查询当前实例已启用的可插拔业务插件列表。
@@ -249,6 +261,8 @@ async fn kernel_audit_role_depts(
         set_role_depts,
         crate::system_audit_api::list_audit_logs,
         crate::system_audit_api::list_audit_actions,
+        crate::system_audit_api::verify_audit_chain,
+        crate::security_center::security_center,
         crate::system_scope::scope_preview
     ),
     components(schemas(
@@ -263,6 +277,10 @@ async fn kernel_audit_role_depts(
         crate::system_ops::OpsDetailVo,
         crate::system_audit_api::AuditLogVo,
         crate::system_audit_api::AuditQuery,
+        crate::audit_chain::ChainVerification,
+        crate::security_center::SecurityCenterVo,
+        crate::security_center::AdminWithoutMfaVo,
+        crate::security_center::SecurityEventVo,
         crate::system_scope::ScopePreviewVo,
         crate::system_scope::ScopePreviewQuery,
         RoleDeptRequest,

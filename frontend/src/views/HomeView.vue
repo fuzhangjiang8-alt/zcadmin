@@ -6,7 +6,6 @@
         <p class="hero-sub">{{ t('home.heroSub') }}</p>
       </div>
       <a-space>
-        <a-tag :color="backendOk ? 'green' : 'red'">{{ backendOk ? t('home.ok') : t('home.error') }}</a-tag>
         <a-button v-if="riskVisible" type="primary" @click="$router.push('/system/ops')">
           {{ t('home.openOpsScreen') }}
         </a-button>
@@ -30,14 +29,11 @@
         <a-descriptions-item :label="t('home.backend')">
           <a-tag :color="backendOk ? 'green' : 'red'">{{ backendOk ? t('home.ok') : t('home.error') }}</a-tag>
         </a-descriptions-item>
-        <a-descriptions-item :label="t('home.plugin')">
-          <a-tag :color="pluginOk ? 'green' : 'orange'">{{ pluginOk ? t('home.mounted') : t('home.noResponse') }}</a-tag>
-        </a-descriptions-item>
         <a-descriptions-item :label="t('home.currentUser')">{{ username || '-' }}</a-descriptions-item>
-        <a-descriptions-item :label="t('home.permCount')">{{ permissions.length }}</a-descriptions-item>
-        <a-descriptions-item :label="t('home.activePlugins')" :span="2">
-          <a-space v-if="enabledPlugins.length > 0">
-            <a-tag v-for="p in enabledPlugins" :key="p.id" color="blue">{{ p.name }} ({{ p.id }})</a-tag>
+        <a-descriptions-item :label="t('home.permCount')">{{ permText }}</a-descriptions-item>
+        <a-descriptions-item :label="t('home.activePlugins')">
+          <a-space v-if="enabledPlugins.length > 0" wrap>
+            <a-tag v-for="p in enabledPlugins" :key="p.id" color="blue">{{ pluginName(p) }}</a-tag>
           </a-space>
           <span v-else>-</span>
         </a-descriptions-item>
@@ -102,13 +98,7 @@ import { ApiOutlined, CheckCircleOutlined, SafetyCertificateOutlined, WarningOut
 import type { TableColumnsType } from 'ant-design-vue';
 import { http } from '../api/client';
 import { useI18n } from 'vue-i18n';
-
-
-interface MeResponse {
-  userId: string;
-  username: string;
-  permissions: string[];
-}
+import { useSession } from '../stores/session';
 
 interface LoginDayStat {
   day: string;
@@ -141,29 +131,31 @@ interface PluginInfoVo {
 const { t } = useI18n();
 const riskDays = ref(30);
 
-const meQuery = useQuery({
-  queryKey: ['me'],
-  queryFn: () => http.get<MeResponse>('/api/auth/me'),
-});
-const pingQuery = useQuery({
-  queryKey: ['demo-ping'],
-  queryFn: () => http.get<string>('/api/demo/ping'),
-  retry: 0,
-});
+// 身份与路由守卫共用同一份 session（内存 ref），不再单独请求 /api/auth/me 造成双数据源。
+const { currentUser } = useSession();
 const pluginsQuery = useQuery({
   queryKey: ['system-plugins'],
-  queryFn: () => http.get<PluginInfoVo[]>('/api/system/plugins'),
+  queryFn: ({ signal }) => http.get<PluginInfoVo[]>('/api/system/plugins', signal),
 });
 
-const username = computed(() => meQuery.data.value?.username ?? '');
-const permissions = computed(() => meQuery.data.value?.permissions ?? []);
+const username = computed(() => currentUser.value?.username ?? '');
+const permissions = computed(() => currentUser.value?.permissions ?? []);
 const enabledPlugins = computed(() => pluginsQuery.data.value ?? []);
-const backendOk = computed(() => meQuery.isSuccess.value);
-const pluginOk = computed(() => pingQuery.isSuccess.value);
+const backendOk = computed(() => currentUser.value !== null);
+// 超管权限集是通配符 `*`（数组长度为 1），直接显示数字会误导为「只有 1 个权限」。
+const isSuper = computed(() => permissions.value.includes('*'));
+const permText = computed(() => (isSuper.value ? t('home.allPerms') : String(permissions.value.length)));
+
+/** 已知插件按 id 用当前语言展示；第三方/新插件回落后端声明的名称。 */
+function pluginName(plugin: PluginInfoVo): string {
+  const key = `home.plugin_${plugin.id}`;
+  const translated = t(key);
+  return translated === key ? plugin.name : translated;
+}
 
 const statCards = computed(() => [
   { key: 'plugins', icon: ApiOutlined, label: t('home.activePlugins'), value: enabledPlugins.value.length, accent: '#4f46e5' },
-  { key: 'perms', icon: SafetyCertificateOutlined, label: t('home.permCount'), value: permissions.value.length, accent: '#0284c7' },
+  { key: 'perms', icon: SafetyCertificateOutlined, label: t('home.permCount'), value: permText.value, accent: '#0284c7' },
   { key: 'success', icon: CheckCircleOutlined, label: t('home.successLogin'), value: risk.value.success, accent: '#059669' },
   { key: 'failed', icon: WarningOutlined, label: t('home.failedLogin'), value: risk.value.failed, accent: '#d97706' },
 ]);
@@ -173,7 +165,7 @@ const riskVisible = computed(
 
 const riskQuery = useQuery({
   queryKey: computed(() => ['login-risk', riskDays.value] as const),
-  queryFn: () => http.get<LoginRisk>(`/api/system/login-risk?days=${riskDays.value}`),
+  queryFn: ({ signal }) => http.get<LoginRisk>(`/api/system/login-risk?days=${riskDays.value}`, signal),
   enabled: riskVisible,
 });
 const risk = computed<LoginRisk>(

@@ -69,9 +69,12 @@ pub fn opportunities<'a>(
             let expected_close = if close_text.is_empty() {
                 None
             } else {
-                match NaiveDate::parse_from_str(&close_text, "%Y-%m-%d") {
-                    Ok(d) => Some(Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap())),
-                    Err(_) => {
+                match NaiveDate::parse_from_str(&close_text, "%Y-%m-%d")
+                    .ok()
+                    .and_then(|d| d.and_hms_opt(0, 0, 0))
+                {
+                    Some(dt) => Some(Utc.from_utc_datetime(&dt)),
+                    None => {
                         failed += 1;
                         if errors.len() < 50 {
                             errors.push(format!("第 {line} 行: 预计成交格式应为 YYYY-MM-DD"));

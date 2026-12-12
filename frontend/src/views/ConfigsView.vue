@@ -109,10 +109,8 @@ interface ConfigVo {
   updatedAt: string | null;
 }
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+import type { PageResult } from '../types/page';
+import { formatDateTime } from '../utils/datetime';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -123,10 +121,10 @@ const size = ref(20);
 
 const query = useQuery({
   queryKey: computed(() => ['configs', page.value, size.value, keyword.value] as const),
-  queryFn: async () => {
+  queryFn: async ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
-    return http.get<PageResult<ConfigVo>>(`/api/system/configs?${params.toString()}`);
+    return http.get<PageResult<ConfigVo>>(`/api/system/configs?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });
@@ -146,7 +144,7 @@ const columns = computed(() => [
   { title: t('configs.colName'), dataIndex: 'name', key: 'name', width: 180 },
   { title: t('configs.colValue'), dataIndex: 'value', key: 'value' },
   { title: t('configs.colVisible'), dataIndex: 'isPublic', key: 'isPublic', width: 110 },
-  { title: t('configs.colUpdated'), dataIndex: 'updatedAt', key: 'updatedAt', width: 190 },
+  { title: t('configs.colUpdated'), dataIndex: 'updatedAt', key: 'updatedAt', width: 190, customRender: ({ text }: { text: string | null }) => formatDateTime(text) },
   { title: t('configs.colActions'), key: 'actions', width: 90, fixed: 'right' as const },
 ]);
 

@@ -1,4 +1,5 @@
 <template>
+  <MfaSettingsModal v-model:open="mfaOpen" />
   <a-layout-header class="header">
     <div class="header-left">
       <button
@@ -33,6 +34,10 @@
               <KeyOutlined />
               <span>{{ t('common.changePassword') }}</span>
             </a-menu-item>
+            <a-menu-item key="security">
+              <SafetyCertificateOutlined />
+              <span>{{ t('common.securitySettings') }}</span>
+            </a-menu-item>
             <a-menu-item key="logout" danger>
               <LogoutOutlined />
               <span>{{ t('common.logout') }}</span>
@@ -53,7 +58,7 @@
 //       这样「撤销失败不得假退出」的规则只有一处实现。
 // =============================================================================
 
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import {
@@ -62,11 +67,13 @@ import {
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons-vue';
 import { useSession } from '../../stores/session';
 import { findMenuHit } from './menu';
 import type { MenuNode } from './menu';
 import NoticePopover from './NoticePopover.vue';
+import MfaSettingsModal from './MfaSettingsModal.vue';
 
 const props = defineProps<{ menus: MenuNode[]; collapsed: boolean }>();
 const emit = defineEmits<{
@@ -79,6 +86,7 @@ const { t, locale } = useI18n();
 const route = useRoute();
 const { currentUser } = useSession();
 
+const mfaOpen = ref(false);
 const username = computed(() => currentUser.value?.username ?? '');
 const userInitial = computed(() => username.value.charAt(0).toUpperCase() || 'U');
 
@@ -97,6 +105,7 @@ const crumbs = computed(() => {
 
 function onUserMenu({ key }: { key: string }): void {
   if (key === 'password') emit('change-password');
+  if (key === 'security') mfaOpen.value = true;
   if (key === 'logout') emit('logout');
 }
 </script>
@@ -228,5 +237,24 @@ function onUserMenu({ key }: { key: string }): void {
 /* 背景层渲染在 body 上，但插槽内容仍属于本组件，scoped 属性照常生效 */
 .user-menu {
   min-width: 168px;
+}
+
+/* 窄屏：面包屑与用户名让位给操作区（页面标题已在 PageCard 中），语言下拉缩窄 */
+@media (max-width: 768px) {
+  .header {
+    padding: 0 10px;
+    gap: 8px;
+  }
+  .crumb,
+  .username,
+  .divider {
+    display: none;
+  }
+  .lang-select {
+    width: 76px;
+  }
+  .header-right {
+    gap: 4px;
+  }
 }
 </style>

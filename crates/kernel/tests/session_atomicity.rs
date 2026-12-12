@@ -35,6 +35,15 @@ async fn prepare(pool: &PgPool) -> Session {
             .await
             .expect("expires"),
         must_change_password: false,
+        last_seen_at: sqlx::query_scalar("SELECT now()")
+            .fetch_one(pool)
+            .await
+            .expect("last seen"),
+        authenticated_at: sqlx::query_scalar("SELECT now()")
+            .fetch_one(pool)
+            .await
+            .expect("auth time"),
+        stepped_up_at: None,
     }
 }
 
@@ -129,4 +138,43 @@ async fn multiple_sessions_and_tenant_boundaries_are_preserved(pool: PgPool) {
     );
     assert!(store.get(&first).await.expect("first valid").is_some());
     assert!(store.get(&second).await.expect("second valid").is_some());
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "需要 PostgreSQL 及创建测试数据库权限"]
+async fn idle_timeout_expires_and_step_up_is_recorded(pool: PgPool) {
+    let session = prepare(&pool).await;
+    let store = SessionStore::new(pool.clone());
+    let token = store.create(session.clone(), false).await.expect("create");
+    // 把最后活跃时间拨回 2 分钟前（绝对有效期仍为 1 小时）。
+    sqlx::query(
+        "UPDATE sys.sys_session SET last_seen_at = now() - interval '2 minutes' WHERE id = $1",
+    )
+    .bind(session.id)
+    .execute(&pool)
+    .await
+    .expect("age session");
+
+    let idle_store = SessionStore::with_idle_timeout(pool.clone(), 60);
+    assert!(
+        idle_store.get(&token).await.expect("idle lookup").is_none(),
+        "超过空闲上限应视为过期"
+    );
+    // 关闭空闲超时可读到（且 get 会原子续期），step-up 应落库。
+    let plain = SessionStore::new(pool.clone());
+    assert!(plain.get(&token).await.expect("plain lookup").is_some());
+    let stepped = plain
+        .step_up(session.tenant_id, session.id)
+        .await
+        .expect("step up");
+    assert!(stepped.is_some());
+    let fresh = SessionStore::new(pool);
+    let got = fresh.get(&token).await.expect("reread").expect("session");
+    assert!(got.stepped_up_at.is_some());
+    assert!(
+        got.last_seen_at
+            .signed_duration_since(got.authenticated_at)
+            .num_seconds()
+            >= 0
+    );
 }

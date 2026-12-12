@@ -22,14 +22,21 @@ impl Config {
                 return Err(error).with_context(|| format!("读取配置文件失败: {}", path.display()))
             }
         };
-        cfg.apply_env_with(|key| match std::env::var(key) {
+        let read_env = |key: &str| match std::env::var(key) {
             Ok(value) => Ok(Some(value)),
             Err(std::env::VarError::NotPresent) => Ok(None),
             Err(std::env::VarError::NotUnicode(_)) => {
                 anyhow::bail!("环境变量 {key} 必须是 UTF-8 文本")
             }
-        })?;
+        };
+        cfg.apply_env_with(read_env)?;
         cfg.validate()?;
+        // 生产安全基线（默认口令 / 数据库 TLS / 超级用户 / CORS 通配）：
+        // release 默认拒绝启动，debug 只告警；SECURITY_ENFORCE 可显式覆盖。
+        cfg.enforce_security(
+            Self::security_enforced(&read_env)?,
+            Self::master_key_violations(&read_env),
+        )?;
         Ok(cfg)
     }
 
@@ -84,6 +91,12 @@ impl Config {
         anyhow::ensure!(
             self.auth.session_ttl_secs > 0,
             "auth.session_ttl_secs 必须大于 0"
+        );
+        anyhow::ensure!(
+            self.auth.session_idle_timeout_secs >= 0
+                && (self.auth.session_idle_timeout_secs == 0
+                    || self.auth.session_idle_timeout_secs <= self.auth.session_ttl_secs),
+            "auth.session_idle_timeout_secs 必须 >= 0 且不超过 session_ttl_secs（0 表示关闭）"
         );
         anyhow::ensure!(
             self.auth.max_failed_attempts > 0 && self.auth.lock_seconds > 0,

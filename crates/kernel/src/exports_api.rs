@@ -21,7 +21,10 @@ pub fn routes() -> axum::Router<AppState> {
     axum::Router::new()
         .route(
             "/api/system/export-tasks",
-            get(list_tasks).post(create_task),
+            get(list_tasks).merge(
+                axum::routing::post(create_task)
+                    .layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
+            ),
         )
         .route(
             "/api/system/export-tasks/{id}/download",

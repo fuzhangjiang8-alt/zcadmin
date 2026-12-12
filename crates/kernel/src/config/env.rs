@@ -78,6 +78,11 @@ impl Config {
         )?;
         override_value(
             get,
+            "AUTH_SESSION_IDLE_TIMEOUT_SECS",
+            &mut self.auth.session_idle_timeout_secs,
+        )?;
+        override_value(
+            get,
             "AUTH_MAX_FAILED_ATTEMPTS",
             &mut self.auth.max_failed_attempts,
         )?;

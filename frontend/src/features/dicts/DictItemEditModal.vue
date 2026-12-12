@@ -28,6 +28,7 @@
 import { reactive, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
+import { useQueryClient } from '@tanstack/vue-query';
 import { ApiError, http } from '../../api/client';
 
 interface DictItemVo {
@@ -48,6 +49,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const queryClient = useQueryClient();
 const saving = ref(false);
 const form = reactive({ label: '', value: '', sort: 0 });
 
@@ -76,6 +78,8 @@ async function submit(): Promise<void> {
       sort: form.sort,
     });
     message.success(t('dicts.saved'));
+    // 同步失效 useDict 的共享缓存（staleTime 为 Infinity），否则全站下拉在本会话内不变。
+    void queryClient.invalidateQueries({ queryKey: ['system-dict', props.code] });
     emit('update:open', false);
     emit('saved');
   } catch (error) {

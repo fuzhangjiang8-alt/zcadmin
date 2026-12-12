@@ -10,6 +10,12 @@
 //!
 //! 存储 key **必须由服务端生成**（`{tenant_id}/{file_id}`），
 //! 且 `resolve` 会拒绝绝对路径与 `..`，防止路径穿越写到任意位置。
+//!
+//! # 静态加密（ADR-0010）
+//!
+//! 通过 [`LocalStorage::with_crypto`] 开启后，`save` 写入分块 AES-256-GCM 密文（格式见
+//! `file_crypto`），`load`/`stream` 自动解密；没有魔数头的历史明文文件照常读取，无需迁移。
+//! 磁盘被拷走、备份泄露时，没有主密钥无法还原内容。
 
 use anyhow::{bail, Context};
 use std::path::{Path, PathBuf};
@@ -19,6 +25,8 @@ use std::path::{Path, PathBuf};
 pub struct LocalStorage {
     /// 根目录。
     root: PathBuf,
+    /// 开启后新写入的文件加密落盘；读取始终按文件头自动识别。
+    crypto: Option<crate::crypto::Crypto>,
 }
 
 impl LocalStorage {
@@ -29,7 +37,13 @@ impl LocalStorage {
             // 这里不直接失败：首次写入时会给出更明确的错误
             tracing::warn!(dir = %root.display(), error = %e, "创建存储目录失败");
         }
-        Self { root }
+        Self { root, crypto: None }
+    }
+
+    /// 开启静态加密：此后 `save` 写入密文。
+    pub fn with_crypto(mut self, crypto: crate::crypto::Crypto) -> Self {
+        self.crypto = Some(crypto);
+        self
     }
 
     /// 把相对 key 解析为绝对路径，并做安全校验。
@@ -44,6 +58,21 @@ impl LocalStorage {
     /// 在同目录写临时文件，并通过 rename 发布完整文件（覆盖同 key）。
     pub async fn save(&self, key: &str, bytes: &[u8]) -> anyhow::Result<()> {
         let path = self.resolve(key)?;
+        // 加密是 CPU 密集操作（最大 25 MiB），走受控阻塞池，避免占住 async worker。
+        let sealed;
+        let bytes: &[u8] = match &self.crypto {
+            Some(crypto) => {
+                let (crypto, key_owned, plain) = (crypto.clone(), key.to_owned(), bytes.to_vec());
+                sealed = crate::blocking::run(move || {
+                    crate::file_crypto::encrypt(&crypto, &key_owned, &plain)
+                })
+                .await
+                .map_err(|e| anyhow::anyhow!("文件加密调度失败: {e}"))?
+                .map_err(|e| anyhow::anyhow!("文件加密失败: {e}"))?;
+                &sealed
+            }
+            None => bytes,
+        };
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent)
                 .await
@@ -79,6 +108,10 @@ impl LocalStorage {
             http::{header, Request},
         };
         let path = self.resolve(key)?;
+        // 加密文件：按块解密并自行构造响应（ServeFile 只会把密文原样吐出去）。
+        if let Some(response) = self.stream_encrypted(&path, key, &method, headers).await? {
+            return Ok(response);
+        }
         let mut request = Request::new(Body::empty());
         *request.method_mut() = method;
         if let Some(range) = headers.get(header::RANGE) {
@@ -91,12 +124,121 @@ impl LocalStorage {
         Ok(response.map(Body::new))
     }
 
+    /// 加密文件的流式响应；不是加密文件返回 `Ok(None)` 交给明文路径。
+    ///
+    /// 只读取并解密覆盖请求区间的块（每块 64 KiB），内存占用与区间大小成正比而非文件大小。
+    /// 支持单区间 Range（`bytes=a-b` / `bytes=a-` / `bytes=-n`）；多区间退化为整文件 200。
+    async fn stream_encrypted(
+        &self,
+        path: &Path,
+        key: &str,
+        method: &axum::http::Method,
+        headers: &axum::http::HeaderMap,
+    ) -> anyhow::Result<Option<axum::response::Response>> {
+        use crate::file_crypto as fc;
+        use axum::{
+            body::Body,
+            http::{header, HeaderValue, StatusCode},
+            response::Response,
+        };
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+        let mut file = match tokio::fs::File::open(path).await {
+            Ok(f) => f,
+            // 不存在交给明文路径，由 ServeFile 统一返回 404
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e).context("打开下载文件失败"),
+        };
+        let file_len = file.metadata().await.context("读取文件元数据失败")?.len();
+        let mut probe = vec![0u8; 4096.min(file_len as usize)];
+        file.read_exact(&mut probe)
+            .await
+            .context("读取文件头失败")?;
+        if !fc::is_encrypted(&probe) {
+            return Ok(None);
+        }
+        let crypto = self
+            .crypto
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("文件已加密但未配置主密钥"))?;
+        let header = fc::parse_header(&crypto, key, &probe).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let plain_len = fc::plain_len(header.len, file_len)
+            .ok_or_else(|| anyhow::anyhow!("加密文件长度异常"))?;
+
+        let range = headers
+            .get(header::RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| range::parse_single_range(v, plain_len));
+        let (status, start, end) = match range {
+            Some(range::RangeOutcome::Satisfiable(s, e)) => (StatusCode::PARTIAL_CONTENT, s, e),
+            Some(range::RangeOutcome::Unsatisfiable) => {
+                let mut r = Response::new(Body::empty());
+                *r.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
+                r.headers_mut().insert(
+                    header::CONTENT_RANGE,
+                    HeaderValue::from_str(&format!("bytes */{plain_len}"))?,
+                );
+                return Ok(Some(r));
+            }
+            None => (StatusCode::OK, 0, plain_len.saturating_sub(1)),
+        };
+        let out_len = if plain_len == 0 { 0 } else { end - start + 1 };
+
+        let mut response = if *method == axum::http::Method::HEAD || out_len == 0 {
+            Response::new(Body::empty())
+        } else {
+            let first = start / fc::CHUNK as u64;
+            let last = end / fc::CHUNK as u64;
+            let total_chunks = plain_len.div_ceil(fc::CHUNK as u64).max(1);
+            let full = (fc::CHUNK + 16) as u64;
+            let mut plain = Vec::with_capacity(out_len as usize + fc::CHUNK);
+            for index in first..=last {
+                let offset = header.len as u64 + index * full;
+                file.seek(std::io::SeekFrom::Start(offset)).await?;
+                let ct_len = if index + 1 == total_chunks {
+                    file_len - offset
+                } else {
+                    full
+                };
+                let mut ct = vec![0u8; ct_len as usize];
+                file.read_exact(&mut ct).await?;
+                let chunk = fc::decrypt_chunk(&header, key, index, index + 1 == total_chunks, &ct)
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+                plain.extend_from_slice(&chunk);
+            }
+            let skip = (start - first * fc::CHUNK as u64) as usize;
+            Response::new(Body::from(plain[skip..skip + out_len as usize].to_vec()))
+        };
+        *response.status_mut() = status;
+        let h = response.headers_mut();
+        h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+        h.insert(header::CONTENT_LENGTH, HeaderValue::from(out_len));
+        if status == StatusCode::PARTIAL_CONTENT {
+            h.insert(
+                header::CONTENT_RANGE,
+                HeaderValue::from_str(&format!("bytes {start}-{end}/{plain_len}"))?,
+            );
+        }
+        Ok(Some(response))
+    }
     /// 读取文件全部内容。
     pub async fn load(&self, key: &str) -> anyhow::Result<Vec<u8>> {
         let path = self.resolve(key)?;
-        tokio::fs::read(&path)
+        let raw = tokio::fs::read(&path)
             .await
-            .with_context(|| format!("读取文件失败: {}", path.display()))
+            .with_context(|| format!("读取文件失败: {}", path.display()))?;
+        if !crate::file_crypto::is_encrypted(&raw) {
+            return Ok(raw); // 历史明文文件
+        }
+        let crypto = self
+            .crypto
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("文件已加密但未配置主密钥"))?;
+        let key_owned = key.to_owned();
+        crate::blocking::run(move || crate::file_crypto::decrypt(&crypto, &key_owned, &raw))
+            .await
+            .map_err(|e| anyhow::anyhow!("文件解密调度失败: {e}"))?
+            .map_err(|e| anyhow::anyhow!("文件解密失败: {e}"))
     }
 
     /// 删除文件（不存在视为成功，保证幂等）。
@@ -110,65 +252,7 @@ impl LocalStorage {
     }
 }
 
+mod range;
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn temp_root() -> PathBuf {
-        std::env::temp_dir().join(format!("zcadmin-test-{}", uuid::Uuid::new_v4()))
-    }
-
-    /// 路径穿越必须被拒绝（这是文件模块最重要的安全断言）。
-    #[test]
-    fn rejects_path_traversal() {
-        let s = LocalStorage::new(temp_root());
-        assert!(s.resolve("../etc/passwd").is_err());
-        assert!(s.resolve("/etc/passwd").is_err());
-        assert!(s.resolve("a/../../b").is_err());
-        assert!(s.resolve("tenant/file").is_ok());
-    }
-
-    /// 流响应只返回请求区间，并支持仅请求元数据。
-    #[tokio::test]
-    async fn streams_range_and_head() {
-        use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
-        let root = temp_root();
-        let storage = LocalStorage::new(&root);
-        let key = "tenant/file";
-        storage.save(key, b"0123456789").await.expect("save");
-        let mut headers = HeaderMap::new();
-        headers.insert(header::RANGE, HeaderValue::from_static("bytes=2-4"));
-        let response = storage
-            .stream(key, Method::GET, &headers)
-            .await
-            .expect("range");
-        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
-        assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes 2-4/10");
-        let bytes = axum::body::to_bytes(response.into_body(), 16)
-            .await
-            .expect("body");
-        assert_eq!(bytes.as_ref(), b"234");
-        let head = storage
-            .stream(key, Method::HEAD, &HeaderMap::new())
-            .await
-            .expect("head");
-        assert_eq!(head.headers()[header::CONTENT_LENGTH], "10");
-        assert!(axum::body::to_bytes(head.into_body(), 0)
-            .await
-            .expect("empty body")
-            .is_empty());
-        std::fs::remove_dir_all(root).expect("clean test files");
-    }
-
-    /// 写入后能读回，删除后读不到。
-    #[tokio::test]
-    async fn save_load_remove_roundtrip() {
-        let root = temp_root();
-        let s = LocalStorage::new(&root);
-        s.save("t1/f1", b"hello").await.expect("save");
-        assert_eq!(s.load("t1/f1").await.expect("load"), b"hello");
-        s.remove("t1/f1").await.expect("remove");
-        assert!(s.load("t1/f1").await.is_err());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-}
+mod tests;

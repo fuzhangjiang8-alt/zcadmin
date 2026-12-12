@@ -96,6 +96,11 @@ pub(crate) async fn purge_selected_tenants(
         }
         let detail = inspect_tenant(&mut tx, *tenant_id, code, &order, dry_run).await?;
         if !dry_run {
+            // 审计表有只追加触发器（迁移 0074）；租户物理清理是合法的删除路径，
+            // 用事务级开关放行，提交/回滚后自动失效，不会泄漏到连接池。
+            sqlx::query("SELECT set_config('app.audit_maintenance', 'on', true)")
+                .execute(&mut *tx)
+                .await?;
             for table in &order {
                 let sql = format!("DELETE FROM {table} WHERE tenant_id = $1");
                 sqlx::query(&sql).bind(tenant_id).execute(&mut *tx).await?;

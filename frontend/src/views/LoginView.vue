@@ -17,7 +17,14 @@
           <h2 class="form-title">{{ t('common.appName') }}</h2>
           <p class="form-subtitle">{{ t('login.subtitle') }}</p>
 
-          <a-form :model="form" layout="vertical" @finish="onSubmit">
+          <MfaChallengePanel
+            v-if="mfaChallenge"
+            :challenge-token="mfaChallenge.token"
+            :setup-required="mfaChallenge.setupRequired"
+            @success="finishLogin"
+            @back="mfaChallenge = null"
+          />
+          <a-form v-else :model="form" layout="vertical" @finish="onSubmit">
             <a-form-item
               :label="t('login.username')"
               name="username"
@@ -48,6 +55,8 @@
             <a-button type="primary" html-type="submit" size="large" block :loading="loading" class="submit-btn">
               {{ t('login.submit') }}
             </a-button>
+
+            <OidcLoginButtons :tenant="form.tenant" />
           </a-form>
         </a-card>
       </div>
@@ -69,10 +78,15 @@ import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../api/client';
 import { clearSession } from '../stores/session';
+import MfaChallengePanel from '../components/auth/MfaChallengePanel.vue';
+import OidcLoginButtons from '../components/auth/OidcLoginButtons.vue';
 
 interface LoginResponse {
   user: { userId: string; username: string; permissions: string[] };
   expiresAt: string;
+  requiresMfa: boolean;
+  mfaChallengeToken: string | null;
+  mfaSetupRequired: boolean;
 }
 
 const { t } = useI18n();
@@ -85,7 +99,8 @@ const form = reactive({
   tenant: typeof route.query.tenant === 'string' ? route.query.tenant : '',
 });
 const loading = ref(false);
-const errorMessage = ref('');
+const errorMessage = ref(route.query.oidcError ? t('login.oidcFailed') : '');
+const mfaChallenge = ref<{ token: string; setupRequired: boolean } | null>(null);
 
 const brandPoints = computed(() => [
   t('login.point1'),
@@ -93,22 +108,29 @@ const brandPoints = computed(() => [
   t('login.point3'),
 ]);
 
+async function finishLogin(): Promise<void> {
+  clearSession();
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
+  await router.replace(redirect);
+}
+
 /** 登录成功后废弃旧身份和查询缓存，再由路由守卫重新确认当前账号。 */
 async function onSubmit(): Promise<void> {
   loading.value = true;
   errorMessage.value = '';
 
   try {
-    await http.post<LoginResponse>('/api/auth/login', {
+    const resp = await http.post<LoginResponse>('/api/auth/login', {
       username: form.username,
       password: form.password,
       tenant: form.tenant.trim() || null,
     });
-
-    clearSession();
-    // 登录成功：回到守卫记录的原目标（默认首页）
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
-    await router.replace(redirect);
+    // MFA 两段式：密码通过但未发会话时切到挑战面板（普通校验或强制 enrollment）。
+    if (resp.requiresMfa && resp.mfaChallengeToken) {
+      mfaChallenge.value = { token: resp.mfaChallengeToken, setupRequired: resp.mfaSetupRequired };
+      return;
+    }
+    await finishLogin();
   } catch (error) {
     // 登录接口的 401 只可能是「凭证不对」或「连续失败被临时锁定」。
     // 后端为了不泄露账号是否存在，统一返回 sys.auth.unauthorized（文案是「未认证或会话已过期」），

@@ -6,14 +6,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scopeText } from '../src/features/roles/types.ts';
 
-test('数据范围文案覆盖全部枚举', () => {
-  assert.equal(scopeText('all'), '全部数据');
-  assert.equal(scopeText('dept_and_child'), '本部门及下级');
-  assert.equal(scopeText('dept'), '本部门');
-  assert.equal(scopeText('custom'), '自定义部门');
-  assert.equal(scopeText('self'), '仅本人');
+test('数据范围走 i18n 键映射覆盖全部枚举', () => {
+  const t = (key: string) => `tr:${key}`;
+  assert.equal(scopeText('all', t), 'tr:roles.scopeAll');
+  assert.equal(scopeText('dept_and_child', t), 'tr:roles.scopeDeptAndChild');
+  assert.equal(scopeText('dept', t), 'tr:roles.scopeDept');
+  assert.equal(scopeText('custom', t), 'tr:roles.scopeCustom');
+  assert.equal(scopeText('self', t), 'tr:roles.scopeSelf');
 });
 
 test('未知范围原样返回，便于发现后端新增枚举', () => {
-  assert.equal(scopeText('future_scope'), 'future_scope');
+  const t = (key: string) => `tr:${key}`;
+  assert.equal(scopeText('future_scope', t), 'future_scope');
 });

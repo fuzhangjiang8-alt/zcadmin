@@ -218,6 +218,9 @@ pub struct AuthConfig {
     pub dev_password: String,
     /// 会话有效期（秒），默认 8 小时。
     pub session_ttl_secs: i64,
+    /// 会话空闲超时（秒），默认 30 分钟；0 表示关闭（只受绝对有效期约束）。
+    #[serde(default = "default_session_idle_secs")]
+    pub session_idle_timeout_secs: i64,
     /// 连续登录失败多少次后锁定账号。
     #[serde(default = "default_max_failed")]
     pub max_failed_attempts: u32,
@@ -227,6 +230,10 @@ pub struct AuthConfig {
     /// 是否单点登录：同一账号只保留最新会话（默认 false）。
     #[serde(default)]
     pub single_session: bool,
+}
+
+fn default_session_idle_secs() -> i64 {
+    1800
 }
 
 fn default_max_failed() -> u32 {
@@ -276,6 +283,7 @@ impl Default for AuthConfig {
             dev_username: "admin".to_string(),
             dev_password: "admin123456".to_string(),
             session_ttl_secs: 8 * 3600,
+            session_idle_timeout_secs: default_session_idle_secs(),
             max_failed_attempts: default_max_failed(),
             lock_seconds: default_lock_seconds(),
             single_session: false,
@@ -285,5 +293,6 @@ impl Default for AuthConfig {
 
 mod env;
 mod loading;
+mod security;
 #[cfg(test)]
 mod tests;

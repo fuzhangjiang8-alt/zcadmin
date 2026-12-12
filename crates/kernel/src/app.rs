@@ -86,11 +86,13 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
     // 上次进程崩溃/重启时未完成的导出任务，标记为失败，避免永远 running
     exports::recover_stale(&state.db).await;
 
-    // 5) 路由拼装：内核 + 插件
+    // 5) 路由拼装：内核 + 插件（F4：/api/v1 镜像 system 与插件路由）
+    let system_router = system::routes();
     let router = Router::new()
         .merge(health::routes())
         .merge(auth::routes())
-        .nest("/api/system", system::routes())
+        .nest("/api/system", system_router.clone())
+        .nest("/api/v1/system", system_router)
         .merge(files::routes())
         .merge(notices::routes())
         .merge(configs::routes())
@@ -102,9 +104,7 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
             axum::routing::get(crate::metrics::metrics_handler),
         );
 
-    // 契约文档默认开启（内网联调用），公网部署必须用 EXPOSE_API_DOCS=false 关掉：
-    // 它会把全部接口与权限点变成攻击者的地图。关闭时**不注册路由**，
-    // 返回的是框架原生 404，与"路由不存在"无法区分。
+    // 契约文档默认开启；公网部署用 EXPOSE_API_DOCS=false（关闭时不注册路由，返回框架原生 404）。
     let mut router = if config.server.expose_api_docs {
         router
             .route(
@@ -119,7 +119,9 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
 
     for p in &plugins {
         let meta = p.meta();
-        router = router.nest(&format!("/api/{}", meta.id), p.routes());
+        router = router
+            .nest(&format!("/api/{}", meta.id), p.routes())
+            .nest(&format!("/api/v1/{}", meta.id), p.routes());
         tracing::info!(plugin = meta.id, "插件路由已挂载: /api/{}", meta.id);
     }
 

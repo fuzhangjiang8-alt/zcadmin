@@ -9,7 +9,7 @@
 # =============================================================================
 
 # ---------- 1. 编译后端 ----------
-FROM rust:1-bookworm AS backend
+FROM rust:1.85-bookworm AS backend
 WORKDIR /app
 
 # 先拷依赖清单，命中缓存时无需重新下载依赖（源码变化不影响这一层）
@@ -25,7 +25,7 @@ COPY apps/server/Cargo.toml apps/server/Cargo.toml
 COPY crates ./crates
 COPY plugins ./plugins
 COPY apps ./apps
-RUN cargo build --release -p server
+RUN cargo build --release --locked -p server
 
 # ---------- 2. 编译前端 ----------
 FROM node:22-alpine AS frontend

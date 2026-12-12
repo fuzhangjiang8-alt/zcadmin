@@ -72,6 +72,210 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/mfa/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 关闭 MFA（须 15 分钟内 fresh auth）。 */
+        post: operations["disable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/mfa/enroll/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认 enrollment（已登录会话），成功返回恢复码。 */
+        post: operations["confirm_enroll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/mfa/enroll/confirm-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认 enrollment（setup 挑战），成功后消费挑战；用户随后重新走密码+MFA 登录。 */
+        post: operations["confirm_enroll_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/mfa/enroll/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 开始 enrollment（已登录会话）。 */
+        post: operations["start_enroll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/mfa/enroll/start-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 开始 enrollment（策略强制、尚无会话时凭 setup 挑战）。 */
+        post: operations["start_enroll_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/mfa/recovery/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重生恢复码（旧码立即失效；须 15 分钟内 fresh auth）。 */
+        post: operations["regenerate_recovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/mfa/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前用户 MFA 状态。 */
+        get: operations["status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/mfa/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 第二段登录：校验 TOTP/恢复码后签发正式会话 Cookie。 */
+        post: operations["verify_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OIDC 回调：换令牌 → 验签 → 绑定/JIT → 发会话 → 302 站内。 */
+        get: operations["callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/oidc/login-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 生成授权登录 URL。 */
+        get: operations["login_url"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/oidc/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 已启用提供方列表（按租户编码）。 */
+        get: operations["list_providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重新校验密码，为当前会话记录一次 fresh auth（敏感操作 15 分钟内有效）。 */
+        post: operations["step_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/tokens": {
         parameters: {
             query?: never;
@@ -533,6 +737,23 @@ export interface paths {
         patch: operations["update"];
         trace?: never;
     };
+    "/api/crm/sensitive/backfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 回填当前租户历史明文手机号/邮箱为密文（幂等，运维手动触发）。 */
+        post: operations["backfill_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/demo/items": {
         parameters: {
             query?: never;
@@ -577,6 +798,58 @@ export interface paths {
          * @description 软删保留记录，租户达到物理清理条件后由租户清理流程处理。
          */
         delete: operations["delete_item"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/app-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列表。 */
+        get: operations["list_credentials"];
+        put?: never;
+        /** 创建凭据（返回完整令牌一次）。 */
+        post: operations["create_credential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/app-credentials/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 停用凭据（软：enabled=false，令牌立即失效）。 */
+        delete: operations["disable_credential"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/app-credentials/{id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 轮换密钥（旧令牌立即失效）。 */
+        post: operations["rotate_credential"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -971,6 +1244,23 @@ export interface paths {
         };
         /** 审计动作枚举（供筛选下拉）。 */
         get: operations["list_audit_actions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/audit-logs/chain/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 校验当前租户审计哈希链（S5）。断链时返回首个断点行与原因码，供安全中心告警。 */
+        get: operations["verify_audit_chain"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1518,6 +1808,95 @@ export interface paths {
         patch: operations["update_notice_status"];
         trace?: never;
     };
+    "/api/system/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 我的通知列表（最新 50 条）。 */
+        get: operations["list_mine"];
+        put?: never;
+        /** 定向发布通知（进入统一投递队列）。 */
+        post: operations["publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 标记我的通知已读（幂等）。 */
+        post: operations["mark_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/notify-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 渠道列表（解密后只回 url/hasSecret）。 */
+        get: operations["list_channels"];
+        /** 保存渠道配置（upsert；config 加密存库）。 */
+        put: operations["save_channel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/oidc-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 提供方列表。 */
+        get: operations["list_providers"];
+        put?: never;
+        /** 创建提供方（先验发现文档可用）。 */
+        post: operations["create_provider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/oidc-providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 更新提供方（clientSecret 留空不变）。 */
+        put: operations["update_provider"];
+        post?: never;
+        /** 停用（软删除）提供方。 */
+        delete: operations["disable_provider"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/ops/detail/{section}": {
         parameters: {
             query?: never;
@@ -1546,6 +1925,41 @@ export interface paths {
         get: operations["ops_overview"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/outbox/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 事件列表（最新 50 条）。 */
+        get: operations["list_events"];
+        put?: never;
+        /** 人工发布事件（进入统一投递队列）。 */
+        post: operations["publish_event"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/outbox/events/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 死信重试：重置为 pending 并清零尝试。 */
+        post: operations["retry_event"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1725,6 +2139,23 @@ export interface paths {
         };
         /** 角色数据范围预览：给定一个部门，算出该角色能看到哪些部门。 */
         get: operations["scope_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/security-center": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 安全中心总览（只读聚合）。 */
+        get: operations["security_center"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2337,6 +2768,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow/flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 流程列表。 */
+        get: operations["list_flows"];
+        put?: never;
+        /** 创建流程定义。 */
+        post: operations["create_flow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/flows/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 流程详情。 */
+        get: operations["get_flow"];
+        /** 更新流程定义（替换步骤；不影响已发起单据的快照）。 */
+        put: operations["update_flow"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflow/requests": {
         parameters: {
             query?: never;
@@ -2406,6 +2873,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow/requests/{id}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 单据步骤实例列表（详情页展示）。 */
+        get: operations["list_request_steps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2419,6 +2903,18 @@ export interface components {
              * @description 次数。
              */
             count: number;
+        };
+        /** @description 未启用 MFA 的超级管理员。 */
+        AdminWithoutMfaVo: {
+            /**
+             * Format: uuid
+             * @description 用户 id。
+             */
+            userId: string;
+            /** @description 登录名。 */
+            username: string;
+            /** @description 显示名。 */
+            displayName: string;
         };
         /** @description 审计告警配置。 */
         AlertConfigVo: {
@@ -2664,6 +3160,27 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_BackfillStats: {
+            /** @description 回填统计。 */
+            data: {
+                /**
+                 * Format: int64
+                 * @description 已加密行数。
+                 */
+                encrypted: number;
+                /**
+                 * Format: int64
+                 * @description 已是密文跳过。
+                 */
+                skipped: number;
+                /**
+                 * Format: int64
+                 * @description 失败行数。
+                 */
+                failed: number;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_BillBackfillResult: {
             /** @description 补生成结果。 */
             data: {
@@ -2757,6 +3274,31 @@ export interface components {
                  * @description 创建时间。
                  */
                 createdAt: string;
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_ChainVerification: {
+            /** @description 链校验结果。 */
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 租户 id。
+                 */
+                tenantId: string;
+                /**
+                 * Format: int64
+                 * @description 校验行数。
+                 */
+                checked: number;
+                /** @description 是否完整。 */
+                valid: boolean;
+                /**
+                 * Format: uuid
+                 * @description 断点行 id（valid=true 时为空）。
+                 */
+                brokenAt?: string | null;
+                /** @description 断点原因（missing_hash / hash_mismatch / prev_mismatch / seq_mismatch）。 */
+                reason?: string | null;
             };
         };
         /** @description 成功响应包装器。 */
@@ -2941,6 +3483,14 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_CreatedCredentialVo: {
+            /** @description 创建响应（token 只返回这一次）。 */
+            data: components["schemas"]["AppCredentialVo"] & {
+                /** @description 完整令牌 `zcapp.{tenant}.{app_id}.{secret}`（只显示一次）。 */
+                token: string;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_CreatedTokenVo: {
             /** @description 创建令牌响应（明文只返回一次）。 */
             data: {
@@ -2987,6 +3537,16 @@ export interface components {
                 sessionId?: string | null;
                 /** @description 是否必须先修改密码。 */
                 mustChangePassword: boolean;
+                /**
+                 * Format: date-time
+                 * @description 主认证完成时刻（PAT 为令牌创建时间）。
+                 */
+                authenticatedAt: string;
+                /**
+                 * Format: date-time
+                 * @description 最近一次敏感操作二次验证时刻（PAT 恒为空）。
+                 */
+                steppedUpAt?: string | null;
             };
         };
         /** @description 成功响应包装器。 */
@@ -3203,6 +3763,24 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_EnrollConfirmResponse: {
+            /** @description enrollment 确认响应（恢复码明文只返回这一次）。 */
+            data: {
+                /** @description 一次性恢复码列表。 */
+                recoveryCodes: string[];
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_EnrollStartResponse: {
+            /** @description enrollment 开始响应（种子只返回这一次）。 */
+            data: {
+                /** @description base32 种子（手动录入用）。 */
+                secret: string;
+                /** @description otpauth URL（扫码用）。 */
+                otpauthUrl: string;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_ExportTaskVo: {
             /** @description 导出任务视图。 */
             data: {
@@ -3266,6 +3844,32 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_FlowVo: {
+            /** @description 流程定义视图（含步骤）。 */
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 流程 id。
+                 */
+                id: string;
+                /** @description 编码。 */
+                code: string;
+                /** @description 名称。 */
+                name: string;
+                /** @description 业务类型。 */
+                bizType: string;
+                /** @description 是否启用。 */
+                enabled: boolean;
+                /** @description 步骤（按序号）。 */
+                steps: components["schemas"]["FlowStepVo"][];
+                /**
+                 * Format: int32
+                 * @description 版本。
+                 */
+                version: number;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_ImportResult: {
             /** @description 导入结果。 */
             data: {
@@ -3296,6 +3900,25 @@ export interface components {
                  * @description 预警百分比。
                  */
                 warningPercent: number;
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_LoginResponse: {
+            /** @description 登录响应体（令牌仅通过 HttpOnly Cookie 下发，响应体不含明文令牌）。 */
+            data: {
+                /** @description 用户信息。 */
+                user: components["schemas"]["CurrentUser"];
+                /**
+                 * Format: date-time
+                 * @description 会话过期时间（需要 MFA 时为挑战过期时间）。
+                 */
+                expiresAt: string;
+                /** @description 是否需要第二段 MFA 校验（此时未签发会话 Cookie）。 */
+                requiresMfa?: boolean;
+                /** @description MFA 挑战令牌（保密，仅本次登录使用，5 分钟过期）。 */
+                mfaChallengeToken?: string | null;
+                /** @description 是否必须先完成 MFA enrollment（租户策略强制且未启用）。 */
+                mfaSetupRequired?: boolean;
             };
         };
         /** @description 成功响应包装器。 */
@@ -3334,6 +3957,14 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_LoginUrlResponse: {
+            /** @description 登录 URL 响应。 */
+            data: {
+                /** @description 授权 URL（前端整页跳转）。 */
+                authorizationUrl: string;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_MenuAdminVo: {
             /** @description 菜单管理视图（平铺，前端自行组树）。 */
             data: {
@@ -3365,6 +3996,28 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_MfaStatusResponse: {
+            /** @description MFA 状态。 */
+            data: {
+                /** @description 是否已启用。 */
+                enabled: boolean;
+                /** @description 是否处于「已生成种子但未确认」状态。 */
+                setupPending: boolean;
+                /**
+                 * Format: date-time
+                 * @description 启用时间。
+                 */
+                enrolledAt?: string | null;
+                /** @description 租户策略是否要求启用。 */
+                required: boolean;
+                /**
+                 * Format: int64
+                 * @description 剩余可用恢复码数。
+                 */
+                recoveryCodesRemaining: number;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_NoticeVo: {
             /** @description 通知视图对象。 */
             data: {
@@ -3391,6 +4044,81 @@ export interface components {
                 publishedAt: string;
                 /** @description 当前用户是否已读。 */
                 isRead: boolean;
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_NotificationVo: {
+            /** @description 通知视图。 */
+            data: {
+                /**
+                 * Format: uuid
+                 * @description id。
+                 */
+                id: string;
+                /** @description 类型。 */
+                kind: string;
+                /** @description 标题。 */
+                title: string;
+                /** @description 正文。 */
+                content: string;
+                /** @description 载荷。 */
+                payload: unknown;
+                /** @description 状态。 */
+                status: string;
+                /** @description 是否已读。 */
+                read: boolean;
+                /**
+                 * Format: date-time
+                 * @description 创建时间。
+                 */
+                createdAt: string;
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_NotifyChannelVo: {
+            /** @description 渠道配置视图（不回明文密钥）。 */
+            data: {
+                /** @description 渠道。 */
+                channel: string;
+                /** @description 是否启用。 */
+                enabled: boolean;
+                /** @description 网关地址（配置中 url）。 */
+                url?: string | null;
+                /** @description 是否已配置密钥。 */
+                hasSecret: boolean;
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_OidcProviderAdminVo: {
+            /** @description 提供方视图（不回密钥）。 */
+            data: {
+                /**
+                 * Format: uuid
+                 * @description id。
+                 */
+                id: string;
+                /** @description 显示名。 */
+                name: string;
+                /** @description issuer。 */
+                issuer: string;
+                /** @description client_id。 */
+                clientId: string;
+                /** @description 是否已配置密钥。 */
+                hasSecret: boolean;
+                /** @description 是否启用。 */
+                enabled: boolean;
+                /** @description 是否允许 JIT 开通。 */
+                jitProvision: boolean;
+                /**
+                 * Format: uuid
+                 * @description JIT 默认角色。
+                 */
+                defaultRoleId?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 创建时间。
+                 */
+                createdAt: string;
             };
         };
         /** @description 成功响应包装器。 */
@@ -3471,6 +4199,49 @@ export interface components {
                 routes: components["schemas"]["RouteMetricVo"][];
                 /** @description 已启用插件列表。 */
                 plugins: components["schemas"]["PluginInfoVo"][];
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_OutboxEventVo: {
+            /** @description 事件视图。 */
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 事件 id。
+                 */
+                id: string;
+                /** @description 主题。 */
+                topic: string;
+                /** @description 聚合类型。 */
+                aggregateType?: string | null;
+                /** @description 聚合 id。 */
+                aggregateId?: string | null;
+                /** @description 载荷。 */
+                payload: unknown;
+                /** @description 状态：pending / published / dead。 */
+                status: string;
+                /**
+                 * Format: int32
+                 * @description 已尝试次数。
+                 */
+                attempts: number;
+                /**
+                 * Format: date-time
+                 * @description 下次投递时间。
+                 */
+                nextAttemptAt?: string | null;
+                /** @description 最近错误。 */
+                lastError?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 发布时间。
+                 */
+                publishedAt?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 创建时间。
+                 */
+                createdAt: string;
             };
         };
         /** @description 成功响应包装器。 */
@@ -4234,6 +5005,21 @@ export interface components {
                      * @description 乐观锁版本号。
                      */
                     version: number;
+                    /**
+                     * Format: uuid
+                     * @description 绑定的流程定义 id（无流程单级审批为空）。
+                     */
+                    flowId?: string | null;
+                    /**
+                     * Format: int32
+                     * @description 当前步骤序号（多级审批）。
+                     */
+                    currentStepNo?: number | null;
+                    /**
+                     * Format: int32
+                     * @description 总步骤数（0 = 单级）。
+                     */
+                    totalSteps: number;
                 }[];
                 /** @description 分页元信息。 */
                 page: components["schemas"]["PageMeta"];
@@ -4413,6 +5199,64 @@ export interface components {
                  * @description 这些部门下的用户数（帮助判断影响面）。
                  */
                 userCount: number;
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_SecurityCenterVo: {
+            /** @description 安全中心总览。 */
+            data: {
+                /**
+                 * Format: date-time
+                 * @description 生成时间。
+                 */
+                generatedAt: string;
+                /**
+                 * Format: int64
+                 * @description 近 24 小时登录失败次数。
+                 */
+                failedLogins24h: number;
+                /**
+                 * Format: int64
+                 * @description 当前锁定账号数。
+                 */
+                lockedAccounts: number;
+                /**
+                 * Format: int64
+                 * @description 近 7 天新设备登录次数。
+                 */
+                newDevices7d: number;
+                /**
+                 * Format: int64
+                 * @description 活跃会话数（未过期）。
+                 */
+                activeSessions: number;
+                /**
+                 * Format: int64
+                 * @description 有效个人访问令牌数。
+                 */
+                activeTokens: number;
+                /**
+                 * Format: int64
+                 * @description 从未使用过的有效令牌数。
+                 */
+                tokensNeverUsed: number;
+                /** @description 未启用 MFA 的超级管理员。 */
+                adminsWithoutMfa: components["schemas"]["AdminWithoutMfaVo"][];
+                /** @description 近期高危事件（最新 20 条）。 */
+                recentHighRisk: components["schemas"]["SecurityEventVo"][];
+                /** @description 审计哈希链校验。 */
+                auditChain: components["schemas"]["ChainVerification"];
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_StepUpResponse: {
+            /** @description 二次验证结果。 */
+            data: {
+                /**
+                 * Format: date-time
+                 * @description 验证时刻（UTC）。
+                 */
+                steppedUpAt: string;
             };
         };
         /** @description 成功响应包装器。 */
@@ -4605,6 +5449,18 @@ export interface components {
                  * @description 创建时间。
                  */
                 createdAt: string;
+                /** @description 计费币种（3 位代码，默认 CNY）。 */
+                currency: string;
+                /**
+                 * Format: int32
+                 * @description 每用户每月单价（分）。
+                 */
+                pricePerUserMonthCents: number;
+                /**
+                 * Format: int32
+                 * @description 每 GB 每月单价（分）。
+                 */
+                pricePerGbMonthCents: number;
             };
         };
         /** @description 成功响应包装器。 */
@@ -4683,6 +5539,44 @@ export interface components {
                  */
                 createdAt: string;
             };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Vec_AppCredentialVo: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description id。
+                 */
+                id: string;
+                /** @description 应用_id（租户内唯一）。 */
+                appId: string;
+                /** @description 名称。 */
+                name: string;
+                /**
+                 * Format: uuid
+                 * @description 绑定服务账号。
+                 */
+                userId: string;
+                /** @description 允许的权限子集（空 = 账号全部权限）。 */
+                scopes: string[];
+                /** @description 是否启用。 */
+                enabled: boolean;
+                /**
+                 * Format: date-time
+                 * @description 过期时间。
+                 */
+                expiresAt?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 最近使用。
+                 */
+                lastUsedAt?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 创建时间。
+                 */
+                createdAt: string;
+            }[];
         };
         /** @description 成功响应包装器。 */
         ApiResponse_Vec_AuditAlertRuleVo: {
@@ -4946,6 +5840,31 @@ export interface components {
             }[];
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_Vec_FlowVo: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 流程 id。
+                 */
+                id: string;
+                /** @description 编码。 */
+                code: string;
+                /** @description 名称。 */
+                name: string;
+                /** @description 业务类型。 */
+                bizType: string;
+                /** @description 是否启用。 */
+                enabled: boolean;
+                /** @description 步骤（按序号）。 */
+                steps: components["schemas"]["FlowStepVo"][];
+                /**
+                 * Format: int32
+                 * @description 版本。
+                 */
+                version: number;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_Vec_MenuAdminVo: {
             data: {
                 /**
@@ -4991,6 +5910,90 @@ export interface components {
                 icon?: string | null;
                 /** @description 子菜单。 */
                 children: components["schemas"]["MenuNode"][];
+            }[];
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Vec_NotificationVo: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description id。
+                 */
+                id: string;
+                /** @description 类型。 */
+                kind: string;
+                /** @description 标题。 */
+                title: string;
+                /** @description 正文。 */
+                content: string;
+                /** @description 载荷。 */
+                payload: unknown;
+                /** @description 状态。 */
+                status: string;
+                /** @description 是否已读。 */
+                read: boolean;
+                /**
+                 * Format: date-time
+                 * @description 创建时间。
+                 */
+                createdAt: string;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Vec_NotifyChannelVo: {
+            data: {
+                /** @description 渠道。 */
+                channel: string;
+                /** @description 是否启用。 */
+                enabled: boolean;
+                /** @description 网关地址（配置中 url）。 */
+                url?: string | null;
+                /** @description 是否已配置密钥。 */
+                hasSecret: boolean;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Vec_OidcProviderAdminVo: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description id。
+                 */
+                id: string;
+                /** @description 显示名。 */
+                name: string;
+                /** @description issuer。 */
+                issuer: string;
+                /** @description client_id。 */
+                clientId: string;
+                /** @description 是否已配置密钥。 */
+                hasSecret: boolean;
+                /** @description 是否启用。 */
+                enabled: boolean;
+                /** @description 是否允许 JIT 开通。 */
+                jitProvision: boolean;
+                /**
+                 * Format: uuid
+                 * @description JIT 默认角色。
+                 */
+                defaultRoleId?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 创建时间。
+                 */
+                createdAt: string;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Vec_OidcProviderVo: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 提供方 id。
+                 */
+                id: string;
+                /** @description 显示名。 */
+                name: string;
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -5040,6 +6043,48 @@ export interface components {
                  * @description 更新时间
                  */
                 updatedAt?: string | null;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Vec_OutboxEventVo: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 事件 id。
+                 */
+                id: string;
+                /** @description 主题。 */
+                topic: string;
+                /** @description 聚合类型。 */
+                aggregateType?: string | null;
+                /** @description 聚合 id。 */
+                aggregateId?: string | null;
+                /** @description 载荷。 */
+                payload: unknown;
+                /** @description 状态：pending / published / dead。 */
+                status: string;
+                /**
+                 * Format: int32
+                 * @description 已尝试次数。
+                 */
+                attempts: number;
+                /**
+                 * Format: date-time
+                 * @description 下次投递时间。
+                 */
+                nextAttemptAt?: string | null;
+                /** @description 最近错误。 */
+                lastError?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 发布时间。
+                 */
+                publishedAt?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 创建时间。
+                 */
+                createdAt: string;
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -5118,6 +6163,54 @@ export interface components {
                  * @description 未收（分）。
                  */
                 outstandingCents: number;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Vec_RequestStepVo: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 实例 id。
+                 */
+                id: string;
+                /**
+                 * Format: int32
+                 * @description 序号。
+                 */
+                stepNo: number;
+                /** @description 名称。 */
+                name: string;
+                /** @description 审批人类型。 */
+                approverKind: string;
+                /**
+                 * Format: uuid
+                 * @description 审批人引用。
+                 */
+                approverRef: string;
+                /**
+                 * Format: uuid
+                 * @description 指派用户（user 型）。
+                 */
+                assigneeId?: string | null;
+                /** @description 状态：pending / approved / rejected / skipped / cancelled。 */
+                status: string;
+                /** @description 意见。 */
+                note?: string | null;
+                /**
+                 * Format: uuid
+                 * @description 决议人。
+                 */
+                decidedBy?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 决议时间。
+                 */
+                decidedAt?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 期望完成时间。
+                 */
+                dueAt?: string | null;
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -5392,6 +6485,18 @@ export interface components {
                  * @description 创建时间。
                  */
                 createdAt: string;
+                /** @description 计费币种（3 位代码，默认 CNY）。 */
+                currency: string;
+                /**
+                 * Format: int32
+                 * @description 每用户每月单价（分）。
+                 */
+                pricePerUserMonthCents: number;
+                /**
+                 * Format: int32
+                 * @description 每 GB 每月单价（分）。
+                 */
+                pricePerGbMonthCents: number;
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -5552,6 +6657,21 @@ export interface components {
                  * @description 乐观锁版本号。
                  */
                 version: number;
+                /**
+                 * Format: uuid
+                 * @description 绑定的流程定义 id（无流程单级审批为空）。
+                 */
+                flowId?: string | null;
+                /**
+                 * Format: int32
+                 * @description 当前步骤序号（多级审批）。
+                 */
+                currentStepNo?: number | null;
+                /**
+                 * Format: int32
+                 * @description 总步骤数（0 = 单级）。
+                 */
+                totalSteps: number;
             };
         };
         /** @description 成功响应包装器。 */
@@ -5589,6 +6709,42 @@ export interface components {
         ApiResponse_u64: {
             /** Format: int64 */
             data: number;
+        };
+        /** @description 应用凭据视图（不含密钥）。 */
+        AppCredentialVo: {
+            /**
+             * Format: uuid
+             * @description id。
+             */
+            id: string;
+            /** @description 应用_id（租户内唯一）。 */
+            appId: string;
+            /** @description 名称。 */
+            name: string;
+            /**
+             * Format: uuid
+             * @description 绑定服务账号。
+             */
+            userId: string;
+            /** @description 允许的权限子集（空 = 账号全部权限）。 */
+            scopes: string[];
+            /** @description 是否启用。 */
+            enabled: boolean;
+            /**
+             * Format: date-time
+             * @description 过期时间。
+             */
+            expiresAt?: string | null;
+            /**
+             * Format: date-time
+             * @description 最近使用。
+             */
+            lastUsedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description 创建时间。
+             */
+            createdAt: string;
         };
         /** @description 告警查询参数。 */
         AuditAlertQuery: components["schemas"]["PageQuery"] & {
@@ -5762,6 +6918,24 @@ export interface components {
             /** @description 按天计数。 */
             byDay: components["schemas"]["DayCountVo"][];
         };
+        /** @description 回填统计。 */
+        BackfillStats: {
+            /**
+             * Format: int64
+             * @description 已加密行数。
+             */
+            encrypted: number;
+            /**
+             * Format: int64
+             * @description 已是密文跳过。
+             */
+            skipped: number;
+            /**
+             * Format: int64
+             * @description 失败行数。
+             */
+            failed: number;
+        };
         /** @description 账单补生成参数。 */
         BillBackfillQuery: {
             /** @description 起始月份 YYYY-MM。 */
@@ -5896,6 +7070,28 @@ export interface components {
         BillStatusRequest: {
             /** @description 目标状态：issued / paid / void。 */
             status: string;
+        };
+        /** @description 链校验结果。 */
+        ChainVerification: {
+            /**
+             * Format: uuid
+             * @description 租户 id。
+             */
+            tenantId: string;
+            /**
+             * Format: int64
+             * @description 校验行数。
+             */
+            checked: number;
+            /** @description 是否完整。 */
+            valid: boolean;
+            /**
+             * Format: uuid
+             * @description 断点行 id（valid=true 时为空）。
+             */
+            brokenAt?: string | null;
+            /** @description 断点原因（missing_hash / hash_mismatch / prev_mismatch / seq_mismatch）。 */
+            reason?: string | null;
         };
         /** @description 修改密码请求。 */
         ChangePasswordRequest: {
@@ -6145,6 +7341,25 @@ export interface components {
              */
             signedAt?: string | null;
         };
+        /** @description 创建请求。 */
+        CreateCredentialRequest: {
+            /** @description 应用_id（字母数字与 _-，3~32）。 */
+            appId: string;
+            /** @description 名称。 */
+            name: string;
+            /**
+             * Format: uuid
+             * @description 绑定服务账号用户 id。
+             */
+            userId: string;
+            /** @description 允许权限子集（为空表示账号全部权限）。 */
+            scopes?: string[];
+            /**
+             * Format: int64
+             * @description 有效期天数（可选，1~3650）。
+             */
+            expiresInDays?: number | null;
+        };
         /** @description 创建客户请求体。 */
         CreateCustomerRequest: {
             /** @description 客户编码，租户内唯一。 */
@@ -6222,6 +7437,19 @@ export interface components {
              * @description 结束时间（可选）。
              */
             to?: string | null;
+        };
+        /** @description 创建/更新流程请求。 */
+        CreateFlowRequest: {
+            /** @description 编码（1~64）。 */
+            code: string;
+            /** @description 名称（1~128）。 */
+            name: string;
+            /** @description 业务类型（general 表示任意业务类型可用）。 */
+            bizType?: string;
+            /** @description 是否启用。 */
+            enabled?: boolean;
+            /** @description 步骤（1~20 步，序号须从 1 连续）。 */
+            steps: components["schemas"]["FlowStepInput"][];
         };
         /** @description 创建请求体（独立于响应实体以防止 mass assignment）。 */
         CreateItemRequest: {
@@ -6368,6 +7596,16 @@ export interface components {
             amountCents?: number;
             /** @description 申请备注（可选，最长 1000 字符）。 */
             remark?: string | null;
+            /**
+             * Format: uuid
+             * @description 流程定义 id（可选；传入则按流程步骤流转，须与 biz_type 匹配或为 general 流程）。
+             */
+            flowId?: string | null;
+        };
+        /** @description 创建响应（token 只返回这一次）。 */
+        CreatedCredentialVo: components["schemas"]["AppCredentialVo"] & {
+            /** @description 完整令牌 `zcapp.{tenant}.{app_id}.{secret}`（只显示一次）。 */
+            token: string;
         };
         /** @description 创建令牌响应（明文只返回一次）。 */
         CreatedTokenVo: {
@@ -6411,6 +7649,16 @@ export interface components {
             sessionId?: string | null;
             /** @description 是否必须先修改密码。 */
             mustChangePassword: boolean;
+            /**
+             * Format: date-time
+             * @description 主认证完成时刻（PAT 为令牌创建时间）。
+             */
+            authenticatedAt: string;
+            /**
+             * Format: date-time
+             * @description 最近一次敏感操作二次验证时刻（PAT 恒为空）。
+             */
+            steppedUpAt?: string | null;
         };
         /** @description 客户列表查询参数。 */
         CustomerQuery: components["schemas"]["PageQuery"] & {
@@ -6703,6 +7951,30 @@ export interface components {
              */
             itemCount: number;
         };
+        /** @description enrollment 确认请求。 */
+        EnrollConfirmRequest: {
+            /** @description 当前验证码（6 位）。 */
+            code: string;
+        };
+        /** @description enrollment 确认响应（恢复码明文只返回这一次）。 */
+        EnrollConfirmResponse: {
+            /** @description 一次性恢复码列表。 */
+            recoveryCodes: string[];
+        };
+        /** @description setup 确认请求体。 */
+        EnrollConfirmSetupRequest: {
+            /** @description 登录第一段返回的挑战令牌。 */
+            challengeToken: string;
+            /** @description 当前验证码（6 位）。 */
+            code: string;
+        };
+        /** @description enrollment 开始响应（种子只返回这一次）。 */
+        EnrollStartResponse: {
+            /** @description base32 种子（手动录入用）。 */
+            secret: string;
+            /** @description otpauth URL（扫码用）。 */
+            otpauthUrl: string;
+        };
         /** @description 导出任务视图。 */
         ExportTaskVo: {
             /**
@@ -6759,6 +8031,78 @@ export interface components {
              * @description 上传时间。
              */
             createdAt: string;
+        };
+        /** @description 流程步骤定义输入（创建/更新流程时提交）。 */
+        FlowStepInput: {
+            /**
+             * Format: int32
+             * @description 步骤序号，从 1 开始连续。
+             */
+            stepNo: number;
+            /** @description 步骤名称。 */
+            name: string;
+            /** @description 审批人类型：user（approver_ref=用户id）/ role（approver_ref=角色id）。 */
+            approverKind: string;
+            /**
+             * Format: uuid
+             * @description 审批人引用（用户或角色 id）。
+             */
+            approverRef: string;
+            /**
+             * Format: int32
+             * @description 期望完成时限（小时，可选）。
+             */
+            timeoutHours?: number | null;
+        };
+        /** @description 流程步骤视图。 */
+        FlowStepVo: {
+            /**
+             * Format: uuid
+             * @description 步骤 id。
+             */
+            id: string;
+            /**
+             * Format: int32
+             * @description 序号。
+             */
+            stepNo: number;
+            /** @description 名称。 */
+            name: string;
+            /** @description 审批人类型。 */
+            approverKind: string;
+            /**
+             * Format: uuid
+             * @description 审批人引用。
+             */
+            approverRef: string;
+            /**
+             * Format: int32
+             * @description 时限（小时）。
+             */
+            timeoutHours?: number | null;
+        };
+        /** @description 流程定义视图（含步骤）。 */
+        FlowVo: {
+            /**
+             * Format: uuid
+             * @description 流程 id。
+             */
+            id: string;
+            /** @description 编码。 */
+            code: string;
+            /** @description 名称。 */
+            name: string;
+            /** @description 业务类型。 */
+            bizType: string;
+            /** @description 是否启用。 */
+            enabled: boolean;
+            /** @description 步骤（按序号）。 */
+            steps: components["schemas"]["FlowStepVo"][];
+            /**
+             * Format: int32
+             * @description 版本。
+             */
+            version: number;
         };
         /** @description 批量 id 请求体（角色权限、用户角色共用）。 */
         IdListRequest: {
@@ -6834,9 +8178,15 @@ export interface components {
             user: components["schemas"]["CurrentUser"];
             /**
              * Format: date-time
-             * @description 会话过期时间。
+             * @description 会话过期时间（需要 MFA 时为挑战过期时间）。
              */
             expiresAt: string;
+            /** @description 是否需要第二段 MFA 校验（此时未签发会话 Cookie）。 */
+            requiresMfa?: boolean;
+            /** @description MFA 挑战令牌（保密，仅本次登录使用，5 分钟过期）。 */
+            mfaChallengeToken?: string | null;
+            /** @description 是否必须先完成 MFA enrollment（租户策略强制且未启用）。 */
+            mfaSetupRequired?: boolean;
         };
         /** @description 登录风控看板。 */
         LoginRiskVo: {
@@ -6869,6 +8219,11 @@ export interface components {
             byDay: components["schemas"]["LoginDayStat"][];
             /** @description 失败最多的用户（Top 5）。 */
             topFailed: components["schemas"]["AlertUserStat"][];
+        };
+        /** @description 登录 URL 响应。 */
+        LoginUrlResponse: {
+            /** @description 授权 URL（前端整页跳转）。 */
+            authorizationUrl: string;
         };
         /** @description 菜单管理视图（平铺，前端自行组树）。 */
         MenuAdminVo: {
@@ -6937,6 +8292,32 @@ export interface components {
             /** @description 是否可见。 */
             visible?: boolean | null;
         };
+        /** @description MFA 状态。 */
+        MfaStatusResponse: {
+            /** @description 是否已启用。 */
+            enabled: boolean;
+            /** @description 是否处于「已生成种子但未确认」状态。 */
+            setupPending: boolean;
+            /**
+             * Format: date-time
+             * @description 启用时间。
+             */
+            enrolledAt?: string | null;
+            /** @description 租户策略是否要求启用。 */
+            required: boolean;
+            /**
+             * Format: int64
+             * @description 剩余可用恢复码数。
+             */
+            recoveryCodesRemaining: number;
+        };
+        /** @description 第二段登录请求。 */
+        MfaVerifyRequest: {
+            /** @description 登录第一段返回的挑战令牌。 */
+            challengeToken: string;
+            /** @description TOTP 验证码或恢复码。 */
+            code: string;
+        };
         /** @description 月度统计。 */
         MonthStat: {
             /** @description 月份（YYYY-MM）。 */
@@ -6951,6 +8332,11 @@ export interface components {
              * @description 回款金额（分）。
              */
             paymentCents: number;
+        };
+        /** @description 我的通知查询参数。 */
+        MyNotificationsQuery: {
+            /** @description 只看未读。 */
+            unreadOnly?: boolean | null;
         };
         /** @description 通知视图对象。 */
         NoticeVo: {
@@ -6977,6 +8363,82 @@ export interface components {
             publishedAt: string;
             /** @description 当前用户是否已读。 */
             isRead: boolean;
+        };
+        /** @description 通知视图。 */
+        NotificationVo: {
+            /**
+             * Format: uuid
+             * @description id。
+             */
+            id: string;
+            /** @description 类型。 */
+            kind: string;
+            /** @description 标题。 */
+            title: string;
+            /** @description 正文。 */
+            content: string;
+            /** @description 载荷。 */
+            payload: unknown;
+            /** @description 状态。 */
+            status: string;
+            /** @description 是否已读。 */
+            read: boolean;
+            /**
+             * Format: date-time
+             * @description 创建时间。
+             */
+            createdAt: string;
+        };
+        /** @description 渠道配置视图（不回明文密钥）。 */
+        NotifyChannelVo: {
+            /** @description 渠道。 */
+            channel: string;
+            /** @description 是否启用。 */
+            enabled: boolean;
+            /** @description 网关地址（配置中 url）。 */
+            url?: string | null;
+            /** @description 是否已配置密钥。 */
+            hasSecret: boolean;
+        };
+        /** @description 提供方视图（不回密钥）。 */
+        OidcProviderAdminVo: {
+            /**
+             * Format: uuid
+             * @description id。
+             */
+            id: string;
+            /** @description 显示名。 */
+            name: string;
+            /** @description issuer。 */
+            issuer: string;
+            /** @description client_id。 */
+            clientId: string;
+            /** @description 是否已配置密钥。 */
+            hasSecret: boolean;
+            /** @description 是否启用。 */
+            enabled: boolean;
+            /** @description 是否允许 JIT 开通。 */
+            jitProvision: boolean;
+            /**
+             * Format: uuid
+             * @description JIT 默认角色。
+             */
+            defaultRoleId?: string | null;
+            /**
+             * Format: date-time
+             * @description 创建时间。
+             */
+            createdAt: string;
+        };
+        /** @description 提供方概要（登录页按钮）。 */
+        OidcProviderVo: {
+            /**
+             * Format: uuid
+             * @description 提供方 id。
+             */
+            id: string;
+            /** @description 显示名。 */
+            name: string;
         };
         /** @description 商机视图对象。 */
         OpportunityVo: {
@@ -7062,6 +8524,53 @@ export interface components {
             routes: components["schemas"]["RouteMetricVo"][];
             /** @description 已启用插件列表。 */
             plugins: components["schemas"]["PluginInfoVo"][];
+        };
+        /** @description 事件视图。 */
+        OutboxEventVo: {
+            /**
+             * Format: uuid
+             * @description 事件 id。
+             */
+            id: string;
+            /** @description 主题。 */
+            topic: string;
+            /** @description 聚合类型。 */
+            aggregateType?: string | null;
+            /** @description 聚合 id。 */
+            aggregateId?: string | null;
+            /** @description 载荷。 */
+            payload: unknown;
+            /** @description 状态：pending / published / dead。 */
+            status: string;
+            /**
+             * Format: int32
+             * @description 已尝试次数。
+             */
+            attempts: number;
+            /**
+             * Format: date-time
+             * @description 下次投递时间。
+             */
+            nextAttemptAt?: string | null;
+            /** @description 最近错误。 */
+            lastError?: string | null;
+            /**
+             * Format: date-time
+             * @description 发布时间。
+             */
+            publishedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description 创建时间。
+             */
+            createdAt: string;
+        };
+        /** @description 列表查询参数。 */
+        OutboxListQuery: {
+            /** @description 状态筛选。 */
+            status?: string | null;
+            /** @description 主题筛选（精确）。 */
+            topic?: string | null;
         };
         /** @description 逾期扫描结果。 */
         OverdueScanResult: {
@@ -7272,6 +8781,33 @@ export interface components {
             /** @description 核心摘要描述。 */
             summary: string;
         };
+        /** @description 人工发布请求。 */
+        PublishEventRequest: {
+            /** @description 主题（字母数字与 ._-，如 `order.paid`）。 */
+            topic: string;
+            /** @description 聚合类型。 */
+            aggregateType?: string | null;
+            /** @description 聚合 id。 */
+            aggregateId?: string | null;
+            /** @description 载荷（任意 JSON）。 */
+            payload: unknown;
+        };
+        /** @description 人工发布请求。 */
+        PublishNotificationRequest: {
+            /**
+             * Format: uuid
+             * @description 收件用户 id。
+             */
+            userId: string;
+            /** @description 类型（如 security.alert）。 */
+            kind: string;
+            /** @description 标题。 */
+            title: string;
+            /** @description 正文。 */
+            content?: string;
+            /** @description 载荷。 */
+            payload?: unknown;
+        };
         /** @description 账单对账行。 */
         ReconciliationRow: {
             /**
@@ -7318,6 +8854,52 @@ export interface components {
         ReplaceRulesRequest: {
             /** @description 规则列表（至少包含 `*`）。 */
             rules: components["schemas"]["AuditAlertRuleInput"][];
+        };
+        /** @description 审批单步骤实例视图。 */
+        RequestStepVo: {
+            /**
+             * Format: uuid
+             * @description 实例 id。
+             */
+            id: string;
+            /**
+             * Format: int32
+             * @description 序号。
+             */
+            stepNo: number;
+            /** @description 名称。 */
+            name: string;
+            /** @description 审批人类型。 */
+            approverKind: string;
+            /**
+             * Format: uuid
+             * @description 审批人引用。
+             */
+            approverRef: string;
+            /**
+             * Format: uuid
+             * @description 指派用户（user 型）。
+             */
+            assigneeId?: string | null;
+            /** @description 状态：pending / approved / rejected / skipped / cancelled。 */
+            status: string;
+            /** @description 意见。 */
+            note?: string | null;
+            /**
+             * Format: uuid
+             * @description 决议人。
+             */
+            decidedBy?: string | null;
+            /**
+             * Format: date-time
+             * @description 决议时间。
+             */
+            decidedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description 期望完成时间。
+             */
+            dueAt?: string | null;
         };
         /** @description 管理员重置用户密码请求体。 */
         ResetPasswordRequest: {
@@ -7433,6 +9015,35 @@ export interface components {
             /** @description 原因说明。 */
             reason: string;
         };
+        /** @description 保存渠道请求。 */
+        SaveChannelRequest: {
+            /** @description 渠道：webhook / email / sms。 */
+            channel: string;
+            /** @description 是否启用。 */
+            enabled?: boolean;
+            /** @description 配置 JSON：{url, secret?, kinds?[]}。 */
+            config: unknown;
+        };
+        /** @description 创建/更新请求。 */
+        SaveOidcProviderRequest: {
+            /** @description 显示名。 */
+            name: string;
+            /** @description issuer URL。 */
+            issuer: string;
+            /** @description client_id。 */
+            clientId: string;
+            /** @description client_secret（创建必填；更新留空表示不变）。 */
+            clientSecret?: string | null;
+            /** @description 是否启用。 */
+            enabled?: boolean;
+            /** @description 是否允许 JIT。 */
+            jitProvision?: boolean;
+            /**
+             * Format: uuid
+             * @description JIT 默认角色（可选）。
+             */
+            defaultRoleId?: string | null;
+        };
         /** @description 数据范围预览参数。 */
         ScopePreviewQuery: {
             /**
@@ -7454,6 +9065,75 @@ export interface components {
              * @description 这些部门下的用户数（帮助判断影响面）。
              */
             userCount: number;
+        };
+        /** @description 安全中心总览。 */
+        SecurityCenterVo: {
+            /**
+             * Format: date-time
+             * @description 生成时间。
+             */
+            generatedAt: string;
+            /**
+             * Format: int64
+             * @description 近 24 小时登录失败次数。
+             */
+            failedLogins24h: number;
+            /**
+             * Format: int64
+             * @description 当前锁定账号数。
+             */
+            lockedAccounts: number;
+            /**
+             * Format: int64
+             * @description 近 7 天新设备登录次数。
+             */
+            newDevices7d: number;
+            /**
+             * Format: int64
+             * @description 活跃会话数（未过期）。
+             */
+            activeSessions: number;
+            /**
+             * Format: int64
+             * @description 有效个人访问令牌数。
+             */
+            activeTokens: number;
+            /**
+             * Format: int64
+             * @description 从未使用过的有效令牌数。
+             */
+            tokensNeverUsed: number;
+            /** @description 未启用 MFA 的超级管理员。 */
+            adminsWithoutMfa: components["schemas"]["AdminWithoutMfaVo"][];
+            /** @description 近期高危事件（最新 20 条）。 */
+            recentHighRisk: components["schemas"]["SecurityEventVo"][];
+            /** @description 审计哈希链校验。 */
+            auditChain: components["schemas"]["ChainVerification"];
+        };
+        /** @description 近期高危安全事件（来自审计日志）。 */
+        SecurityEventVo: {
+            /**
+             * Format: uuid
+             * @description 日志 id。
+             */
+            id: string;
+            /** @description 动作码。 */
+            action: string;
+            /** @description 操作人登录名（系统事件为空）。 */
+            username?: string | null;
+            /** @description 资源类型。 */
+            resourceType: string;
+            /** @description 资源 id。 */
+            resourceId?: string | null;
+            /** @description 结果。 */
+            result: string;
+            /** @description 来源 IP。 */
+            ip?: string | null;
+            /**
+             * Format: date-time
+             * @description 时间。
+             */
+            createdAt: string;
         };
         /** @description 服务器与运行时基础指标。 */
         ServerInfoVo: {
@@ -7528,6 +9208,11 @@ export interface components {
              * @description 过期时间。
              */
             expiresAt: string;
+        };
+        /** @description setup 挑战请求体（策略强制未 enrollment 时使用）。 */
+        SetupChallengeRequest: {
+            /** @description 登录第一段返回的挑战令牌。 */
+            challengeToken: string;
         };
         /** @description 快照清理参数。 */
         SnapshotCleanupQuery: {
@@ -7663,6 +9348,19 @@ export interface components {
              * @description 金额合计（分）。
              */
             amountCents: number;
+        };
+        /** @description 敏感操作二次验证请求（重新输入当前密码）。 */
+        StepUpRequest: {
+            /** @description 当前密码。 */
+            password: string;
+        };
+        /** @description 二次验证结果。 */
+        StepUpResponse: {
+            /**
+             * Format: date-time
+             * @description 验证时刻（UTC）。
+             */
+            steppedUpAt: string;
         };
         /** @description 停留超时的商机。 */
         StuckOpportunity: {
@@ -8053,6 +9751,18 @@ export interface components {
              * @description 创建时间。
              */
             createdAt: string;
+            /** @description 计费币种（3 位代码，默认 CNY）。 */
+            currency: string;
+            /**
+             * Format: int32
+             * @description 每用户每月单价（分）。
+             */
+            pricePerUserMonthCents: number;
+            /**
+             * Format: int32
+             * @description 每 GB 每月单价（分）。
+             */
+            pricePerGbMonthCents: number;
         };
         /** @description 访问令牌视图。 */
         TokenVo: {
@@ -8536,6 +10246,21 @@ export interface components {
              * @description 乐观锁版本号。
              */
             version: number;
+            /**
+             * Format: uuid
+             * @description 绑定的流程定义 id（无流程单级审批为空）。
+             */
+            flowId?: string | null;
+            /**
+             * Format: int32
+             * @description 当前步骤序号（多级审批）。
+             */
+            currentStepNo?: number | null;
+            /**
+             * Format: int32
+             * @description 总步骤数（0 = 单级）。
+             */
+            totalSteps: number;
         };
         /** @description 审批单按状态汇总统计视图（供审批中心看板卡片展示）。 */
         WorkflowStatsVo: {
@@ -8676,6 +10401,349 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_CurrentUser"];
                 };
+            };
+        };
+    };
+    disable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已关闭 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 需要二次验证 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirm_enroll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnrollConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description 已启用 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_EnrollConfirmResponse"];
+                };
+            };
+            /** @description 验证码错误 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirm_enroll_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnrollConfirmSetupRequest"];
+            };
+        };
+        responses: {
+            /** @description 已启用 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_EnrollConfirmResponse"];
+                };
+            };
+            /** @description 挑战无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 验证码错误 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_enroll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 开始设置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_EnrollStartResponse"];
+                };
+            };
+            /** @description 已启用 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_enroll_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description 开始设置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_EnrollStartResponse"];
+                };
+            };
+            /** @description 挑战无效或已过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    regenerate_recovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 新恢复码 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_EnrollConfirmResponse"];
+                };
+            };
+            /** @description 需要二次验证 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description MFA 状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MfaStatusResponse"];
+                };
+            };
+        };
+    };
+    verify_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description 登录成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LoginResponse"];
+                };
+            };
+            /** @description 验证码错误或挑战过期 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    callback: {
+        parameters: {
+            query?: {
+                /** @description 授权码 */
+                code?: string;
+                /** @description state */
+                state?: string;
+                /** @description IdP 错误 */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 跳转站内（成功签发 Cookie / 失败回登录页） */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    login_url: {
+        parameters: {
+            query?: {
+                /** @description 租户编码 */
+                tenant?: string;
+                /** @description 提供方 id */
+                provider?: string;
+                /** @description 登录后站内路径 */
+                redirectAfter?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授权 URL */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LoginUrlResponse"];
+                };
+            };
+        };
+    };
+    list_providers: {
+        parameters: {
+            query?: {
+                /** @description 租户编码 */
+                tenant?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 提供方列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_OidcProviderVo"];
+                };
+            };
+        };
+    };
+    step_up: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpRequest"];
+            };
+        };
+        responses: {
+            /** @description 验证成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_StepUpResponse"];
+                };
+            };
+            /** @description 密码错误或非会话登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数校验失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -9667,6 +11735,26 @@ export interface operations {
             };
         };
     };
+    backfill_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 回填统计 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BackfillStats"];
+                };
+            };
+        };
+    };
     list_items: {
         parameters: {
             query?: {
@@ -9757,6 +11845,115 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_credentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 应用凭据列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_AppCredentialVo"];
+                };
+            };
+        };
+    };
+    create_credential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description 已创建 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CreatedCredentialVo"];
+                };
+            };
+            /** @description 绑定用户不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description appId 已存在 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    disable_credential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 凭据 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已停用 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    rotate_credential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 凭据 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 新令牌（仅一次） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CreatedCredentialVo"];
+                };
             };
         };
     };
@@ -10407,6 +12604,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Vec_String"];
+                };
+            };
+        };
+    };
+    verify_audit_chain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 哈希链校验结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ChainVerification"];
                 };
             };
         };
@@ -11465,6 +13682,224 @@ export interface operations {
             };
         };
     };
+    list_mine: {
+        parameters: {
+            query?: {
+                /** @description 只看未读 */
+                unreadOnly?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 我的通知 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_NotificationVo"];
+                };
+            };
+        };
+    };
+    publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishNotificationRequest"];
+            };
+        };
+        responses: {
+            /** @description 已入队 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NotificationVo"];
+                };
+            };
+        };
+    };
+    mark_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 通知 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已读 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_channels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 渠道列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_NotifyChannelVo"];
+                };
+            };
+        };
+    };
+    save_channel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description 已保存 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NotifyChannelVo"];
+                };
+            };
+        };
+    };
+    list_providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 提供方列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_OidcProviderAdminVo"];
+                };
+            };
+        };
+    };
+    create_provider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveOidcProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description 已创建 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OidcProviderAdminVo"];
+                };
+            };
+            /** @description 名称已存在 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数或发现文档无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_provider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 提供方 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveOidcProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description 已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OidcProviderAdminVo"];
+                };
+            };
+        };
+    };
+    disable_provider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 提供方 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已停用 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     ops_detail: {
         parameters: {
             query?: never;
@@ -11507,6 +13942,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_OpsOverviewVo"];
+                };
+            };
+        };
+    };
+    list_events: {
+        parameters: {
+            query?: {
+                /** @description 状态筛选 */
+                status?: string;
+                /** @description 主题筛选（精确） */
+                topic?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 事件列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_OutboxEventVo"];
+                };
+            };
+        };
+    };
+    publish_event: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishEventRequest"];
+            };
+        };
+        responses: {
+            /** @description 事件已入队 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OutboxEventVo"];
+                };
+            };
+        };
+    };
+    retry_event: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 事件 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已重置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OutboxEventVo"];
                 };
             };
         };
@@ -11918,6 +14425,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ScopePreviewVo"];
+                };
+            };
+        };
+    };
+    security_center: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 安全中心总览 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SecurityCenterVo"];
                 };
             };
         };
@@ -12906,6 +15433,128 @@ export interface operations {
             };
         };
     };
+    list_flows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 流程列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_FlowVo"];
+                };
+            };
+        };
+    };
+    create_flow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFlowRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FlowVo"];
+                };
+            };
+            /** @description 流程编码已存在 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_flow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 流程 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 流程详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FlowVo"];
+                };
+            };
+        };
+    };
+    update_flow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 流程 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFlowRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FlowVo"];
+                };
+            };
+            /** @description 流程不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_requests: {
         parameters: {
             query?: {
@@ -13049,6 +15698,29 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_request_steps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 审批单 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 步骤列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_RequestStepVo"];
+                };
             };
         };
     };

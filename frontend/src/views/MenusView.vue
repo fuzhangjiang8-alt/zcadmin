@@ -124,7 +124,7 @@ const queryClient = useQueryClient();
 
 const query = useQuery({
   queryKey: ['menus-all'],
-  queryFn: () => http.get<MenuRow[]>('/api/system/menus/all'),
+  queryFn: ({ signal }) => http.get<MenuRow[]>('/api/system/menus/all', signal),
 });
 const rows = computed(() => query.data.value ?? []);
 const loading = computed(() => query.isFetching.value);

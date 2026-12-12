@@ -106,10 +106,7 @@ interface PostVo {
   remark: string | null;
 }
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+import type { PageResult } from '../types/page';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -120,10 +117,10 @@ const size = ref(20);
 
 const query = useQuery({
   queryKey: computed(() => ['posts', page.value, size.value, keyword.value] as const),
-  queryFn: async () => {
+  queryFn: async ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
-    return http.get<PageResult<PostVo>>(`/api/system/posts?${params.toString()}`);
+    return http.get<PageResult<PostVo>>(`/api/system/posts?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });

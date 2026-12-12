@@ -45,6 +45,10 @@ pub fn definitions() -> Vec<kernel::plugin::PermissionDef> {
             name: "客户导入",
         },
         PermissionDef {
+            code: "crm:customer:view_sensitive",
+            name: "查看客户及联系人敏感字段（手机号/邮箱明文）",
+        },
+        PermissionDef {
             code: "crm:contact:list",
             name: "联系人查询",
         },
@@ -156,6 +160,9 @@ pub const CUSTOMER_IMPORT: &str = "crm:customer:import";
 
 /// `crm:customer:list`
 pub const CUSTOMER_LIST: &str = "crm:customer:list";
+
+/// `crm:customer:view_sensitive`
+pub const CUSTOMER_VIEW_SENSITIVE: &str = "crm:customer:view_sensitive";
 
 /// `crm:opportunity:add`
 pub const OPPORTUNITY_ADD: &str = "crm:opportunity:add";

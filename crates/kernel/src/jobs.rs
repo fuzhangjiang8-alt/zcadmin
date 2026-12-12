@@ -19,6 +19,8 @@ const LOCK_TENANT_USAGE: i64 = 0x7A63_0004;
 const LOCK_TENANT_BILL: i64 = 0x7A63_0005;
 const LOCK_TENANT_OVERDUE: i64 = 0x7A63_0006;
 const LOCK_COLLECTION_REMIND: i64 = 0x7A63_0007;
+const LOCK_SECRET_REWRAP: i64 = 0x7A63_0008;
+const LOCK_OUTBOX: i64 = 0x7A63_0009;
 
 /// 尝试获取 PostgreSQL 会话级咨询锁并执行任务，区分正常锁竞争和数据库故障。
 async fn try_with_leader_lock<F, Fut>(pool: &sqlx::PgPool, lock_id: i64, task: F)
@@ -106,6 +108,32 @@ pub fn spawn(state: AppState, config: &Config) {
         }
     });
 
+    // Outbox 投递：30 秒一轮（独立选主锁，与审计告警轮次互不阻塞）。
+    let outbox_pool = state.db.clone();
+    let outbox_crypto = state.crypto.clone();
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(30));
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            let pool = outbox_pool.clone();
+            let crypto = outbox_crypto.clone();
+            try_with_leader_lock(&outbox_pool, LOCK_OUTBOX, || async move {
+                match crate::outbox::dispatch_pending(&pool).await {
+                    Ok(n) if n > 0 => tracing::info!(published = n, "Outbox 事件已投递"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!(error = %e, "Outbox 投递失败"),
+                }
+                match crate::notify::dispatch_pending(&pool, &crypto).await {
+                    Ok(n) if n > 0 => tracing::info!(sent = n, "通知已投递"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!(error = %e, "通知投递失败"),
+                }
+            })
+            .await;
+        }
+    });
+
     spawn_daily_maintenance(&state, config);
     crate::telemetry::spawn_worker(state);
     tracing::info!("后台任务已启动（含 PostgreSQL advisory lock 多实例防重与异步探针）");
@@ -130,6 +158,38 @@ fn spawn_daily_maintenance(state: &AppState, config: &Config) {
                     }
                     Ok(_) => {}
                     Err(e) => tracing::warn!(error = %e, "删除过期审计分区失败"),
+                }
+                match crate::audit_chain::backfill_all(&pool).await {
+                    Ok(s) if s.rewrapped > 0 => {
+                        tracing::info!(rewrapped = s.rewrapped, "审计哈希链回填完成")
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!(error = %e, "审计哈希链回填失败"),
+                }
+            })
+            .await;
+            tokio::time::sleep(day).await;
+        }
+    });
+
+    // 机密字段回填/轮换：遗留明文与旧版本密钥密文重加密为当前主密钥（幂等，每日一次）。
+    let rewrap_pool = state.db.clone();
+    let rewrap_crypto = state.crypto.clone();
+    tokio::spawn(async move {
+        loop {
+            let pool = rewrap_pool.clone();
+            let crypto = rewrap_crypto.clone();
+            try_with_leader_lock(&rewrap_pool, LOCK_SECRET_REWRAP, || async move {
+                match crate::secret_rewrap::rewrap_all(&pool, &crypto).await {
+                    Ok(s) if s.rewrapped > 0 || s.failed > 0 => {
+                        tracing::info!(
+                            rewrapped = s.rewrapped,
+                            failed = s.failed,
+                            "机密字段回填完成"
+                        )
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!(error = %e, "机密字段回填失败"),
                 }
             })
             .await;

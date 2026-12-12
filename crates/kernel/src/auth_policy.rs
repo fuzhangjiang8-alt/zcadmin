@@ -56,7 +56,7 @@ pub(crate) async fn record_new_device_if_changed(
     user_id: Uuid,
     client_ip: Option<&str>,
     user_agent: Option<&str>,
-) -> Result<(), crate::error::AppError> {
+) -> Result<bool, crate::error::AppError> {
     let previous_login: Option<(Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT host(ip), user_agent FROM sys.sys_audit_log
          WHERE tenant_id = $1 AND user_id = $2 AND action = 'auth.login.success'
@@ -81,5 +81,5 @@ pub(crate) async fn record_new_device_if_changed(
         .execute(&mut *conn)
         .await?;
     }
-    Ok(())
+    Ok(new_device)
 }

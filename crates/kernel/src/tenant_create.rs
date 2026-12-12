@@ -190,5 +190,9 @@ async fn create_tenant(
         max_storage_bytes,
         storage_used: 0,
         created_at: Utc::now(),
+        // 新租户计费默认值与迁移 0059 列默认一致（CNY、单价 0）。
+        currency: "CNY".into(),
+        price_per_user_month_cents: 0,
+        price_per_gb_month_cents: 0,
     }))
 }

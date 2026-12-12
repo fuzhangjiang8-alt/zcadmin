@@ -37,11 +37,14 @@
 // =============================================================================
 // 站内通知气泡
 //
-// 未读数每 30 秒轮询一次（简单够用）；通知失败不影响主流程。
+// 未读数走 vue-query 轮询（30 秒）；列表打开时才请求。已读写入成功后同时
+// 失效气泡列表、通知页列表与未读计数，避免两处已读状态互相陈旧。
+// 查询失败不影响主流程（不弹错误提示，与原行为一致）。
 // =============================================================================
 
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { http } from '../../api/client';
 
 interface NoticeVo {
@@ -54,63 +57,55 @@ interface NoticeVo {
 }
 
 const { t } = useI18n();
+const queryClient = useQueryClient();
 const open = ref(false);
-const loading = ref(false);
-const unread = ref(0);
-const notices = ref<NoticeVo[]>([]);
-let timer: number | undefined;
 
-async function loadUnread(): Promise<void> {
-  try {
-    const r = await http.get<{ count: number }>('/api/system/notices/unread-count');
-    unread.value = r.count;
-  } catch {
-    // 通知失败不影响主流程
-  }
-}
+/** 未读计数：全局轮询 30 秒，失败不提示（重试交给下一轮）。 */
+const unreadQuery = useQuery({
+  queryKey: ['notice-unread-count'],
+  queryFn: ({ signal }) => http.get<{ count: number }>('/api/system/notices/unread-count', signal),
+  refetchInterval: 30_000,
+  retry: false,
+});
+const unread = computed(() => unreadQuery.data.value?.count ?? 0);
 
-async function loadNotices(): Promise<void> {
-  loading.value = true;
-  try {
-    const r = await http.get<{ data: NoticeVo[] }>('/api/system/notices?page=1&size=10');
-    notices.value = r.data;
-  } finally {
-    loading.value = false;
-  }
-}
+/** 气泡内列表：仅打开时请求，key 与通知页列表区分（参数不同）。 */
+const listQuery = useQuery({
+  queryKey: ['notice-popover'],
+  queryFn: ({ signal }) =>
+    http.get<{ data: NoticeVo[] }>('/api/system/notices?page=1&size=10', signal),
+  enabled: open,
+});
+const notices = computed(() => listQuery.data.value?.data ?? []);
+const loading = computed(() => listQuery.isFetching.value);
 
 function onOpen(value: boolean): void {
-  if (value) void loadNotices();
+  open.value = value;
 }
 
-async function readOne(n: NoticeVo): Promise<void> {
-  if (n.isRead) return;
-  try {
-    await http.post(`/api/system/notices/${n.id}/read`);
-    n.isRead = true;
-    unread.value = Math.max(0, unread.value - 1);
-  } catch {
-    // 忽略单条失败
-  }
+/** 已读后同步失效三处数据源（气泡列表/通知页/未读数）。 */
+function invalidateNoticeQueries(): void {
+  void queryClient.invalidateQueries({ queryKey: ['notice-popover'] });
+  void queryClient.invalidateQueries({ queryKey: ['notices'] });
+  void queryClient.invalidateQueries({ queryKey: ['notice-unread-count'] });
 }
 
-async function readAll(): Promise<void> {
-  try {
-    await http.post('/api/system/notices/read-all');
-    notices.value.forEach((n) => (n.isRead = true));
-    unread.value = 0;
-  } catch {
-    // 忽略
-  }
-}
-
-onMounted(() => {
-  void loadUnread();
-  timer = window.setInterval(loadUnread, 30_000);
+const readOneMutation = useMutation({
+  mutationFn: (id: string) => http.post(`/api/system/notices/${id}/read`),
+  onSuccess: invalidateNoticeQueries,
 });
-onUnmounted(() => {
-  if (timer) window.clearInterval(timer);
+const readAllMutation = useMutation({
+  mutationFn: () => http.post('/api/system/notices/read-all'),
+  onSuccess: invalidateNoticeQueries,
 });
+
+function readOne(n: NoticeVo): void {
+  if (!n.isRead) readOneMutation.mutate(n.id);
+}
+
+function readAll(): void {
+  readAllMutation.mutate();
+}
 </script>
 
 <style scoped>

@@ -37,21 +37,36 @@ pub async fn create(
     Json(req): Json<CreateContactRequest>,
 ) -> ApiResult<ContactVo> {
     crate::perm::require(&user, crate::perm::CONTACT_ADD)?;
+    crate::sensitive::reject_masked(req.phone.as_deref(), req.email.as_deref())?;
     // 父实体必须可见：否则可以把联系人挂到别部门/别租户的客户上（写侧 IDOR）
     crate::api::ensure_customer_visible(&mut tx, &user, req.customer_id).await?;
+    let id = Uuid::now_v7();
+    let sealed = crate::sensitive::seal_fields(
+        &state.crypto,
+        user.tenant_id,
+        "contact",
+        id,
+        req.phone.as_deref(),
+        req.email.as_deref(),
+    )?;
     let sql = r#"
-        INSERT INTO crm.contact (id, tenant_id, customer_id, name, phone, email, is_primary, owner_id, dept_id, created_by)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-        RETURNING id, customer_id, name, phone, email, is_primary, owner_id, dept_id, created_at, updated_at
+        INSERT INTO crm.contact
+            (id, tenant_id, customer_id, name, phone_enc, email_enc, phone_blind, email_blind,
+             is_primary, owner_id, dept_id, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $10)
+        RETURNING id, customer_id, name, phone, phone_enc, phone_blind, email, email_enc, email_blind,
+                  is_primary, owner_id, dept_id, created_at, updated_at
     "#;
 
-    let vo = sqlx::query_as::<_, ContactVo>(sql)
-        .bind(Uuid::now_v7())
+    let vo = sqlx::query_as::<_, crate::sensitive::ContactRow>(sql)
+        .bind(id)
         .bind(user.tenant_id)
         .bind(req.customer_id)
         .bind(req.name)
-        .bind(req.phone)
-        .bind(req.email)
+        .bind(&sealed.phone_enc)
+        .bind(&sealed.email_enc)
+        .bind(&sealed.phone_blind)
+        .bind(&sealed.email_blind)
         .bind(req.is_primary)
         .bind(user.user_id)
         .bind(user.dept_id)
@@ -70,7 +85,11 @@ pub async fn create(
         Some(serde_json::json!({ "name": vo.name })),
     )
     .await;
-    Ok(ApiResponse::new(vo))
+    Ok(ApiResponse::new(crate::sensitive::contact_from_row(
+        &state.crypto,
+        &user,
+        vo,
+    )?))
 }
 
 /// 更新。
@@ -90,36 +109,49 @@ pub async fn update(
     Json(req): Json<UpdateContactRequest>,
 ) -> ApiResult<ContactVo> {
     crate::perm::require(&user, crate::perm::CONTACT_EDIT)?;
+    crate::sensitive::reject_masked(req.phone.as_deref(), req.email.as_deref())?;
     if let Some(customer_id) = req.customer_id {
         crate::api::ensure_customer_visible(&mut tx, &user, customer_id).await?;
     }
     let before = kernel::audit::snapshot(&mut tx, "crm.contact", id, user.tenant_id).await?;
+    let sealed = crate::sensitive::seal_fields(
+        &state.crypto,
+        user.tenant_id,
+        "contact",
+        id,
+        req.phone.as_deref(),
+        req.email.as_deref(),
+    )?;
     let sql = r#"
         UPDATE crm.contact t SET
             customer_id = COALESCE($4, t.customer_id),
             name = COALESCE($5, t.name),
-            phone = COALESCE($6, t.phone),
-            email = COALESCE($7, t.email),
-            is_primary = COALESCE($8, t.is_primary),
+            phone_enc = COALESCE($6, t.phone_enc),
+            phone_blind = COALESCE($7, t.phone_blind),
+            email_enc = COALESCE($8, t.email_enc),
+            email_blind = COALESCE($9, t.email_blind),
+            phone = CASE WHEN $6 IS NOT NULL THEN NULL ELSE t.phone END,
+            email = CASE WHEN $8 IS NOT NULL THEN NULL ELSE t.email END,
+            is_primary = COALESCE($10, t.is_primary),
             updated_at = now(),
             updated_by = $3,
             version = t.version + 1
         WHERE t.id = $1 AND t.tenant_id = $2 AND t.deleted_at IS NULL
-        
+
           AND (
-                $9 LIKE '%all%'
-             OR ($9 LIKE '%self%' AND t.owner_id = $10)
-             OR ($9 LIKE '%dept%' AND t.dept_id = $11)
-             OR ($9 LIKE '%custom%' AND t.dept_id IN (
+                $11 LIKE '%all%'
+             OR ($11 LIKE '%self%' AND t.owner_id = $12)
+             OR ($11 LIKE '%dept%' AND t.dept_id = $13)
+             OR ($11 LIKE '%custom%' AND t.dept_id IN (
                     SELECT rd.dept_id
                     FROM sys.sys_role_dept rd
                     JOIN sys.sys_user_role ur ON ur.role_id = rd.role_id
-                    WHERE ur.user_id = $10
+                    WHERE ur.user_id = $12
                       AND rd.tenant_id = current_setting('app.tenant_id')::uuid
                 ))
-OR ($9 LIKE '%child%' AND t.dept_id IN (
+OR ($11 LIKE '%child%' AND t.dept_id IN (
                     WITH RECURSIVE sub AS (
-                        SELECT id FROM sys.sys_dept WHERE id = $11
+                        SELECT id FROM sys.sys_dept WHERE id = $13
                         UNION ALL
                         SELECT d.id FROM sys.sys_dept d JOIN sub ON d.parent_id = sub.id
                     )
@@ -127,17 +159,20 @@ OR ($9 LIKE '%child%' AND t.dept_id IN (
                 ))
           )
 
-        RETURNING id, customer_id, name, phone, email, is_primary, owner_id, dept_id, created_at, updated_at
+        RETURNING id, customer_id, name, phone, phone_enc, phone_blind, email, email_enc, email_blind,
+                  is_primary, owner_id, dept_id, created_at, updated_at
     "#;
 
-    let vo = sqlx::query_as::<_, ContactVo>(sql)
+    let vo = sqlx::query_as::<_, crate::sensitive::ContactRow>(sql)
         .bind(id)
         .bind(user.tenant_id)
         .bind(user.user_id)
         .bind(req.customer_id)
         .bind(req.name)
-        .bind(req.phone)
-        .bind(req.email)
+        .bind(&sealed.phone_enc)
+        .bind(&sealed.phone_blind)
+        .bind(&sealed.email_enc)
+        .bind(&sealed.email_blind)
         .bind(req.is_primary)
         .bind(&user.data_scope)
         .bind(user.user_id)
@@ -159,7 +194,11 @@ OR ($9 LIKE '%child%' AND t.dept_id IN (
         Some(serde_json::json!({ "before": before, "after": after })),
     )
     .await;
-    Ok(ApiResponse::new(vo))
+    Ok(ApiResponse::new(crate::sensitive::contact_from_row(
+        &state.crypto,
+        &user,
+        vo,
+    )?))
 }
 
 /// 删除（软删）。

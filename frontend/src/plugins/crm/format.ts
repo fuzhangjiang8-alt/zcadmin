@@ -7,11 +7,17 @@ export function formatAmount(cents: number): string {
   return `¥${(cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;
 }
 
-/** 商机阶段中文名。 */
-export function stageLabel(stage: string): string {
-  return (
-    { initial: '初步接触', proposal: '方案/报价', negotiation: '谈判', won: '赢单', lost: '输单' }[
-      stage
-    ] ?? stage
-  );
+/** 商机阶段枚举 → i18n 键；未知阶段原样返回（便于发现后端新增枚举）。 */
+const STAGE_KEYS: Record<string, string> = {
+  initial: 'crm.stageInitial',
+  proposal: 'crm.stageProposal',
+  negotiation: 'crm.stageNegotiation',
+  won: 'crm.stageWon',
+  lost: 'crm.stageLost',
+};
+
+/** 商机阶段展示文案：t 为 vue-i18n 的 t 函数（保持纯函数可测）。 */
+export function stageLabel(stage: string, t: (key: string) => string): string {
+  const key = STAGE_KEYS[stage];
+  return key ? t(key) : stage;
 }

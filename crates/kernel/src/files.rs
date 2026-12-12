@@ -83,7 +83,9 @@ pub fn routes() -> Router<AppState> {
             // 只挂在上传路由上：全局 DefaultBodyLimit（2MB）其余接口继续生效，
             // 否则任何接口都能收 25MB 请求体，形成内存放大攻击面。
             // 并发由 handler 内的 [`upload_permits`] 许可池收口（见 `upload_file`）。
-            post(upload_file).layer(DefaultBodyLimit::max(25 * 1024 * 1024)),
+            post(upload_file)
+                .layer(DefaultBodyLimit::max(25 * 1024 * 1024))
+                .layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
         )
         .merge(crate::files_read::router())
 }
@@ -173,10 +175,6 @@ async fn upload_file(
         let Some(file_name) = field.file_name().map(|s| s.to_string()) else {
             continue;
         };
-        let mime = field
-            .content_type()
-            .unwrap_or("application/octet-stream")
-            .to_string();
         let data = field
             .bytes()
             .await
@@ -188,7 +186,10 @@ async fn upload_file(
                 max / 1024 / 1024
             )));
         }
-        picked = Some((file_name, mime, data));
+        // 类型白名单 + 魔数一致性；MIME 由服务端按扩展名决定，不信任客户端 Content-Type。
+        let validated =
+            crate::file_policy::validate_upload(&file_name, &data).map_err(AppError::Validation)?;
+        picked = Some((file_name, validated.mime.to_string(), data));
         break;
     }
 

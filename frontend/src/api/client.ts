@@ -26,6 +26,8 @@ interface ProblemDetails {
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
+  /** 服务端 Retry-After（秒）；429/503 时有值，供调用方退避而不是立即重试。 */
+  readonly retryAfter?: number;
 
   /** 保留 HTTP 状态和机器码，供页面决定提示或跳转。 */
   constructor(
@@ -35,12 +37,40 @@ export class ApiError extends Error {
     message: string,
     /** HTTP 状态码 */
     status: number,
+    /** Retry-After 秒数（可选） */
+    retryAfter?: number,
   ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
+    this.retryAfter = retryAfter;
   }
+}
+
+/** 解析 Retry-After 头（秒数形式；HTTP-date 形式由浏览器 fetch 归一为字符串，此处只处理秒数）。 */
+function parseRetryAfter(response: Response): number | undefined {
+  const raw = response.headers.get('retry-after');
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
+}
+
+/** problem+json 的 detail/title/code 宽松读取（payload 未知形状时回退到状态码）。 */
+function problemFields(payload: unknown): ProblemDetails {
+  return payload && typeof payload === 'object' ? (payload as ProblemDetails) : {};
+}
+
+/** 错误响应统一转 ApiError（JSON 错误与下载错误共用，避免各页面重复解析）。 */
+function toApiError(response: Response, payload: unknown): ApiError {
+  const problem = problemFields(payload);
+  return new ApiError(
+    typeof problem.code === 'string' ? problem.code : 'sys.internal.unexpected',
+    typeof problem.detail === 'string' ? problem.detail
+      : typeof problem.title === 'string' ? problem.title : `HTTP ${response.status}`,
+    response.status,
+    parseRetryAfter(response),
+  );
 }
 
 /** 发起 Cookie 请求；代理错误和异常响应均保留 HTTP 状态，不向页面泄漏 HTML。 */
@@ -70,13 +100,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   }
 
   if (!response.ok) {
-    const problem = (payload && typeof payload === 'object' ? payload : {}) as ProblemDetails;
-    throw new ApiError(
-      typeof problem.code === 'string' ? problem.code : 'sys.internal.unexpected',
-      typeof problem.detail === 'string' ? problem.detail
-        : typeof problem.title === 'string' ? problem.title : `HTTP ${response.status}`,
-      response.status,
-    );
+    throw toApiError(response, payload);
   }
 
   if (!payload || typeof payload !== 'object' || !Object.hasOwn(payload, 'data')) {
@@ -85,14 +109,40 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   return (payload as ApiResponse<T>).data;
 }
 
-/** 便捷方法。 */
+/** multipart 上传（FormData 交浏览器生成 boundary）；成功返回解包后的 data。 */
+async function upload<T>(path: string, formData: FormData, signal?: AbortSignal): Promise<T> {
+  return request<T>(path, { method: 'POST', body: formData, signal });
+}
+
+/**
+ * POST JSON 并下载二进制响应（导出错误报告等）。
+ * 失败时按 problem+json 转 ApiError（保留 detail），成功返回 Blob 交调用方保存。
+ */
+async function downloadBlob(path: string, body?: unknown, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetch(path, {
+    method: 'POST',
+    credentials: 'include',
+    signal,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const payload: unknown = await response.json().catch(() => null);
+    throw toApiError(response, payload);
+  }
+  return response.blob();
+}
+
+/** 便捷方法。写方法均可选带 AbortSignal（vue-query mutation/组件卸载时可取消）。 */
 export const http = {
   get: <T>(path: string, signal?: AbortSignal) => request<T>(path, { signal }),
-  post: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) }),
-  put: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'PUT', body: body === undefined ? undefined : JSON.stringify(body) }),
-  patch: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'PATCH', body: body === undefined ? undefined : JSON.stringify(body) }),
-  delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  post: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
+    request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body), signal }),
+  put: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
+    request<T>(path, { method: 'PUT', body: body === undefined ? undefined : JSON.stringify(body), signal }),
+  patch: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
+    request<T>(path, { method: 'PATCH', body: body === undefined ? undefined : JSON.stringify(body), signal }),
+  delete: <T>(path: string, signal?: AbortSignal) => request<T>(path, { method: 'DELETE', signal }),
+  upload,
+  downloadBlob,
 };

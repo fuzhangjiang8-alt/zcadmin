@@ -199,6 +199,22 @@ async fn update_audit_webhook(
             .await
             .map_err(AppError::Validation)?;
     }
+    // 签名密钥加密后入库（ADR-0010）；AAD 绑定租户与列，密文无法被搬到别处。
+    let sealed_secret = match req.secret.as_deref() {
+        Some(s) => Some(
+            crate::secret_field::seal_value(
+                &state.crypto,
+                s,
+                &crate::secret_field::aad(
+                    user.tenant_id,
+                    "sys_audit_webhook.secret",
+                    user.tenant_id,
+                ),
+            )
+            .map_err(|e| AppError::Internal(e.into()))?,
+        ),
+        None => None,
+    };
     let (has_secret, payload_template): (bool, Option<String>) = sqlx::query_as(
         r#"
         INSERT INTO sys.sys_audit_webhook
@@ -216,7 +232,7 @@ async fn update_audit_webhook(
     )
     .bind(user.tenant_id)
     .bind(&req.url)
-    .bind(&req.secret)
+    .bind(&sealed_secret)
     .bind(req.enabled)
     .bind(&req.payload_template)
     .bind(user.user_id)

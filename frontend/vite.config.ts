@@ -31,16 +31,17 @@ export default defineConfig({
     // 生产构建输出目录；后续会由 rust-embed 内嵌进单二进制
     outDir: 'dist',
     sourcemap: false,
-    // antd 是单一 vendor 块（约 1MB，gzip ≈ 300KB），独立缓存；
-    // 阈值略高于它，真正出现异常膨胀时仍会告警。
+    // antd 核心与 icons-vue 分别独立缓存（icons 约百 KB，且极少随页面变化）。
+    // 保留合理告警阈值（1100KB），避免真正出现异常膨胀时被掩盖。
     chunkSizeWarningLimit: 1100,
     rollupOptions: {
       output: {
         // 第三方库单独成块：它们很少变化，可以被浏览器长期缓存。
-        // 业务代码改动时不需要重新下载 1MB 的组件库。
+        // 业务代码改动时不需要重新下载组件库或图标包。
         manualChunks: {
           vue: ['vue', 'vue-router', 'vue-i18n', '@tanstack/vue-query'],
           antd: ['ant-design-vue'],
+          icons: ['@ant-design/icons-vue'],
         },
       },
     },

@@ -18,7 +18,7 @@
       <a-table v-bind="TABLE_PROPS" :columns="columns" :data-source="roles" :loading="loading" row-key="id" :pagination="pagination">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'dataScope'">
-            <a-tag :color="scopeColor(record.dataScope)">{{ scopeText(record.dataScope) }}</a-tag>
+            <a-tag :color="scopeColor(record.dataScope)">{{ scopeText(record.dataScope, t) }}</a-tag>
           </template>
           <template v-else-if="column.key === 'isSystem'">
             <a-tag v-if="record.isSystem" color="gold">{{ t('roles.system') }}</a-tag>
@@ -96,15 +96,15 @@ const keyword = ref('');
 
 const rolesQuery = useQuery({
   queryKey: computed(() => ['roles', keyword.value] as const),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const trimmed = keyword.value.trim();
     const qs = trimmed ? `?keyword=${encodeURIComponent(trimmed)}` : '';
-    return http.get<RoleVo[]>(`/api/system/roles${qs}`);
+    return http.get<RoleVo[]>(`/api/system/roles${qs}`, signal);
   },
 });
 const permissionsQuery = useQuery({
   queryKey: ['permissions'],
-  queryFn: () => http.get<PermissionVo[]>('/api/system/permissions'),
+  queryFn: ({ signal }) => http.get<PermissionVo[]>('/api/system/permissions', signal),
 });
 const roles = computed(() => rolesQuery.data.value ?? []);
 const permissions = computed(() => permissionsQuery.data.value ?? []);

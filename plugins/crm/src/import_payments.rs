@@ -48,9 +48,12 @@ pub fn payments<'a>(
                     continue;
                 }
             };
-            let paid_at = match NaiveDate::parse_from_str(&paid_text, "%Y-%m-%d") {
-                Ok(d) => Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap()),
-                Err(_) => {
+            let paid_at = match NaiveDate::parse_from_str(&paid_text, "%Y-%m-%d")
+                .ok()
+                .and_then(|d| d.and_hms_opt(0, 0, 0))
+            {
+                Some(dt) => Utc.from_utc_datetime(&dt),
+                None => {
                     failed += 1;
                     if errors.len() < 50 {
                         errors.push(format!("第 {line} 行: 回款时间格式应为 YYYY-MM-DD"));

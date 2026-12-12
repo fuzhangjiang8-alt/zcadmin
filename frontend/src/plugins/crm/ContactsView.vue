@@ -124,10 +124,7 @@ interface CustomerVo {
   name: string;
 }
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+import type { PageResult } from '../../types/page';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -139,10 +136,10 @@ const customers = ref<CustomerVo[]>([]);
 
 const query = useQuery({
   queryKey: computed(() => ['crm-contacts', page.value, size.value, keyword.value] as const),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
-    return http.get<PageResult<ContactVo>>(`/api/crm/contacts?${params.toString()}`);
+    return http.get<PageResult<ContactVo>>(`/api/crm/contacts?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });
@@ -197,6 +194,10 @@ function onTableChange(pagination: TablePaginationConfig): void {
 // ---- 新建 / 编辑 ----
 const editOpen = ref(false);
 const submitting = ref(false);
+/** 值是否为后端脱敏产物（含 *）；真实手机号/邮箱不会包含 *。 */
+function isMasked(value: string | null): boolean {
+  return value !== null && value.includes('*');
+}
 const editing = ref<ContactVo | null>(null);
 const formRef = ref<FormInstance>();
 const form = reactive({
@@ -224,8 +225,10 @@ function openEdit(record: ContactVo): void {
   Object.assign(form, {
     customerId: record.customerId,
     name: record.name,
-    phone: record.phone ?? '',
-    email: record.email ?? '',
+    // 没有「查看敏感字段」权限时后端返回打码值；回显并提交会被拒（也防止覆盖真实号码），
+    // 因此留空：留空 = 不修改。
+    phone: isMasked(record.phone) ? '' : (record.phone ?? ''),
+    email: isMasked(record.email) ? '' : (record.email ?? ''),
     isPrimary: record.isPrimary,
   });
   editOpen.value = true;
@@ -240,10 +243,13 @@ async function submit(): Promise<void> {
   submitting.value = true;
   try {
     if (editing.value) {
+      // 编辑时：打码字段留空则不提交（undefined 被 JSON 省略），后端保持原值。
+      const maskedPhone = isMasked(editing.value.phone);
+      const maskedEmail = isMasked(editing.value.email);
       await http.patch<ContactVo>(`/api/crm/contacts/${editing.value.id}`, {
         name: form.name.trim(),
-        phone: form.phone.trim() || null,
-        email: form.email.trim() || null,
+        phone: maskedPhone && !form.phone.trim() ? undefined : form.phone.trim() || null,
+        email: maskedEmail && !form.email.trim() ? undefined : form.email.trim() || null,
         isPrimary: form.isPrimary,
       });
     } else {

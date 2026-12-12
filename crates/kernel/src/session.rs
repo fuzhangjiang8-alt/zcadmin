@@ -6,40 +6,16 @@
 
 mod cache;
 mod create;
+mod types;
+
+pub use types::Session;
+
+use types::SessionRow;
 
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
-
-/// 会话数据。
-#[derive(Debug, Clone)]
-pub struct Session {
-    /// 会话 id（用于在线会话管理，不暴露令牌）。
-    pub id: Uuid,
-    /// 用户唯一标识。
-    pub user_id: Uuid,
-    /// 用户所属租户。
-    pub tenant_id: Uuid,
-    /// 用户所属部门（可空）。
-    pub dept_id: Option<Uuid>,
-    /// 登录来源 IP。
-    pub ip: Option<String>,
-    /// 登录 User-Agent。
-    pub user_agent: Option<String>,
-    /// 数据范围：all / dept_and_child / dept / self。
-    pub data_scope: String,
-    /// 登录名。
-    pub username: String,
-    /// 权限点集合；`["*"]` 表示超级管理员。
-    pub permissions: Vec<String>,
-    /// 过期时间（UTC）。
-    pub expires_at: DateTime<Utc>,
-    /// 创建时间（UTC）。
-    pub created_at: DateTime<Utc>,
-    /// 是否必须先修改密码。
-    pub must_change_password: bool,
-}
 
 /// 数据库会话存储（`sys.sys_session`）。
 ///
@@ -51,6 +27,8 @@ const SESSION_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(30
 #[derive(Clone)]
 pub struct SessionStore {
     pool: sqlx::PgPool,
+    /// 空闲超时（秒）；0 表示仅绝对过期。由 AppState 按配置注入，手工构造默认 0。
+    idle_timeout_secs: i64,
     /// 本实例缓存由代次保护，防止失效与数据库回填交错时复活旧会话。
     cache: Arc<cache::SessionCache>,
 }
@@ -60,8 +38,27 @@ impl SessionStore {
     pub fn new(pool: sqlx::PgPool) -> Self {
         Self {
             pool,
+            idle_timeout_secs: 0,
             cache: Arc::new(cache::SessionCache::default()),
         }
+    }
+
+    /// 按配置构造（空闲超时秒数；<=0 表示关闭）。
+    pub fn with_idle_timeout(pool: sqlx::PgPool, idle_timeout_secs: i64) -> Self {
+        Self {
+            pool,
+            idle_timeout_secs: idle_timeout_secs.max(0),
+            cache: Arc::new(cache::SessionCache::default()),
+        }
+    }
+
+    /// 会话是否已超过空闲上限。
+    pub fn is_idle_expired(&self, session: &Session, now: DateTime<Utc>) -> bool {
+        self.idle_timeout_secs > 0
+            && now
+                .signed_duration_since(session.last_seen_at)
+                .num_seconds()
+                > self.idle_timeout_secs
     }
 
     /// 清空本实例缓存；跨实例撤销受 30 秒 TTL 约束。
@@ -86,20 +83,27 @@ impl SessionStore {
         let key = Self::hash_token(token);
         let (generation, cached) = self.cache.get(&key);
         if let Some(session) = cached {
-            metrics::counter!("session_cache_hits_total").increment(1);
-            return Ok(Some(session));
+            if !self.is_idle_expired(&session, Utc::now()) {
+                metrics::counter!("session_cache_hits_total").increment(1);
+                return Ok(Some(session));
+            }
+            // 缓存里的 last_seen 最多滞后一个缓存 TTL；已判定空闲过期直接回源确认（大概率无行）。
         }
 
         metrics::counter!("session_cache_misses_total").increment(1);
+        // 原子「校验 + 续期」：空闲已超限时更新 0 行返回 None，正常时把 last_seen 推到现在。
         let row: Option<SessionRow> = sqlx::query_as(
             r#"
-            SELECT id, tenant_id, user_id, dept_id, data_scope, username, permissions,
-                   created_at, expires_at, host(ip) AS ip, user_agent, must_change_password
-            FROM sys.sys_session
+            UPDATE sys.sys_session SET last_seen_at = now()
             WHERE token_hash = $1 AND expires_at > now()
+              AND ($2 <= 0 OR last_seen_at > now() - make_interval(secs => $2::int))
+            RETURNING id, tenant_id, user_id, dept_id, data_scope, username, permissions,
+                      created_at, expires_at, host(ip) AS ip, user_agent, must_change_password,
+                      last_seen_at, authenticated_at, stepped_up_at
             "#,
         )
         .bind(&key)
+        .bind(self.idle_timeout_secs)
         .fetch_optional(&self.pool)
         .await?;
         let session: Option<Session> = row.map(Into::into);
@@ -114,13 +118,16 @@ impl SessionStore {
         let rows: Vec<SessionRow> = sqlx::query_as(
             r#"
             SELECT id, tenant_id, user_id, dept_id, data_scope, username, permissions,
-                   created_at, expires_at, host(ip) AS ip, user_agent, must_change_password
+                   created_at, expires_at, host(ip) AS ip, user_agent, must_change_password,
+                   last_seen_at, authenticated_at, stepped_up_at
             FROM sys.sys_session
             WHERE tenant_id = $1 AND expires_at > now()
+              AND ($2 <= 0 OR last_seen_at > now() - make_interval(secs => $2::int))
             ORDER BY created_at DESC
             "#,
         )
         .bind(tenant_id)
+        .bind(self.idle_timeout_secs)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().map(Into::into).collect())
@@ -202,49 +209,36 @@ impl SessionStore {
         Ok(())
     }
 
-    /// 清理已过期会话；返回删除行数。
+    /// 记录敏感操作二次验证：更新 stepped_up_at 与 last_seen_at，返回新的验证时刻。
+    pub async fn step_up(
+        &self,
+        tenant_id: Uuid,
+        session_id: Uuid,
+    ) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
+        let stepped: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "UPDATE sys.sys_session SET stepped_up_at = now(), last_seen_at = now() \
+             WHERE tenant_id = $1 AND id = $2 AND expires_at > now() RETURNING stepped_up_at",
+        )
+        .bind(tenant_id)
+        .bind(session_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        self.invalidate_cache();
+        Ok(stepped)
+    }
+
+    /// 清理已过期（含空闲超时）会话；返回删除行数。
     pub async fn purge_expired(&self) -> Result<u64, sqlx::Error> {
-        let result = sqlx::query("DELETE FROM sys.sys_session WHERE expires_at <= now()")
-            .execute(&self.pool)
-            .await?;
+        let result = sqlx::query(
+            "DELETE FROM sys.sys_session WHERE expires_at <= now() \
+             OR ($1 > 0 AND last_seen_at <= now() - make_interval(secs => $1::int))",
+        )
+        .bind(self.idle_timeout_secs)
+        .execute(&self.pool)
+        .await?;
         if result.rows_affected() > 0 {
             self.invalidate_cache();
         }
         Ok(result.rows_affected())
-    }
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct SessionRow {
-    id: Uuid,
-    tenant_id: Uuid,
-    user_id: Uuid,
-    dept_id: Option<Uuid>,
-    ip: Option<String>,
-    user_agent: Option<String>,
-    data_scope: String,
-    username: String,
-    permissions: serde_json::Value,
-    created_at: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
-    must_change_password: bool,
-}
-
-impl From<SessionRow> for Session {
-    fn from(r: SessionRow) -> Self {
-        Self {
-            id: r.id,
-            user_id: r.user_id,
-            tenant_id: r.tenant_id,
-            dept_id: r.dept_id,
-            ip: r.ip,
-            user_agent: r.user_agent,
-            data_scope: r.data_scope,
-            username: r.username,
-            permissions: serde_json::from_value(r.permissions).unwrap_or_default(),
-            expires_at: r.expires_at,
-            created_at: r.created_at,
-            must_change_password: r.must_change_password,
-        }
     }
 }

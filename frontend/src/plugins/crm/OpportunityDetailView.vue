@@ -140,15 +140,15 @@ const { t } = useI18n();
 const queryClient = useQueryClient();
 const query = useQuery({
   queryKey: ['crm-opportunity-detail', id],
-  queryFn: async () => {
+  queryFn: async ({ signal }) => {
     const [opportunity, contracts, stageHistory] = await Promise.all([
-      http.get<OpportunityVo>(`/api/crm/opportunities/${id}`),
-      http.get<ContractVo[]>(`/api/crm/opportunities/${id}/contracts`),
-      http.get<StageHistory[]>(`/api/crm/opportunities/${id}/stage-history`),
+      http.get<OpportunityVo>(`/api/crm/opportunities/${id}`, signal),
+      http.get<ContractVo[]>(`/api/crm/opportunities/${id}/contracts`, signal),
+      http.get<StageHistory[]>(`/api/crm/opportunities/${id}/stage-history`, signal),
     ]);
     let customer: CustomerVo | null = null;
     try {
-      customer = await http.get<CustomerVo>(`/api/crm/customers/${opportunity.customerId}`);
+      customer = await http.get<CustomerVo>(`/api/crm/customers/${opportunity.customerId}`, signal);
     } catch {
       // 客户不可见时保留 id 展示
     }

@@ -31,6 +31,8 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
+          # 与 Cargo.toml 的 rust-version（MSRV 1.85）对齐，避免 stable 浮动漂移
+          toolchain: "1.85"
           components: rustfmt, clippy
 
       - name: Cache cargo
@@ -70,6 +72,14 @@ jobs:
       - name: Permission checks (backend / frontend / constants / error codes)
         run: cargo xtask check-perms
 
+      - name: Dependency gates (cargo-deny: advisories/licenses/bans/sources)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+
+      - name: Run cargo-deny (full check incl. advisories)
+        run: cargo deny check
+
       - name: OpenAPI contract is up to date
         run: |
           cargo xtask openapi
@@ -83,6 +93,8 @@ jobs:
   #   1. 全新库能从零跑完迁移 + seed + 菜单初始化
   #   2. 登录 / 系统读写 / CRM CRUD / 文件上传全部正常
   #   3. 没有租户上下文时，RLS 确实拦截（查询返回 0 行）
+  # 说明：以下用例共用同一 PG 与种子账号（如 admin 单端会话互踢、audit_logs 清理），
+  #       故在本 job 内串行执行；sqlx::test 用例已各自建独立库隔离。
   # ---------------------------------------------------------------------------
   integration:
     name: Integration (PostgreSQL)
@@ -103,7 +115,11 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://zcadmin:zcadmin@127.0.0.1:5432/zcadmin
+      # 仅 CI 临时库使用的弱口令：CI 是 debug 构建，生产安全基线只告警不拦截（见
+      # crates/kernel/src/config/security.rs）；release 构建遇到它会拒绝启动。
       AUTH_DEV_PASSWORD: admin123456
+      # 测试需要直接用种子口令登录，不走首登改密。
+      AUTH_FORCE_PASSWORD_CHANGE: "false"
     steps:
       - uses: actions/checkout@v4
 
@@ -131,7 +147,8 @@ jobs:
 
       - name: Session and file transaction regression tests (isolated databases)
         # sqlx::test 自动创建测试库，验证并发替换和提交失败补偿，不复用 smoke 的账号。
-        run: cargo test -p kernel --test session_atomicity --test file_atomicity --test user_import_atomicity -- --ignored --test-threads=1
+        # audit_immutable：审计日志只追加触发器（迁移 0074），UPDATE/DELETE/TRUNCATE 的拒绝与维护路径放行。
+        run: cargo test -p kernel --test session_atomicity --test file_atomicity --test user_import_atomicity --test audit_immutable -- --ignored --test-threads=1
 
       - name: Workflow decisions and tenant purge
         run: cargo test -p server --test workflow_lifecycle -- --ignored --nocapture
@@ -156,6 +173,22 @@ jobs:
 
       - name: Custom data scope integration test
         run: cargo test -p server --test custom_scope -- --ignored --nocapture
+
+      - name: Security baseline test
+        run: cargo test -p server --test security_baseline -- --ignored --nocapture
+
+      - name: Sensitive fields, upload policy, audit append-only
+        # CRM 手机号/邮箱脱敏与打码回写拦截、上传类型白名单、审计只追加。
+        run: cargo test -p server --test sensitive_fields -- --ignored --nocapture --test-threads=1
+
+      - name: Audit hash chain and Outbox (kernel, isolated databases)
+        run: cargo test -p kernel --test audit_chain --test outbox -- --ignored --nocapture --test-threads=1
+
+      - name: MFA, notification center, app credentials, tenant export
+        run: cargo test -p server --test mfa --test notify_center --test app_credentials --test tenant_export -- --ignored --nocapture --test-threads=1
+
+      - name: Multi-step workflow and OIDC SSO (mock IdP via python+openssl)
+        run: cargo test -p server --test workflow_multistep --test oidc_sso -- --ignored --nocapture --test-threads=1
 
       - name: Performance baseline (informational)
         run: cargo test -p server --test bench -- --ignored --nocapture
@@ -257,6 +290,9 @@ jobs:
           done
           exit $missing
 
+      - name: Check relative markdown links
+        run: node scripts/check-doc-links.mjs
+
   # ---------------------------------------------------------------------------
   # Docker 镜像构建（本地环境没有 Docker 时，由 CI 负责真正构建）
   # ---------------------------------------------------------------------------
@@ -274,55 +310,6 @@ jobs:
       - name: Validate compose
         run: docker compose config > /dev/null
 
-  # ---------------------------------------------------------------------------
-  # Flutter 移动端：本地无 Flutter SDK，由 CI 负责真实构建
-  # ---------------------------------------------------------------------------
-  mobile:
-    name: Flutter build (APK)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/mobile
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Generate Android platform files
-        run: flutter create --platforms=android --project-name zcadmin_mobile .
-
-      - run: flutter pub get
-
-      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-
-      - run: flutter build apk --debug
-
-  # ---------------------------------------------------------------------------
-  # Tauri 桌面端：Windows runner 自带 MSVC + Windows SDK，可产出 MSI/NSIS
-  # ---------------------------------------------------------------------------
-  desktop:
-    name: Tauri desktop (Windows)
-    runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: apps/desktop
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - run: npm install --no-audit --no-fund
-
-      - run: npm run build
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: zcadmin-desktop
-          path: apps/desktop/src-tauri/target/release/bundle/**
+  # Flutter 移动端与 Tauri 桌面端已拆为独立工作流（mobile.yml / desktop.yml），
+  # 仅对应目录变更时触发，不再随每个 PR 全量构建。

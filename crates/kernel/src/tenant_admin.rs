@@ -81,6 +81,12 @@ pub struct TenantVo {
     pub storage_used: i64,
     /// 创建时间。
     pub created_at: DateTime<Utc>,
+    /// 计费币种（3 位代码，默认 CNY）。
+    pub currency: String,
+    /// 每用户每月单价（分）。
+    pub price_per_user_month_cents: i32,
+    /// 每 GB 每月单价（分）。
+    pub price_per_gb_month_cents: i32,
 }
 
 /// 租户列表。
@@ -111,6 +117,7 @@ async fn list_tenants(
     let rows: Vec<TenantVo> = sqlx::query_as(
         r#"
         SELECT t.id, t.code, t.name, t.status, t.created_at, t.max_users, t.max_storage_bytes,
+               t.currency, t.price_per_user_month_cents, t.price_per_gb_month_cents,
                (SELECT count(*)::bigint FROM sys.sys_user u
                 WHERE u.tenant_id = t.id AND u.deleted_at IS NULL) AS user_count,
                (SELECT COALESCE(sum(f.size_bytes), 0)::bigint FROM sys.sys_file f

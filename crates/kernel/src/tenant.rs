@@ -45,9 +45,12 @@ use std::ops::{Deref, DerefMut};
 use uuid::Uuid;
 
 /// 带租户上下文的请求级事务。
+///
+/// 由 `TenantTx::begin` / `TenantTx::begin_tenant` 或 Axum 提取器构造；
+/// 通过 `Deref` / `DerefMut` 透传底层连接，未调用 `commit` / `rollback` 而在作用域结束时丢弃
+/// 会由 `sqlx::Transaction` 自动回滚，无需手写 `Drop` 或 `Option` 包装。
 pub struct TenantTx {
-    /// `Option` 是为了在 `commit` 时 move 出事务（`Transaction` 不实现 Clone）。
-    tx: Option<Transaction<'static, Postgres>>,
+    tx: Transaction<'static, Postgres>,
 }
 
 impl TenantTx {
@@ -59,7 +62,7 @@ impl TenantTx {
             .bind(tenant_id.to_string())
             .execute(&mut *tx)
             .await?;
-        Ok(Self { tx: Some(tx) })
+        Ok(Self { tx })
     }
 
     /// 开启事务并注入租户 + 用户上下文。
@@ -77,27 +80,15 @@ impl TenantTx {
     }
 
     /// 提交事务。未调用则 Drop 时自动回滚。
-    pub async fn commit(mut self) -> Result<(), AppError> {
-        if let Some(tx) = self.tx.take() {
-            tx.commit().await?;
-        }
+    pub async fn commit(self) -> Result<(), AppError> {
+        self.tx.commit().await?;
         Ok(())
     }
 
     /// 显式回滚事务（避免触发未显式提交的诊断日志）。
-    pub async fn rollback(mut self) -> Result<(), AppError> {
-        if let Some(tx) = self.tx.take() {
-            tx.rollback().await?;
-        }
+    pub async fn rollback(self) -> Result<(), AppError> {
+        self.tx.rollback().await?;
         Ok(())
-    }
-}
-
-impl Drop for TenantTx {
-    fn drop(&mut self) {
-        if self.tx.is_some() && !std::thread::panicking() {
-            tracing::debug!("TenantTx 在未显式调用 commit/rollback 的情况下被丢弃，将自动回滚");
-        }
     }
 }
 
@@ -105,14 +96,13 @@ impl Deref for TenantTx {
     type Target = PgConnection;
 
     fn deref(&self) -> &Self::Target {
-        // 构造函数保证 Some；commit 会消费 self，不会走到这里
-        self.tx.as_ref().expect("TenantTx 已提交").deref()
+        self.tx.deref()
     }
 }
 
 impl DerefMut for TenantTx {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.tx.as_mut().expect("TenantTx 已提交").deref_mut()
+        self.tx.deref_mut()
     }
 }
 

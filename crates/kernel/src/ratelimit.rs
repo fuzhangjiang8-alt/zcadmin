@@ -8,9 +8,10 @@
 //!
 //! # 边界
 //!
-//! - 只保护 `/api/auth/login`，不影响其他接口；
+//! - `login`：只保护 `/api/auth/login`，默认 60 次/分钟/IP（`LOGIN_RATE_LIMIT_PER_MIN`）；
+//! - `heavy`：保护导入/上传/导出创建/改密等高成本写接口，默认 30 次/分钟/IP
+//!   （`HEAVY_RATE_LIMIT_PER_MIN`）；两类使用独立分桶，互不挤占；
 //! - 进程内计数（多实例各自计数），够用；需要全局精确限流时换 Redis；
-//! - 默认 60 次/分钟/IP，可用 `LOGIN_RATE_LIMIT_PER_MIN` 覆盖。
 //!
 //! # 关键约束
 //!
@@ -82,8 +83,30 @@ pub async fn login(req: Request<Body>, next: Next) -> Response {
         .and_then(|v| v.parse::<u32>().ok())
         .filter(|v| *v > 0)
         .unwrap_or(DEFAULT_LIMIT);
+    limited("login", limit, req, next).await
+}
 
-    let key = client_ip(&req);
+/// 高成本接口（导入/上传/导出创建/改密）限流：每分钟每 IP 的默认上限。
+///
+/// 这些接口单次消耗 CPU/内存/磁盘/数据库连接都远高于普通查询，
+/// 即使已有全局并发上限，单个客户端仍可独占许可造成他人 503。
+/// 可用 `HEAVY_RATE_LIMIT_PER_MIN` 覆盖。
+const DEFAULT_HEAVY_LIMIT: u32 = 30;
+
+/// 高成本接口限流中间件（与登录分桶，互不影响）。
+pub async fn heavy(req: Request<Body>, next: Next) -> Response {
+    let limit = std::env::var("HEAVY_RATE_LIMIT_PER_MIN")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(DEFAULT_HEAVY_LIMIT);
+    limited("heavy", limit, req, next).await
+}
+
+/// 分桶限流：`class` 区分路由类，桶 key = `class|ip`。
+async fn limited(class: &str, limit: u32, req: Request<Body>, next: Next) -> Response {
+    let ip = client_ip(&req);
+    let key = format!("{class}|{ip}");
     let allowed = {
         let map = BUCKETS.get_or_init(|| Mutex::new(HashMap::new()));
         let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
@@ -94,7 +117,8 @@ pub async fn login(req: Request<Body>, next: Next) -> Response {
     };
 
     if !allowed {
-        tracing::warn!(ip = %key, limit, "登录请求被限流");
+        tracing::warn!(ip = %ip, class, limit, "请求被限流");
+        metrics::counter!("rate_limited_total", "class" => class.to_owned()).increment(1);
         let mut response = crate::error::AppError::RateLimited.into_response();
         response.headers_mut().insert(
             header::RETRY_AFTER,
@@ -129,5 +153,15 @@ mod tests {
         assert!(allow_at(&mut map, "ip", t0, 1));
         assert!(!allow_at(&mut map, "ip", t0, 1));
         assert!(allow_at(&mut map, "ip", t0 + WINDOW, 1), "新窗口应放行");
+    }
+
+    #[test]
+    fn login_and_heavy_buckets_are_independent() {
+        // 同一 IP 的登录限流耗尽，不应影响高成本接口的额度（key 带 class 前缀）。
+        let mut map = HashMap::new();
+        let t0 = Instant::now();
+        assert!(allow_at(&mut map, "login|1.2.3.4", t0, 1));
+        assert!(!allow_at(&mut map, "login|1.2.3.4", t0, 1));
+        assert!(allow_at(&mut map, "heavy|1.2.3.4", t0, 1));
     }
 }

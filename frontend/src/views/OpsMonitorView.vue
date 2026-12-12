@@ -23,7 +23,7 @@
 
     <!-- 探针卡片与指标卡拆到 features/ops，页面只保留数据组装与下钻编排 -->
     <OpsProbeCards
-      :probes="overview?.probes ?? []"
+      :probes="localizedProbes"
       :cards="metricCards"
       @drill="openSectionDetail"
     />
@@ -54,7 +54,7 @@
 
     <a-drawer
       v-model:open="drawerOpen"
-      :title="t('ops.drawerTitle', { section: activeSection })"
+      :title="t('ops.drawerTitle', { section: sectionName(activeSection) })"
       width="680"
     >
       <a-spin :spinning="detailLoading">
@@ -126,10 +126,10 @@ const selectedRoute = ref<RouteMetricVo | null>(null);
 const forceRefresh = ref(false);
 const { data: overview, isFetching, refetch } = useQuery({
   queryKey: ['system-ops-overview'],
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const url = forceRefresh.value ? '/api/system/ops/overview?refresh=true' : '/api/system/ops/overview';
     forceRefresh.value = false;
-    return http.get<OpsOverviewVo>(url);
+    return http.get<OpsOverviewVo>(url, signal);
   },
 });
 
@@ -155,6 +155,30 @@ const poolPercent = computed(() => {
   const max = overview.value?.server.dbPoolMax ?? 20;
   const size = overview.value?.server.dbPoolSize ?? 0;
   return max > 0 ? Math.round((size / max) * 100) : 0;
+});
+
+/** 探针 key → 本地化名称；未知 key 回落后端原名，便于发现新增探针。 */
+function sectionName(key: string): string {
+  const names: Record<string, string> = {
+    database: t('ops.probeDatabase'),
+    requests: t('ops.probeRequests'),
+    runtime: t('ops.probeRuntime'),
+    jobs: t('ops.probeJobs'),
+  };
+  return names[key] ?? overview.value?.probes.find((p) => p.key === key)?.name ?? key;
+}
+
+// 后端探针 name/summary 是英文机器文案（保持契约稳定），这里按 key 用结构化字段重组本地化摘要。
+const localizedProbes = computed(() => {
+  const data = overview.value;
+  if (!data) return [];
+  const summaries: Record<string, string> = {
+    database: t('ops.sumDatabase', { size: data.server.dbPoolSize, max: data.server.dbPoolMax, idle: data.server.dbPoolIdle }),
+    requests: t('ops.sumRequests', { total: data.traffic.totalRequests, rate: data.traffic.errorRatePercent }),
+    runtime: t('ops.sumRuntime', { os: data.server.os, cores: data.server.cpuCores }),
+    jobs: t('ops.sumJobs'),
+  };
+  return data.probes.map((p) => ({ ...p, name: sectionName(p.key), summary: summaries[p.key] ?? p.summary }));
 });
 
 const metricCards = computed<OpsMetricCard[]>(() => {

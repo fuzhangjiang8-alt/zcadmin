@@ -48,7 +48,9 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
             "/api/system/users/import",
-            post(import_users).layer(DefaultBodyLimit::max(IMPORT_MAX_BYTES)),
+            post(import_users)
+                .layer(DefaultBodyLimit::max(IMPORT_MAX_BYTES))
+                .layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
         )
         .route("/api/system/users/import-template", get(import_template))
         .route(

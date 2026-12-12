@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 description = "企业级轻量审批流插件（可插拔：编译期 feature / 运行期配置均可按需启停）"
 
 [dependencies]

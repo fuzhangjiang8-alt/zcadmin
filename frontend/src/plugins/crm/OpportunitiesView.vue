@@ -100,10 +100,7 @@ interface CustomerVo {
   name: string;
 }
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+import type { PageResult } from '../../types/page';
 
 const stageOptions = computed(() => [
   { label: t('crm.stageInitial'), value: 'initial' },
@@ -124,10 +121,10 @@ const customers = ref<CustomerVo[]>([]);
 
 const query = useQuery({
   queryKey: computed(() => ['crm-opportunities', page.value, size.value, keyword.value] as const),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
-    return http.get<PageResult<OpportunityVo>>(`/api/crm/opportunities?${params.toString()}`);
+    return http.get<PageResult<OpportunityVo>>(`/api/crm/opportunities?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });

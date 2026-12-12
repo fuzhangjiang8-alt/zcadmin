@@ -79,6 +79,9 @@ mod tests {
             created_at: Utc::now(),
             expires_at: Utc::now() + Duration::hours(1),
             must_change_password: false,
+            last_seen_at: Utc::now(),
+            authenticated_at: Utc::now(),
+            stepped_up_at: None,
         }
     }
 

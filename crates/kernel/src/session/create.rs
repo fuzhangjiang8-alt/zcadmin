@@ -3,7 +3,6 @@
 
 use super::{Session, SessionStore};
 use sqlx::{Postgres, Transaction};
-use uuid::Uuid;
 
 impl SessionStore {
     /// 新建会话并返回原始令牌；数据库只保存摘要。
@@ -15,7 +14,8 @@ impl SessionStore {
         session: Session,
         single_session: bool,
     ) -> Result<String, sqlx::Error> {
-        let token = Uuid::new_v4().to_string();
+        // 256 位 CSPRNG（ADR-0010）：不再依赖 UUID 实现细节；旧会话令牌按摘要校验，兼容不受影响。
+        let token = crate::crypto::random_token(32);
         let mut tx = self.pool.begin().await?;
         if single_session {
             // 只给 DELETE 套事务无法阻止并发 INSERT；必须在查询旧会话前获取同一账号的锁。
@@ -49,8 +49,8 @@ async fn insert_session(
         r#"INSERT INTO sys.sys_session
             (id, token_hash, tenant_id, user_id, dept_id, data_scope,
              username, permissions, created_at, expires_at, ip, user_agent,
-             must_change_password)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::inet, $12, $13)"#,
+             must_change_password, last_seen_at, authenticated_at, stepped_up_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::inet, $12, $13, $14, $15, $16)"#,
     )
     .bind(session.id)
     .bind(token_hash)
@@ -65,6 +65,9 @@ async fn insert_session(
     .bind(&session.ip)
     .bind(&session.user_agent)
     .bind(session.must_change_password)
+    .bind(session.last_seen_at)
+    .bind(session.authenticated_at)
+    .bind(session.stepped_up_at)
     .execute(&mut **tx)
     .await?;
     Ok(())

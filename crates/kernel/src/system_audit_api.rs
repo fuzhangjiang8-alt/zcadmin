@@ -23,6 +23,7 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/audit-logs", get(list_audit_logs))
         .route("/audit-logs/actions", get(list_audit_actions))
+        .route("/audit-logs/chain/verify", get(verify_audit_chain))
 }
 
 /// 审计日志视图对象。
@@ -192,4 +193,20 @@ async fn list_audit_actions(
     .await?;
     tx.commit().await?;
     Ok(ApiResponse::new(rows))
+}
+
+/// 校验当前租户审计哈希链（S5）。断链时返回首个断点行与原因码，供安全中心告警。
+#[utoipa::path(
+    get,
+    path = "/api/system/audit-logs/chain/verify",
+    tag = "system",
+    responses((status = 200, description = "哈希链校验结果", body = ApiResponse<crate::audit_chain::ChainVerification>))
+)]
+async fn verify_audit_chain(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<ApiResponse<crate::audit_chain::ChainVerification>, AppError> {
+    require_perm(&user, crate::perms::AUDIT_LIST)?;
+    let report = crate::audit_chain::verify_tenant(&state.db, user.tenant_id).await?;
+    Ok(ApiResponse::new(report))
 }

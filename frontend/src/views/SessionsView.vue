@@ -42,6 +42,9 @@
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'createdAt'">{{ format(record.createdAt) }}</template>
           <template v-else-if="column.key === 'expiresAt'">{{ format(record.expiresAt) }}</template>
+          <template v-else-if="column.key === 'userAgent'">
+            <a-tooltip :title="record.userAgent">{{ formatUserAgent(record.userAgent) }}</a-tooltip>
+          </template>
           <template v-else-if="column.key === 'actions'">
             <a-popconfirm :title="t('sessions.revokeConfirm')" @confirm="revoke(record)">
               <a-button v-perm="PERMS.SESSION_REVOKE" type="link" size="small" danger>
@@ -74,6 +77,7 @@ import { ApiError, http } from '../api/client';
 import PageCard from '../components/layout/PageCard.vue';
 import { TABLE_PROPS } from '../components/layout/table';
 import AccessTokenCard from '../features/sessions/AccessTokenCard.vue';
+import { formatUserAgent } from '../utils/user-agent';
 
 interface SessionVo {
   id: string;
@@ -97,10 +101,10 @@ const revoking = ref(false);
 
 const sessionsQuery = useQuery({
   queryKey: computed(() => ['sessions', keyword.value]),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const trimmed = keyword.value.trim();
     const qs = trimmed ? `?keyword=${encodeURIComponent(trimmed)}` : '';
-    return http.get<SessionVo[]>(`/api/system/sessions${qs}`);
+    return http.get<SessionVo[]>(`/api/system/sessions${qs}`, signal);
   },
 });
 const rows = computed(() => sessionsQuery.data.value ?? []);

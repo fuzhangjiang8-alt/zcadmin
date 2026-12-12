@@ -1,61 +1,29 @@
 // =============================================================================
-// 用户域共享类型
+// 用户域共享类型（直接锚定 OpenAPI 生成类型，避免与后端契约漂移）
 // =============================================================================
 
-/** 用户视图。 */
-export interface UserVo {
-  id: string;
-  username: string;
-  displayName: string;
-  email: string | null;
-  phone: string | null;
-  deptId?: string | null;
-  deptName: string | null;
-  status: 'active' | 'locked' | 'disabled';
-  isSuper: boolean;
-  createdAt: string;
-}
+import type { components } from '../../types/api';
 
-/** 部门树节点。 */
-export interface DeptNode {
-  id: string;
-  name: string;
+/** 用户视图（含脱敏可选字段 email?/phone?/deptName?/postNames?）。 */
+export type UserVo = components['schemas']['UserVo'];
+
+/** 部门树节点（保留可选 sort，兼容树构建与列表接口）。 */
+export type DeptNode = Omit<components['schemas']['DeptNode'], 'sort' | 'children'> & {
+  sort?: number;
   children: DeptNode[];
-}
+};
 
 /** 角色简要信息。 */
-export interface RoleVo {
-  id: string;
-  code: string;
-  name: string;
-  isSystem: boolean;
-}
+export type RoleVo = components['schemas']['RoleVo'];
 
 /** 岗位简要信息。 */
-export interface PostVo {
-  id: string;
-  name: string;
-  code: string;
-}
+export type PostVo = components['schemas']['PostVo'];
 
 /** 导入错误行。 */
-export interface ImportErrorRow {
-  row: number;
-  message: string;
-  username?: string | null;
-  displayName?: string | null;
-  email?: string | null;
-  phone?: string | null;
-  dept?: string | null;
-}
+export type ImportErrorRow = components['schemas']['UserImportError'];
 
 /** 导入结果。 */
-export interface ImportResult {
-  total: number;
-  success: number;
-  failed: number;
-  errors: ImportErrorRow[];
-}
+export type ImportResult = components['schemas']['UserImportResult'];
 
 /** 把部门树拍平成下拉选项（全角空格缩进表示层级）。 */
 export function flattenDepts(

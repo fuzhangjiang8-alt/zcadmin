@@ -122,12 +122,12 @@ const keyword = ref('');
 
 const query = useQuery({
   queryKey: computed(() => ['tenants', showDeleted.value, keyword.value] as const),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams();
     if (showDeleted.value) params.set('includeDeleted', 'true');
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
     const qs = params.toString();
-    return http.get<TenantVo[]>(`/api/system/tenants${qs ? `?${qs}` : ''}`);
+    return http.get<TenantVo[]>(`/api/system/tenants${qs ? `?${qs}` : ''}`, signal);
   },
 });
 const tenants = computed(() => query.data.value ?? []);
@@ -163,6 +163,7 @@ function moreActions(record: TenantVo): RowAction[] {
     { key: 'login', label: t('tenants.login'), perm: PERMS.TENANT_LIST },
     { key: 'billing', label: t('tenants.billing'), perm: PERMS.TENANT_EDIT },
     { key: 'quota', label: t('tenants.quota'), perm: PERMS.TENANT_EDIT },
+    { key: 'exportData', label: t('tenants.exportData'), perm: PERMS.TENANT_LIST },
     {
       key: 'toggle',
       label: record.status === 'active' ? t('tenants.disable') : t('tenants.enable'),
@@ -176,6 +177,21 @@ function onRowAction(record: TenantVo, key: string): void {
   else if (key === 'billing') openBilling(record);
   else if (key === 'quota') openQuota(record);
   else if (key === 'toggle') confirmToggle(record);
+  else if (key === 'exportData') void exportData(record);
+}
+
+async function exportData(record: TenantVo): Promise<void> {
+  try {
+    const blob = await http.downloadBlob(`/api/system/tenants/${record.id}/export-data`);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tenant-${record.code}-export.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    message.error(error instanceof ApiError ? error.message : t('tenants.exportFailed'));
+  }
 }
 
 /** 启停收进「更多」后，原来挂在按钮上的 popconfirm 要自己补回来。 */

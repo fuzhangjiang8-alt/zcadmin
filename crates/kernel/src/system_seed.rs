@@ -222,6 +222,22 @@ pub async fn ensure_default_menus(pool: &sqlx::PgPool) -> anyhow::Result<()> {
         WHERE p.tenant_id = $1 AND p.path = '/system'
           AND NOT EXISTS (SELECT 1 FROM sys.sys_menu m WHERE m.tenant_id = $1 AND m.path = '/system/ops')
         "#,
+        // 在线会话页早已存在（路由 /system/sessions），但此前缺菜单，只能手输 URL 进入。
+        r#"
+        INSERT INTO sys.sys_menu (id, tenant_id, parent_id, title, path, icon, perm, sort)
+        SELECT gen_random_uuid(), $1, p.id, '在线会话', '/system/sessions', 'session', 'system:session:list', 23
+        FROM sys.sys_menu p
+        WHERE p.tenant_id = $1 AND p.path = '/system'
+          AND NOT EXISTS (SELECT 1 FROM sys.sys_menu m WHERE m.tenant_id = $1 AND m.path = '/system/sessions')
+        "#,
+        // 安全中心（S12）：态势聚合页，权限与审计页一致。
+        r#"
+        INSERT INTO sys.sys_menu (id, tenant_id, parent_id, title, path, icon, perm, sort)
+        SELECT gen_random_uuid(), $1, p.id, '安全中心', '/system/security', 'safety', 'system:audit:list', 24
+        FROM sys.sys_menu p
+        WHERE p.tenant_id = $1 AND p.path = '/system'
+          AND NOT EXISTS (SELECT 1 FROM sys.sys_menu m WHERE m.tenant_id = $1 AND m.path = '/system/security')
+        "#,
     ];
 
     // 每个租户一个事务：注入 app.tenant_id 后写菜单，RLS 才能通过

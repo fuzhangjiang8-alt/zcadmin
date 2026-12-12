@@ -19,16 +19,16 @@ use sqlx::FromRow;
     responses((status = 200, description = "联系人列表", body = ApiResponse<Vec<crate::contact::ContactVo>>))
 )]
 pub async fn customer_contacts(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     user: CurrentUser,
     mut tx: TenantTx,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Vec<crate::contact::ContactVo>> {
     crate::perm::require(&user, crate::perm::CONTACT_LIST)?;
     ensure_customer_visible(&mut tx, &user, id).await?;
-    let rows = sqlx::query_as::<_, crate::contact::ContactVo>(
+    let rows = sqlx::query_as::<_, crate::sensitive::ContactRow>(
         r#"
-        SELECT id, customer_id, name, phone, email, is_primary, owner_id, dept_id, created_at, updated_at
+        SELECT id, customer_id, name, phone, phone_enc, phone_blind, email, email_enc, email_blind, is_primary, owner_id, dept_id, created_at, updated_at
         FROM crm.contact
         WHERE customer_id = $1 AND tenant_id = $2 AND deleted_at IS NULL
         ORDER BY is_primary DESC, created_at DESC
@@ -39,6 +39,11 @@ pub async fn customer_contacts(
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
+    // 详情页的联系人列表同样带手机号/邮箱，必须与联系人列表一致地脱敏。
+    let rows: Vec<crate::contact::ContactVo> = rows
+        .into_iter()
+        .map(|r| crate::sensitive::contact_from_row(&state.crypto, &user, r))
+        .collect::<Result<_, _>>()?;
     Ok(ApiResponse::new(rows))
 }
 

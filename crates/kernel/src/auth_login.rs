@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::auth::CurrentUser;
 use crate::auth_identity::{load_data_scope, load_dept, load_permissions, resolve_tenant, UserRow};
-use crate::auth_policy::{load_login_policy, record_new_device_if_changed};
+use crate::auth_policy::record_new_device_if_changed;
 use crate::auth_session_api::build_session_cookie;
 use crate::client_ip::ClientMeta;
 use crate::error::AppError;
@@ -48,8 +48,17 @@ pub struct LoginRequest {
 pub struct LoginResponse {
     /// 用户信息。
     pub user: CurrentUser,
-    /// 会话过期时间。
+    /// 会话过期时间（需要 MFA 时为挑战过期时间）。
     pub expires_at: DateTime<Utc>,
+    /// 是否需要第二段 MFA 校验（此时未签发会话 Cookie）。
+    #[serde(default)]
+    pub requires_mfa: bool,
+    /// MFA 挑战令牌（保密，仅本次登录使用，5 分钟过期）。
+    #[serde(default)]
+    pub mfa_challenge_token: Option<String>,
+    /// 是否必须先完成 MFA enrollment（租户策略强制且未启用）。
+    #[serde(default)]
+    pub mfa_setup_required: bool,
 }
 
 /// 登录：查库 → 校验密码 → 计算权限与数据范围 → 建会话 → 写 HttpOnly Cookie。
@@ -99,7 +108,7 @@ async fn login(
     let client_ip = client.ip.clone();
     let user_agent = client.user_agent.clone();
     if !password::verify_password_async(req.password.clone(), row.password_hash.clone()).await? {
-        record_failed_login(
+        crate::auth_login_failure::record_failed_login(
             &state,
             tx,
             &row,
@@ -120,7 +129,7 @@ async fn login(
         .await?;
     }
 
-    record_new_device_if_changed(
+    let is_new_device = record_new_device_if_changed(
         &mut tx,
         row.tenant_id,
         row.id,
@@ -151,10 +160,54 @@ async fn login(
     } else {
         load_data_scope(&mut tx, row.id).await?
     };
+    // MFA 门控（S7）：密码已通过；已启用或策略要求时不发会话，先发挑战。
+    let mfa_state =
+        crate::auth_mfa::load_state(&mut tx, row.tenant_id, row.id, row.is_super).await?;
     tx.commit().await?;
 
+    if mfa_state.enabled || mfa_state.required {
+        let kind = if mfa_state.enabled { "verify" } else { "setup" };
+        let (challenge_token, challenge_expires) =
+            crate::auth_mfa::issue_challenge(&state.db, row.tenant_id, row.id, kind).await?;
+        let user = CurrentUser {
+            user_id: row.id,
+            tenant_id: row.tenant_id,
+            dept_id,
+            data_scope,
+            username: row.username.clone(),
+            permissions,
+            session_id: None,
+            must_change_password,
+            authenticated_at: Utc::now(),
+            stepped_up_at: None,
+            ip: client_ip.clone(),
+            user_agent: user_agent.clone(),
+        };
+        crate::audit::record_with_meta(
+            &state.db,
+            row.tenant_id,
+            Some(row.id),
+            "auth.mfa.challenge",
+            "sys_user",
+            Some(&row.id.to_string()),
+            client_ip.as_deref(),
+            user_agent.as_deref(),
+            Some(serde_json::json!({ "kind": kind })),
+        )
+        .await;
+        return Ok(Json(ApiResponse::new(LoginResponse {
+            user,
+            expires_at: challenge_expires,
+            requires_mfa: true,
+            mfa_challenge_token: Some(challenge_token),
+            mfa_setup_required: kind == "setup",
+        }))
+        .into_response());
+    }
+
     let ttl = state.config.auth.session_ttl_secs;
-    let expires_at = Utc::now() + Duration::seconds(ttl);
+    let now = Utc::now();
+    let expires_at = now + Duration::seconds(ttl);
     let session_id = Uuid::now_v7();
     let token = state
         .sessions
@@ -170,7 +223,10 @@ async fn login(
                 username: row.username.clone(),
                 permissions: permissions.clone(),
                 expires_at,
-                created_at: Utc::now(),
+                created_at: now,
+                last_seen_at: now,
+                authenticated_at: now,
+                stepped_up_at: None,
                 must_change_password,
             },
             state.config.auth.single_session,
@@ -189,6 +245,8 @@ async fn login(
         permissions,
         session_id: Some(session_id),
         must_change_password,
+        authenticated_at: now,
+        stepped_up_at: None,
         ip: client_ip.clone(),
         user_agent: user_agent.clone(),
     };
@@ -204,80 +262,33 @@ async fn login(
         Some(detail),
     )
     .await;
+    // 新设备登录站内定向通知（F2）：失败不影响登录主流程。
+    if is_new_device {
+        if let Err(error) = crate::notify::enqueue(
+            &state.db,
+            row.tenant_id,
+            row.id,
+            "security.new_device",
+            "新设备登录",
+            "检测到一次新设备登录，如非本人操作请立即修改密码并检查会话。",
+            serde_json::json!({ "ip": client_ip, "userAgent": user_agent }),
+            row.id,
+        )
+        .await
+        {
+            tracing::warn!(%error, "新设备通知入队失败");
+        }
+    }
     tracing::info!(user = %req.username, "登录成功");
     Ok((
         [(header::SET_COOKIE, cookie)],
-        Json(ApiResponse::new(LoginResponse { user, expires_at })),
+        Json(ApiResponse::new(LoginResponse {
+            user,
+            expires_at,
+            requires_mfa: false,
+            mfa_challenge_token: None,
+            mfa_setup_required: false,
+        })),
     )
         .into_response())
-}
-
-/// 密码校验失败：累加错误计数、按策略触发预警或锁定，提交事务后写审计日志。
-async fn record_failed_login(
-    state: &AppState,
-    mut tx: TenantTx,
-    row: &UserRow,
-    tenant_id: Uuid,
-    client_ip: Option<&str>,
-    user_agent: Option<&str>,
-) -> Result<(), AppError> {
-    let attempts = row.failed_attempts + 1;
-    let login_policy = load_login_policy(&mut tx, tenant_id).await?;
-    let max = login_policy.max_failed_attempts.max(1);
-    let locked = attempts >= max;
-    let locked_until = Utc::now() + Duration::seconds(login_policy.lock_seconds.max(60));
-
-    sqlx::query(
-        "UPDATE sys.sys_user SET failed_attempts = $1, \
-         locked_until = CASE WHEN $2 THEN $3 ELSE locked_until END WHERE id = $4",
-    )
-    .bind(attempts)
-    .bind(locked)
-    .bind(locked_until)
-    .bind(row.id)
-    .execute(&mut *tx)
-    .await?;
-
-    let warn_threshold = (max * login_policy.warning_percent.clamp(1, 99) / 100).clamp(1, max);
-    let alert_action = if locked {
-        Some("auth.login.locked")
-    } else if attempts == warn_threshold {
-        Some("auth.login.failed.warning")
-    } else {
-        None
-    };
-    if let Some(action) = alert_action {
-        sqlx::query(
-            "INSERT INTO sys.sys_audit_alert (id, tenant_id, user_id, action, window_start, window_end, count, threshold)
-             VALUES (gen_random_uuid(), $1, $2, $3, date_trunc('minute', now()), now(), 1, 1)
-             ON CONFLICT (tenant_id, action, window_start)
-             DO UPDATE SET count = sys.sys_audit_alert.count + 1, window_end = now()",
-        )
-        .bind(row.tenant_id)
-        .bind(row.id)
-        .bind(action)
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await?;
-
-    let action = if locked {
-        "auth.login.locked"
-    } else {
-        "auth.login.failed"
-    };
-    crate::audit::record_with_meta(
-        &state.db,
-        row.tenant_id,
-        Some(row.id),
-        action,
-        "sys_user",
-        Some(&row.id.to_string()),
-        client_ip,
-        user_agent,
-        Some(serde_json::json!({ "attempts": attempts, "locked": locked, "ip": client_ip, "userAgent": user_agent })),
-    )
-    .await;
-    tracing::warn!(username = %row.username, attempts, locked, "登录失败：密码错误");
-    Ok(())
 }

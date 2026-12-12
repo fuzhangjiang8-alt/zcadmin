@@ -17,7 +17,7 @@
     <a-spin :spinning="loading">
       <a-descriptions :column="2" size="small" bordered>
         <a-descriptions-item :label="t('roles.descRole')">{{ role?.name }}</a-descriptions-item>
-        <a-descriptions-item :label="t('roles.descScope')">{{ scopeText(role?.dataScope ?? '') }}</a-descriptions-item>
+        <a-descriptions-item :label="t('roles.descScope')">{{ scopeText(role?.dataScope ?? '', t) }}</a-descriptions-item>
         <a-descriptions-item :label="t('roles.descDescription')" :span="2">
           {{ preview?.description ?? '—' }}
         </a-descriptions-item>

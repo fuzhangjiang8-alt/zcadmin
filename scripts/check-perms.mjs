@@ -54,6 +54,14 @@ const kernelAllow = new Map([
   ['crates/kernel/src/notices.rs::mark_all_read', '当前用户已读标记'],
   ['crates/kernel/src/system.rs::list_enabled_plugins', '插件清单，登录即可读'],
   ['crates/kernel/src/system_dicts.rs::list_dict_items', '字典项，登录即可读'],
+  ['crates/kernel/src/auth_mfa_api.rs::status', '本人 MFA 状态，自助读取'],
+  ['crates/kernel/src/auth_mfa_api.rs::start_enroll', '本人 MFA 注册，按 user_id 收窄并要求 step-up'],
+  ['crates/kernel/src/auth_mfa_api.rs::confirm_enroll', '本人 MFA 注册确认，按 user_id 收窄'],
+  ['crates/kernel/src/auth_mfa_api.rs::disable', '本人停用 MFA，按 user_id 收窄并要求 step-up'],
+  ['crates/kernel/src/auth_mfa_api.rs::regenerate_recovery', '本人恢复码重生，按 user_id 收窄并要求 step-up'],
+  ['crates/kernel/src/auth_session_api.rs::step_up', '本人二次验证，按 user_id 收窄并复验密码'],
+  ['crates/kernel/src/notify_api.rs::list_mine', '我的定向通知，按 user_id 收窄'],
+  ['crates/kernel/src/notify_api.rs::mark_read', '我的通知已读标记，按 user_id 收窄'],
 ]);
 
 function walk(dir) {

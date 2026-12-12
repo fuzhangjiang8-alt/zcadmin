@@ -8,7 +8,8 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Deserialize;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 use crate::auth::{extract_token, CurrentUser, SESSION_COOKIE};
 use crate::error::AppError;
@@ -22,7 +23,14 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/me", get(me))
-        .route("/api/auth/change-password", post(change_password))
+        .route(
+            "/api/auth/change-password",
+            post(change_password).layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
+        )
+        .route(
+            "/api/auth/step-up",
+            post(step_up).layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
+        )
 }
 
 /// 退出登录：确认数据库撤销成功后清除 Cookie；存储失败返回错误，允许客户端重试。
@@ -81,6 +89,73 @@ pub(crate) fn build_session_cookie(token: &str, max_age_secs: i64) -> String {
         name = SESSION_COOKIE,
         max_age = max_age_secs
     )
+}
+
+/// 敏感操作二次验证请求（重新输入当前密码）。
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StepUpRequest {
+    /// 当前密码。
+    pub password: String,
+}
+
+/// 二次验证结果。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StepUpResponse {
+    /// 验证时刻（UTC）。
+    pub stepped_up_at: DateTime<Utc>,
+}
+
+/// 重新校验密码，为当前会话记录一次 fresh auth（敏感操作 15 分钟内有效）。
+#[utoipa::path(
+    post,
+    path = "/api/auth/step-up",
+    tag = "auth",
+    request_body = StepUpRequest,
+    responses(
+        (status = 200, description = "验证成功", body = ApiResponse<StepUpResponse>),
+        (status = 401, description = "密码错误或非会话登录"),
+        (status = 422, description = "参数校验失败")
+    )
+)]
+async fn step_up(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    mut tx: TenantTx,
+    Json(req): Json<StepUpRequest>,
+) -> Result<ApiResponse<StepUpResponse>, AppError> {
+    // PAT 没有浏览器会话，也就没有可延长的 stepped_up_at；高风险操作不得用 PAT 绕过二次验证。
+    let session_id = user.session_id.ok_or(AppError::Forbidden)?;
+    let current_hash: Option<String> = sqlx::query_scalar(
+        "SELECT password_hash FROM sys.sys_user
+         WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+    )
+    .bind(user.user_id)
+    .bind(user.tenant_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let current_hash = current_hash.ok_or(AppError::Unauthorized)?;
+    if !password::verify_password_async(req.password, current_hash).await? {
+        return Err(AppError::Validation("密码错误".into()));
+    }
+    tx.commit().await?;
+    let stepped_up_at = state
+        .sessions
+        .step_up(user.tenant_id, session_id)
+        .await
+        .map_err(AppError::Database)?
+        .ok_or(AppError::Unauthorized)?;
+    crate::audit::record_user(
+        &state.db,
+        &user,
+        "auth.step_up",
+        "user",
+        Some(&user.user_id.to_string()),
+        None,
+    )
+    .await;
+    Ok(ApiResponse::new(StepUpResponse { stepped_up_at }))
 }
 
 /// 修改密码请求。

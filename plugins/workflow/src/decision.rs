@@ -34,6 +34,52 @@ pub(crate) async fn decide_request(
         }
     }
 
+    // 多级流程先行分流：锁定单据行后按当前步骤决议（见 decision_step）。
+    {
+        let current_sql = format!(
+            "SELECT w.id, w.code, w.title, w.biz_type, w.biz_id, w.status, w.amount_cents, \
+                    w.remark, w.decision_note, w.decided_by, w.decided_at, \
+                    w.created_by, w.created_at, w.version, w.flow_id, w.current_step_no, w.total_steps \
+             FROM workflow.workflow_request w \
+             WHERE w.id = $1 AND w.tenant_id = $2 AND w.deleted_at IS NULL {} FOR UPDATE",
+            scope_sql("$3", "$4", "$5")
+        );
+        let current: Option<WorkflowRequestVo> = sqlx::query_as(&current_sql)
+            .bind(id)
+            .bind(user.tenant_id)
+            .bind(&user.data_scope)
+            .bind(user.user_id)
+            .bind(user.dept_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if let Some(current) = current {
+            if req.expected_version.is_some_and(|v| v != current.version) {
+                return Err(AppError::Conflict("审批单已变更，请刷新后再试".into()));
+            }
+            if current.status != "pending" {
+                return Err(AppError::Validation("仅待审批状态可操作".into()));
+            }
+            if current.total_steps > 0 {
+                let item =
+                    crate::decision_step::decide_multi_step(&user, &mut tx, current, &req).await?;
+                tx.commit().await?;
+                kernel::audit::record_user(
+                    &state.db,
+                    &user,
+                    "workflow.request.decide",
+                    "workflow_request",
+                    Some(&item.data.id.to_string()),
+                    Some(serde_json::json!({
+                        "action": req.action, "status": item.data.status,
+                        "version": item.data.version, "stepNo": item.data.current_step_no,
+                    })),
+                )
+                .await;
+                return Ok(item);
+            }
+        }
+    }
+
     let sql = format!(
         r#"
         UPDATE workflow.workflow_request w
@@ -47,7 +93,7 @@ pub(crate) async fn decide_request(
           {}
         RETURNING w.id, w.code, w.title, w.biz_type, w.biz_id, w.status, w.amount_cents,
                   w.remark, w.decision_note, w.decided_by, w.decided_at,
-                  w.created_by, w.created_at, w.version
+                  w.created_by, w.created_at, w.version, w.flow_id, w.current_step_no, w.total_steps
         "#,
         scope_sql("$6", "$7", "$8")
     );

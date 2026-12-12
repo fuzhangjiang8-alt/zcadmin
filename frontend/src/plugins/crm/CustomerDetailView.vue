@@ -171,12 +171,12 @@ const { t } = useI18n();
 const { levelText, sourceText, industryText } = useCustomerDicts();
 const query = useQuery({
   queryKey: ['crm-customer-detail', id],
-  queryFn: async () => {
+  queryFn: async ({ signal }) => {
     const [customer, contacts, opportunities, contracts] = await Promise.all([
-      http.get<CustomerVo>(`/api/crm/customers/${id}`),
-      http.get<ContactVo[]>(`/api/crm/customers/${id}/contacts`),
-      http.get<OpportunityVo[]>(`/api/crm/customers/${id}/opportunities`),
-      http.get<ContractVo[]>(`/api/crm/customers/${id}/contracts`),
+      http.get<CustomerVo>(`/api/crm/customers/${id}`, signal),
+      http.get<ContactVo[]>(`/api/crm/customers/${id}/contacts`, signal),
+      http.get<OpportunityVo[]>(`/api/crm/customers/${id}/opportunities`, signal),
+      http.get<ContractVo[]>(`/api/crm/customers/${id}/contracts`, signal),
     ]);
     return { customer, contacts, opportunities, contracts };
   },

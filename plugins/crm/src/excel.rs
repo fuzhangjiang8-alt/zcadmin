@@ -48,6 +48,19 @@ type ExportRow = (
     Option<String>,
 );
 
+/// 导出密文行：(id, 编码, 名称, 等级, 状态, 明文电话遗留, 电话密文, 明文邮箱遗留, 邮箱密文)。
+type EncRow = (
+    uuid::Uuid,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
 /// 导出客户（xlsx，最多 5000 行）。
 #[utoipa::path(
     get,
@@ -64,7 +77,7 @@ pub async fn export(
 
     let sql = format!(
         r#"
-        SELECT c.code, c.name, c.level, c.status, c.phone, c.email
+        SELECT c.id, c.code, c.name, c.level, c.status, c.phone, c.phone_enc, c.email, c.email_enc
         FROM crm.customer c
         WHERE c.deleted_at IS NULL AND c.tenant_id = $1
           {}
@@ -74,7 +87,7 @@ pub async fn export(
         scope_filter("$2", "$3", "$4")
     );
 
-    let rows: Vec<ExportRow> = sqlx::query_as(&sql)
+    let rows: Vec<EncRow> = sqlx::query_as(&sql)
         .bind(user.tenant_id)
         .bind(&user.data_scope)
         .bind(user.user_id)
@@ -84,6 +97,43 @@ pub async fn export(
 
     tx.commit().await?;
 
+    // 先解密（密文优先，遗留明文兼容），再按同一口径打码。
+    let rows: Vec<ExportRow> = rows
+        .into_iter()
+        .map(
+            |(id, code, name, level, status, phone, phone_enc, email, email_enc)| {
+                let (phone, email) = crate::sensitive::open_pair_global(
+                    user.tenant_id,
+                    "customer",
+                    id,
+                    phone_enc.as_deref(),
+                    email_enc.as_deref(),
+                    phone.as_deref(),
+                    email.as_deref(),
+                )?;
+                Ok((code, name, level, status, phone, email))
+            },
+        )
+        .collect::<Result<_, AppError>>()?;
+
+    // 导出与列表同一口径：没有 crm:customer:view_sensitive 时手机号/邮箱打码，
+    // 否则导出会成为绕过列表脱敏的旁路。脱敏在进入阻塞池之前完成。
+    let rows: Vec<ExportRow> = if crate::sensitive::can_view(&user) {
+        rows
+    } else {
+        rows.into_iter()
+            .map(|(code, name, level, status, phone, email)| {
+                (
+                    code,
+                    name,
+                    level,
+                    status,
+                    phone.as_deref().map(kernel::mask::phone),
+                    email.as_deref().map(kernel::mask::email),
+                )
+            })
+            .collect()
+    };
     // 生成 xlsx 属同步 CPU/内存密集操作，先释放数据库事务再走受控阻塞池（AGENTS 铁律 16）
     let bytes = kernel::xlsx::run(move || {
         let mut workbook = Workbook::new();

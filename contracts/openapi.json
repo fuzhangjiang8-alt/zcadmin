@@ -109,6 +109,394 @@
         }
       }
     },
+    "/api/auth/mfa/disable": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "关闭 MFA（须 15 分钟内 fresh auth）。",
+        "operationId": "disable",
+        "responses": {
+          "200": {
+            "description": "已关闭"
+          },
+          "403": {
+            "description": "需要二次验证"
+          }
+        }
+      }
+    },
+    "/api/auth/mfa/enroll/confirm": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "确认 enrollment（已登录会话），成功返回恢复码。",
+        "operationId": "confirm_enroll",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已启用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EnrollConfirmResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "验证码错误"
+          }
+        }
+      }
+    },
+    "/api/auth/mfa/enroll/confirm-setup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "确认 enrollment（setup 挑战），成功后消费挑战；用户随后重新走密码+MFA 登录。",
+        "operationId": "confirm_enroll_setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollConfirmSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已启用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EnrollConfirmResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "挑战无效"
+          },
+          "422": {
+            "description": "验证码错误"
+          }
+        }
+      }
+    },
+    "/api/auth/mfa/enroll/start": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "开始 enrollment（已登录会话）。",
+        "operationId": "start_enroll",
+        "responses": {
+          "200": {
+            "description": "开始设置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EnrollStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "已启用"
+          }
+        }
+      }
+    },
+    "/api/auth/mfa/enroll/start-setup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "开始 enrollment（策略强制、尚无会话时凭 setup 挑战）。",
+        "operationId": "start_enroll_setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupChallengeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "开始设置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EnrollStartResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "挑战无效或已过期"
+          }
+        }
+      }
+    },
+    "/api/auth/mfa/recovery/regenerate": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "重生恢复码（旧码立即失效；须 15 分钟内 fresh auth）。",
+        "operationId": "regenerate_recovery",
+        "responses": {
+          "200": {
+            "description": "新恢复码",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EnrollConfirmResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "需要二次验证"
+          }
+        }
+      }
+    },
+    "/api/auth/mfa/status": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "当前用户 MFA 状态。",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "description": "MFA 状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MfaStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/mfa/verify": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "第二段登录：校验 TOTP/恢复码后签发正式会话 Cookie。",
+        "operationId": "verify_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "登录成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "验证码错误或挑战过期"
+          }
+        }
+      }
+    },
+    "/api/auth/oidc/callback": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "OIDC 回调：换令牌 → 验签 → 绑定/JIT → 发会话 → 302 站内。",
+        "operationId": "callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "授权码",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "IdP 错误",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "跳转站内（成功签发 Cookie / 失败回登录页）"
+          }
+        }
+      }
+    },
+    "/api/auth/oidc/login-url": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "生成授权登录 URL。",
+        "operationId": "login_url",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "query",
+            "description": "租户编码",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "description": "提供方 id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "redirectAfter",
+            "in": "query",
+            "description": "登录后站内路径",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "授权 URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LoginUrlResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/oidc/providers": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "已启用提供方列表（按租户编码）。",
+        "operationId": "list_providers",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "query",
+            "description": "租户编码",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "提供方列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_OidcProviderVo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/step-up": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "重新校验密码，为当前会话记录一次 fresh auth（敏感操作 15 分钟内有效）。",
+        "operationId": "step_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepUpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "验证成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_StepUpResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "密码错误或非会话登录"
+          },
+          "422": {
+            "description": "参数校验失败"
+          }
+        }
+      }
+    },
     "/api/auth/tokens": {
       "get": {
         "tags": [
@@ -1496,6 +1884,27 @@
         }
       }
     },
+    "/api/crm/sensitive/backfill": {
+      "post": {
+        "tags": [
+          "crm"
+        ],
+        "summary": "回填当前租户历史明文手机号/邮箱为密文（幂等，运维手动触发）。",
+        "operationId": "backfill_handler",
+        "responses": {
+          "200": {
+            "description": "回填统计",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BackfillStats"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/demo/items": {
       "get": {
         "tags": [
@@ -1627,6 +2036,124 @@
         "responses": {
           "200": {
             "description": "删除成功"
+          }
+        }
+      }
+    },
+    "/api/system/app-credentials": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "列表。",
+        "operationId": "list_credentials",
+        "responses": {
+          "200": {
+            "description": "应用凭据列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_AppCredentialVo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "创建凭据（返回完整令牌一次）。",
+        "operationId": "create_credential",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCredentialRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已创建",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreatedCredentialVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "绑定用户不存在"
+          },
+          "409": {
+            "description": "appId 已存在"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
+    },
+    "/api/system/app-credentials/{id}": {
+      "delete": {
+        "tags": [
+          "system"
+        ],
+        "summary": "停用凭据（软：enabled=false，令牌立即失效）。",
+        "operationId": "disable_credential",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "凭据 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已停用"
+          }
+        }
+      }
+    },
+    "/api/system/app-credentials/{id}/rotate": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "轮换密钥（旧令牌立即失效）。",
+        "operationId": "rotate_credential",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "凭据 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "新令牌（仅一次）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreatedCredentialVo"
+                }
+              }
+            }
           }
         }
       }
@@ -2476,6 +3003,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_Vec_String"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/audit-logs/chain/verify": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "校验当前租户审计哈希链（S5）。断链时返回首个断点行与原因码，供安全中心告警。",
+        "operationId": "verify_audit_chain",
+        "responses": {
+          "200": {
+            "description": "哈希链校验结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ChainVerification"
                 }
               }
             }
@@ -3898,6 +4446,266 @@
         }
       }
     },
+    "/api/system/notifications": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "我的通知列表（最新 50 条）。",
+        "operationId": "list_mine",
+        "parameters": [
+          {
+            "name": "unreadOnly",
+            "in": "query",
+            "description": "只看未读",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "我的通知",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_NotificationVo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "定向发布通知（进入统一投递队列）。",
+        "operationId": "publish",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishNotificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已入队",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NotificationVo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/notifications/{id}/read": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "标记我的通知已读（幂等）。",
+        "operationId": "mark_read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "通知 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已读"
+          }
+        }
+      }
+    },
+    "/api/system/notify-channels": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "渠道列表（解密后只回 url/hasSecret）。",
+        "operationId": "list_channels",
+        "responses": {
+          "200": {
+            "description": "渠道列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_NotifyChannelVo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "system"
+        ],
+        "summary": "保存渠道配置（upsert；config 加密存库）。",
+        "operationId": "save_channel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveChannelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已保存",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NotifyChannelVo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/oidc-providers": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "提供方列表。",
+        "operationId": "list_providers",
+        "responses": {
+          "200": {
+            "description": "提供方列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_OidcProviderAdminVo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "创建提供方（先验发现文档可用）。",
+        "operationId": "create_provider",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveOidcProviderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已创建",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OidcProviderAdminVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "名称已存在"
+          },
+          "422": {
+            "description": "参数或发现文档无效"
+          }
+        }
+      }
+    },
+    "/api/system/oidc-providers/{id}": {
+      "put": {
+        "tags": [
+          "system"
+        ],
+        "summary": "更新提供方（clientSecret 留空不变）。",
+        "operationId": "update_provider",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "提供方 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveOidcProviderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已更新",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OidcProviderAdminVo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "system"
+        ],
+        "summary": "停用（软删除）提供方。",
+        "operationId": "disable_provider",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "提供方 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已停用"
+          }
+        }
+      }
+    },
     "/api/system/ops/detail/{section}": {
       "get": {
         "tags": [
@@ -3955,6 +4763,109 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_OpsOverviewVo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/outbox/events": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "事件列表（最新 50 条）。",
+        "operationId": "list_events",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "状态筛选",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "description": "主题筛选（精确）",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "事件列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_OutboxEventVo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "人工发布事件（进入统一投递队列）。",
+        "operationId": "publish_event",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishEventRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "事件已入队",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OutboxEventVo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/outbox/events/{id}/retry": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "死信重试：重置为 pending 并清零尝试。",
+        "operationId": "retry_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "事件 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已重置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OutboxEventVo"
                 }
               }
             }
@@ -4520,6 +5431,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_ScopePreviewVo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/security-center": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "安全中心总览（只读聚合）。",
+        "operationId": "security_center",
+        "responses": {
+          "200": {
+            "description": "安全中心总览",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SecurityCenterVo"
                 }
               }
             }
@@ -5927,6 +6859,142 @@
         }
       }
     },
+    "/api/workflow/flows": {
+      "get": {
+        "tags": [
+          "workflow"
+        ],
+        "summary": "流程列表。",
+        "operationId": "list_flows",
+        "responses": {
+          "200": {
+            "description": "流程列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_FlowVo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "summary": "创建流程定义。",
+        "operationId": "create_flow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFlowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FlowVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "流程编码已存在"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
+    },
+    "/api/workflow/flows/{id}": {
+      "get": {
+        "tags": [
+          "workflow"
+        ],
+        "summary": "流程详情。",
+        "operationId": "get_flow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "流程 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "流程详情",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FlowVo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "workflow"
+        ],
+        "summary": "更新流程定义（替换步骤；不影响已发起单据的快照）。",
+        "operationId": "update_flow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "流程 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFlowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FlowVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "流程不存在"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
+    },
     "/api/workflow/requests": {
       "get": {
         "tags": [
@@ -6133,6 +7201,39 @@
           }
         }
       }
+    },
+    "/api/workflow/requests/{id}/steps": {
+      "get": {
+        "tags": [
+          "workflow"
+        ],
+        "summary": "单据步骤实例列表（详情页展示）。",
+        "operationId": "list_request_steps",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "审批单 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "步骤列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_RequestStepVo"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6153,6 +7254,30 @@
             "type": "integer",
             "format": "int64",
             "description": "次数。"
+          }
+        }
+      },
+      "AdminWithoutMfaVo": {
+        "type": "object",
+        "description": "未启用 MFA 的超级管理员。",
+        "required": [
+          "userId",
+          "username",
+          "displayName"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "用户 id。"
+          },
+          "username": {
+            "type": "string",
+            "description": "登录名。"
+          },
+          "displayName": {
+            "type": "string",
+            "description": "显示名。"
           }
         }
       },
@@ -6645,6 +7770,44 @@
           }
         }
       },
+      "ApiResponse_BackfillStats": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "回填统计。",
+            "required": [
+              "encrypted",
+              "skipped",
+              "failed"
+            ],
+            "properties": {
+              "encrypted": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已加密行数。",
+                "minimum": 0
+              },
+              "skipped": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已是密文跳过。",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "format": "int64",
+                "description": "失败行数。",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_BillBackfillResult": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -6821,6 +7984,56 @@
                 "type": "string",
                 "format": "date-time",
                 "description": "创建时间。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_ChainVerification": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "链校验结果。",
+            "required": [
+              "tenantId",
+              "checked",
+              "valid"
+            ],
+            "properties": {
+              "tenantId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "租户 id。"
+              },
+              "checked": {
+                "type": "integer",
+                "format": "int64",
+                "description": "校验行数。",
+                "minimum": 0
+              },
+              "valid": {
+                "type": "boolean",
+                "description": "是否完整。"
+              },
+              "brokenAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "断点行 id（valid=true 时为空）。"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "断点原因（missing_hash / hash_mismatch / prev_mismatch / seq_mismatch）。"
               }
             }
           }
@@ -7152,6 +8365,36 @@
           }
         }
       },
+      "ApiResponse_CreatedCredentialVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppCredentialVo",
+                "description": "凭据视图。"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "完整令牌 `zcapp.{tenant}.{app_id}.{secret}`（只显示一次）。"
+                  }
+                }
+              }
+            ],
+            "description": "创建响应（token 只返回这一次）。"
+          }
+        }
+      },
       "ApiResponse_CreatedTokenVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -7195,7 +8438,8 @@
               "dataScope",
               "username",
               "permissions",
-              "mustChangePassword"
+              "mustChangePassword",
+              "authenticatedAt"
             ],
             "properties": {
               "userId": {
@@ -7242,6 +8486,19 @@
               "mustChangePassword": {
                 "type": "boolean",
                 "description": "是否必须先修改密码。"
+              },
+              "authenticatedAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "主认证完成时刻（PAT 为令牌创建时间）。"
+              },
+              "steppedUpAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "最近一次敏感操作二次验证时刻（PAT 恒为空）。"
               }
             }
           }
@@ -7661,6 +8918,58 @@
           }
         }
       },
+      "ApiResponse_EnrollConfirmResponse": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "enrollment 确认响应（恢复码明文只返回这一次）。",
+            "required": [
+              "recoveryCodes"
+            ],
+            "properties": {
+              "recoveryCodes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "一次性恢复码列表。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_EnrollStartResponse": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "enrollment 开始响应（种子只返回这一次）。",
+            "required": [
+              "secret",
+              "otpauthUrl"
+            ],
+            "properties": {
+              "secret": {
+                "type": "string",
+                "description": "base32 种子（手动录入用）。"
+              },
+              "otpauthUrl": {
+                "type": "string",
+                "description": "otpauth URL（扫码用）。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_ExportTaskVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -7785,6 +9094,63 @@
           }
         }
       },
+      "ApiResponse_FlowVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "流程定义视图（含步骤）。",
+            "required": [
+              "id",
+              "code",
+              "name",
+              "bizType",
+              "enabled",
+              "steps",
+              "version"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "流程 id。"
+              },
+              "code": {
+                "type": "string",
+                "description": "编码。"
+              },
+              "name": {
+                "type": "string",
+                "description": "名称。"
+              },
+              "bizType": {
+                "type": "string",
+                "description": "业务类型。"
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "是否启用。"
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FlowStepVo"
+                },
+                "description": "步骤（按序号）。"
+              },
+              "version": {
+                "type": "integer",
+                "format": "int32",
+                "description": "版本。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_ImportResult": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -7857,6 +9223,49 @@
           }
         }
       },
+      "ApiResponse_LoginResponse": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "登录响应体（令牌仅通过 HttpOnly Cookie 下发，响应体不含明文令牌）。",
+            "required": [
+              "user",
+              "expiresAt"
+            ],
+            "properties": {
+              "user": {
+                "$ref": "#/components/schemas/CurrentUser",
+                "description": "用户信息。"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "会话过期时间（需要 MFA 时为挑战过期时间）。"
+              },
+              "requiresMfa": {
+                "type": "boolean",
+                "description": "是否需要第二段 MFA 校验（此时未签发会话 Cookie）。"
+              },
+              "mfaChallengeToken": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "MFA 挑战令牌（保密，仅本次登录使用，5 分钟过期）。"
+              },
+              "mfaSetupRequired": {
+                "type": "boolean",
+                "description": "是否必须先完成 MFA enrollment（租户策略强制且未启用）。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_LoginRiskVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -7915,6 +9324,28 @@
                   "$ref": "#/components/schemas/AlertUserStat"
                 },
                 "description": "失败最多的用户（Top 5）。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_LoginUrlResponse": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "登录 URL 响应。",
+            "required": [
+              "authorizationUrl"
+            ],
+            "properties": {
+              "authorizationUrl": {
+                "type": "string",
+                "description": "授权 URL（前端整页跳转）。"
               }
             }
           }
@@ -7986,6 +9417,52 @@
           }
         }
       },
+      "ApiResponse_MfaStatusResponse": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "MFA 状态。",
+            "required": [
+              "enabled",
+              "setupPending",
+              "required",
+              "recoveryCodesRemaining"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "description": "是否已启用。"
+              },
+              "setupPending": {
+                "type": "boolean",
+                "description": "是否处于「已生成种子但未确认」状态。"
+              },
+              "enrolledAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "启用时间。"
+              },
+              "required": {
+                "type": "boolean",
+                "description": "租户策略是否要求启用。"
+              },
+              "recoveryCodesRemaining": {
+                "type": "integer",
+                "format": "int64",
+                "description": "剩余可用恢复码数。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_NoticeVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -8035,6 +9512,170 @@
               "isRead": {
                 "type": "boolean",
                 "description": "当前用户是否已读。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_NotificationVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "通知视图。",
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "content",
+              "payload",
+              "status",
+              "read",
+              "createdAt"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "id。"
+              },
+              "kind": {
+                "type": "string",
+                "description": "类型。"
+              },
+              "title": {
+                "type": "string",
+                "description": "标题。"
+              },
+              "content": {
+                "type": "string",
+                "description": "正文。"
+              },
+              "payload": {
+                "description": "载荷。"
+              },
+              "status": {
+                "type": "string",
+                "description": "状态。"
+              },
+              "read": {
+                "type": "boolean",
+                "description": "是否已读。"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "创建时间。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_NotifyChannelVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "渠道配置视图（不回明文密钥）。",
+            "required": [
+              "channel",
+              "enabled",
+              "hasSecret"
+            ],
+            "properties": {
+              "channel": {
+                "type": "string",
+                "description": "渠道。"
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "是否启用。"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "网关地址（配置中 url）。"
+              },
+              "hasSecret": {
+                "type": "boolean",
+                "description": "是否已配置密钥。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_OidcProviderAdminVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "提供方视图（不回密钥）。",
+            "required": [
+              "id",
+              "name",
+              "issuer",
+              "clientId",
+              "hasSecret",
+              "enabled",
+              "jitProvision",
+              "createdAt"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "id。"
+              },
+              "name": {
+                "type": "string",
+                "description": "显示名。"
+              },
+              "issuer": {
+                "type": "string",
+                "description": "issuer。"
+              },
+              "clientId": {
+                "type": "string",
+                "description": "client_id。"
+              },
+              "hasSecret": {
+                "type": "boolean",
+                "description": "是否已配置密钥。"
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "是否启用。"
+              },
+              "jitProvision": {
+                "type": "boolean",
+                "description": "是否允许 JIT 开通。"
+              },
+              "defaultRoleId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "JIT 默认角色。"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "创建时间。"
               }
             }
           }
@@ -8212,6 +9853,92 @@
                   "$ref": "#/components/schemas/PluginInfoVo"
                 },
                 "description": "已启用插件列表。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_OutboxEventVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "事件视图。",
+            "required": [
+              "id",
+              "topic",
+              "payload",
+              "status",
+              "attempts",
+              "createdAt"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "事件 id。"
+              },
+              "topic": {
+                "type": "string",
+                "description": "主题。"
+              },
+              "aggregateType": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "聚合类型。"
+              },
+              "aggregateId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "聚合 id。"
+              },
+              "payload": {
+                "description": "载荷。"
+              },
+              "status": {
+                "type": "string",
+                "description": "状态：pending / published / dead。"
+              },
+              "attempts": {
+                "type": "integer",
+                "format": "int32",
+                "description": "已尝试次数。"
+              },
+              "nextAttemptAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "下次投递时间。"
+              },
+              "lastError": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "最近错误。"
+              },
+              "publishedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "发布时间。"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "创建时间。"
               }
             }
           }
@@ -9735,7 +11462,8 @@
                     "amountCents",
                     "createdBy",
                     "createdAt",
-                    "version"
+                    "version",
+                    "totalSteps"
                   ],
                   "properties": {
                     "id": {
@@ -9815,6 +11543,27 @@
                       "type": "integer",
                       "format": "int32",
                       "description": "乐观锁版本号。"
+                    },
+                    "flowId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "description": "绑定的流程定义 id（无流程单级审批为空）。"
+                    },
+                    "currentStepNo": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "format": "int32",
+                      "description": "当前步骤序号（多级审批）。"
+                    },
+                    "totalSteps": {
+                      "type": "integer",
+                      "format": "int32",
+                      "description": "总步骤数（0 = 单级）。"
                     }
                   }
                 },
@@ -10166,6 +11915,109 @@
           }
         }
       },
+      "ApiResponse_SecurityCenterVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "安全中心总览。",
+            "required": [
+              "generatedAt",
+              "failedLogins24h",
+              "lockedAccounts",
+              "newDevices7d",
+              "activeSessions",
+              "activeTokens",
+              "tokensNeverUsed",
+              "adminsWithoutMfa",
+              "recentHighRisk",
+              "auditChain"
+            ],
+            "properties": {
+              "generatedAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "生成时间。"
+              },
+              "failedLogins24h": {
+                "type": "integer",
+                "format": "int64",
+                "description": "近 24 小时登录失败次数。"
+              },
+              "lockedAccounts": {
+                "type": "integer",
+                "format": "int64",
+                "description": "当前锁定账号数。"
+              },
+              "newDevices7d": {
+                "type": "integer",
+                "format": "int64",
+                "description": "近 7 天新设备登录次数。"
+              },
+              "activeSessions": {
+                "type": "integer",
+                "format": "int64",
+                "description": "活跃会话数（未过期）。"
+              },
+              "activeTokens": {
+                "type": "integer",
+                "format": "int64",
+                "description": "有效个人访问令牌数。"
+              },
+              "tokensNeverUsed": {
+                "type": "integer",
+                "format": "int64",
+                "description": "从未使用过的有效令牌数。"
+              },
+              "adminsWithoutMfa": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdminWithoutMfaVo"
+                },
+                "description": "未启用 MFA 的超级管理员。"
+              },
+              "recentHighRisk": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SecurityEventVo"
+                },
+                "description": "近期高危事件（最新 20 条）。"
+              },
+              "auditChain": {
+                "$ref": "#/components/schemas/ChainVerification",
+                "description": "审计哈希链校验。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_StepUpResponse": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "二次验证结果。",
+            "required": [
+              "steppedUpAt"
+            ],
+            "properties": {
+              "steppedUpAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "验证时刻（UTC）。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_SubscriptionConfigVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -10450,7 +12302,10 @@
               "maxUsers",
               "maxStorageBytes",
               "storageUsed",
-              "createdAt"
+              "createdAt",
+              "currency",
+              "pricePerUserMonthCents",
+              "pricePerGbMonthCents"
             ],
             "properties": {
               "id": {
@@ -10494,6 +12349,20 @@
                 "type": "string",
                 "format": "date-time",
                 "description": "创建时间。"
+              },
+              "currency": {
+                "type": "string",
+                "description": "计费币种（3 位代码，默认 CNY）。"
+              },
+              "pricePerUserMonthCents": {
+                "type": "integer",
+                "format": "int32",
+                "description": "每用户每月单价（分）。"
+              },
+              "pricePerGbMonthCents": {
+                "type": "integer",
+                "format": "int32",
+                "description": "每 GB 每月单价（分）。"
               }
             }
           }
@@ -10669,6 +12538,83 @@
                 "type": "string",
                 "format": "date-time",
                 "description": "创建时间。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_AppCredentialVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "应用凭据视图（不含密钥）。",
+              "required": [
+                "id",
+                "appId",
+                "name",
+                "userId",
+                "scopes",
+                "enabled",
+                "createdAt"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "id。"
+                },
+                "appId": {
+                  "type": "string",
+                  "description": "应用_id（租户内唯一）。"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "名称。"
+                },
+                "userId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "绑定服务账号。"
+                },
+                "scopes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "允许的权限子集（空 = 账号全部权限）。"
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "是否启用。"
+                },
+                "expiresAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "过期时间。"
+                },
+                "lastUsedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "最近使用。"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "创建时间。"
+                }
               }
             }
           }
@@ -11188,6 +13134,66 @@
           }
         }
       },
+      "ApiResponse_Vec_FlowVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "流程定义视图（含步骤）。",
+              "required": [
+                "id",
+                "code",
+                "name",
+                "bizType",
+                "enabled",
+                "steps",
+                "version"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "流程 id。"
+                },
+                "code": {
+                  "type": "string",
+                  "description": "编码。"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "名称。"
+                },
+                "bizType": {
+                  "type": "string",
+                  "description": "业务类型。"
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "是否启用。"
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FlowStepVo"
+                  },
+                  "description": "步骤（按序号）。"
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "版本。"
+                }
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_Vec_MenuAdminVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -11308,6 +13314,210 @@
           }
         }
       },
+      "ApiResponse_Vec_NotificationVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "通知视图。",
+              "required": [
+                "id",
+                "kind",
+                "title",
+                "content",
+                "payload",
+                "status",
+                "read",
+                "createdAt"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "id。"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "类型。"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "标题。"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "正文。"
+                },
+                "payload": {
+                  "description": "载荷。"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "状态。"
+                },
+                "read": {
+                  "type": "boolean",
+                  "description": "是否已读。"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "创建时间。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_NotifyChannelVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "渠道配置视图（不回明文密钥）。",
+              "required": [
+                "channel",
+                "enabled",
+                "hasSecret"
+              ],
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "description": "渠道。"
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "是否启用。"
+                },
+                "url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "网关地址（配置中 url）。"
+                },
+                "hasSecret": {
+                  "type": "boolean",
+                  "description": "是否已配置密钥。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_OidcProviderAdminVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "提供方视图（不回密钥）。",
+              "required": [
+                "id",
+                "name",
+                "issuer",
+                "clientId",
+                "hasSecret",
+                "enabled",
+                "jitProvision",
+                "createdAt"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "id。"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "显示名。"
+                },
+                "issuer": {
+                  "type": "string",
+                  "description": "issuer。"
+                },
+                "clientId": {
+                  "type": "string",
+                  "description": "client_id。"
+                },
+                "hasSecret": {
+                  "type": "boolean",
+                  "description": "是否已配置密钥。"
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "是否启用。"
+                },
+                "jitProvision": {
+                  "type": "boolean",
+                  "description": "是否允许 JIT 开通。"
+                },
+                "defaultRoleId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "JIT 默认角色。"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "创建时间。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_OidcProviderVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "提供方概要（登录页按钮）。",
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "提供方 id。"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "显示名。"
+                }
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_Vec_OpportunityVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -11388,6 +13598,95 @@
                   ],
                   "format": "date-time",
                   "description": "更新时间"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_OutboxEventVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "事件视图。",
+              "required": [
+                "id",
+                "topic",
+                "payload",
+                "status",
+                "attempts",
+                "createdAt"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "事件 id。"
+                },
+                "topic": {
+                  "type": "string",
+                  "description": "主题。"
+                },
+                "aggregateType": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "聚合类型。"
+                },
+                "aggregateId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "聚合 id。"
+                },
+                "payload": {
+                  "description": "载荷。"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "状态：pending / published / dead。"
+                },
+                "attempts": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "已尝试次数。"
+                },
+                "nextAttemptAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "下次投递时间。"
+                },
+                "lastError": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "最近错误。"
+                },
+                "publishedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "发布时间。"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "创建时间。"
                 }
               }
             }
@@ -11547,6 +13846,98 @@
                   "type": "integer",
                   "format": "int64",
                   "description": "未收（分）。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_RequestStepVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "审批单步骤实例视图。",
+              "required": [
+                "id",
+                "stepNo",
+                "name",
+                "approverKind",
+                "approverRef",
+                "status"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "实例 id。"
+                },
+                "stepNo": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "序号。"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "名称。"
+                },
+                "approverKind": {
+                  "type": "string",
+                  "description": "审批人类型。"
+                },
+                "approverRef": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "审批人引用。"
+                },
+                "assigneeId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "指派用户（user 型）。"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "状态：pending / approved / rejected / skipped / cancelled。"
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "意见。"
+                },
+                "decidedBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "决议人。"
+                },
+                "decidedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "决议时间。"
+                },
+                "dueAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "期望完成时间。"
                 }
               }
             }
@@ -12061,7 +14452,10 @@
                 "maxUsers",
                 "maxStorageBytes",
                 "storageUsed",
-                "createdAt"
+                "createdAt",
+                "currency",
+                "pricePerUserMonthCents",
+                "pricePerGbMonthCents"
               ],
               "properties": {
                 "id": {
@@ -12105,6 +14499,20 @@
                   "type": "string",
                   "format": "date-time",
                   "description": "创建时间。"
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "计费币种（3 位代码，默认 CNY）。"
+                },
+                "pricePerUserMonthCents": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "每用户每月单价（分）。"
+                },
+                "pricePerGbMonthCents": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "每 GB 每月单价（分）。"
                 }
               }
             }
@@ -12335,7 +14743,8 @@
               "amountCents",
               "createdBy",
               "createdAt",
-              "version"
+              "version",
+              "totalSteps"
             ],
             "properties": {
               "id": {
@@ -12415,6 +14824,27 @@
                 "type": "integer",
                 "format": "int32",
                 "description": "乐观锁版本号。"
+              },
+              "flowId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "绑定的流程定义 id（无流程单级审批为空）。"
+              },
+              "currentStepNo": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "当前步骤序号（多级审批）。"
+              },
+              "totalSteps": {
+                "type": "integer",
+                "format": "int32",
+                "description": "总步骤数（0 = 单级）。"
               }
             }
           }
@@ -12478,6 +14908,71 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "AppCredentialVo": {
+        "type": "object",
+        "description": "应用凭据视图（不含密钥）。",
+        "required": [
+          "id",
+          "appId",
+          "name",
+          "userId",
+          "scopes",
+          "enabled",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "id。"
+          },
+          "appId": {
+            "type": "string",
+            "description": "应用_id（租户内唯一）。"
+          },
+          "name": {
+            "type": "string",
+            "description": "名称。"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "绑定服务账号。"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "允许的权限子集（空 = 账号全部权限）。"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "是否启用。"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "过期时间。"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "最近使用。"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间。"
           }
         }
       },
@@ -12880,6 +15375,35 @@
           }
         }
       },
+      "BackfillStats": {
+        "type": "object",
+        "description": "回填统计。",
+        "required": [
+          "encrypted",
+          "skipped",
+          "failed"
+        ],
+        "properties": {
+          "encrypted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已加密行数。",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已是密文跳过。",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "失败行数。",
+            "minimum": 0
+          }
+        }
+      },
       "BillBackfillQuery": {
         "type": "object",
         "description": "账单补生成参数。",
@@ -13134,6 +15658,47 @@
           "status": {
             "type": "string",
             "description": "目标状态：issued / paid / void。"
+          }
+        }
+      },
+      "ChainVerification": {
+        "type": "object",
+        "description": "链校验结果。",
+        "required": [
+          "tenantId",
+          "checked",
+          "valid"
+        ],
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "租户 id。"
+          },
+          "checked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "校验行数。",
+            "minimum": 0
+          },
+          "valid": {
+            "type": "boolean",
+            "description": "是否完整。"
+          },
+          "brokenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "断点行 id（valid=true 时为空）。"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "断点原因（missing_hash / hash_mismatch / prev_mismatch / seq_mismatch）。"
           }
         }
       },
@@ -13606,6 +16171,45 @@
           }
         }
       },
+      "CreateCredentialRequest": {
+        "type": "object",
+        "description": "创建请求。",
+        "required": [
+          "appId",
+          "name",
+          "userId"
+        ],
+        "properties": {
+          "appId": {
+            "type": "string",
+            "description": "应用_id（字母数字与 _-，3~32）。"
+          },
+          "name": {
+            "type": "string",
+            "description": "名称。"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "绑定服务账号用户 id。"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "允许权限子集（为空表示账号全部权限）。"
+          },
+          "expiresInDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "有效期天数（可选，1~3650）。"
+          }
+        }
+      },
       "CreateCustomerRequest": {
         "type": "object",
         "description": "创建客户请求体。",
@@ -13797,6 +16401,40 @@
             ],
             "format": "date-time",
             "description": "结束时间（可选）。"
+          }
+        }
+      },
+      "CreateFlowRequest": {
+        "type": "object",
+        "description": "创建/更新流程请求。",
+        "required": [
+          "code",
+          "name",
+          "steps"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "编码（1~64）。"
+          },
+          "name": {
+            "type": "string",
+            "description": "名称（1~128）。"
+          },
+          "bizType": {
+            "type": "string",
+            "description": "业务类型（general 表示任意业务类型可用）。"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "是否启用。"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlowStepInput"
+            },
+            "description": "步骤（1~20 步，序号须从 1 连续）。"
           }
         }
       },
@@ -14132,8 +16770,37 @@
               "null"
             ],
             "description": "申请备注（可选，最长 1000 字符）。"
+          },
+          "flowId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "流程定义 id（可选；传入则按流程步骤流转，须与 biz_type 匹配或为 general 流程）。"
           }
         }
+      },
+      "CreatedCredentialVo": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AppCredentialVo",
+            "description": "凭据视图。"
+          },
+          {
+            "type": "object",
+            "required": [
+              "token"
+            ],
+            "properties": {
+              "token": {
+                "type": "string",
+                "description": "完整令牌 `zcapp.{tenant}.{app_id}.{secret}`（只显示一次）。"
+              }
+            }
+          }
+        ],
+        "description": "创建响应（token 只返回这一次）。"
       },
       "CreatedTokenVo": {
         "type": "object",
@@ -14162,7 +16829,8 @@
           "dataScope",
           "username",
           "permissions",
-          "mustChangePassword"
+          "mustChangePassword",
+          "authenticatedAt"
         ],
         "properties": {
           "userId": {
@@ -14209,6 +16877,19 @@
           "mustChangePassword": {
             "type": "boolean",
             "description": "是否必须先修改密码。"
+          },
+          "authenticatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "主认证完成时刻（PAT 为令牌创建时间）。"
+          },
+          "steppedUpAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "最近一次敏感操作二次验证时刻（PAT 恒为空）。"
           }
         }
       },
@@ -14777,6 +17458,71 @@
           }
         }
       },
+      "EnrollConfirmRequest": {
+        "type": "object",
+        "description": "enrollment 确认请求。",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "当前验证码（6 位）。"
+          }
+        }
+      },
+      "EnrollConfirmResponse": {
+        "type": "object",
+        "description": "enrollment 确认响应（恢复码明文只返回这一次）。",
+        "required": [
+          "recoveryCodes"
+        ],
+        "properties": {
+          "recoveryCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "一次性恢复码列表。"
+          }
+        }
+      },
+      "EnrollConfirmSetupRequest": {
+        "type": "object",
+        "description": "setup 确认请求体。",
+        "required": [
+          "challengeToken",
+          "code"
+        ],
+        "properties": {
+          "challengeToken": {
+            "type": "string",
+            "description": "登录第一段返回的挑战令牌。"
+          },
+          "code": {
+            "type": "string",
+            "description": "当前验证码（6 位）。"
+          }
+        }
+      },
+      "EnrollStartResponse": {
+        "type": "object",
+        "description": "enrollment 开始响应（种子只返回这一次）。",
+        "required": [
+          "secret",
+          "otpauthUrl"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "base32 种子（手动录入用）。"
+          },
+          "otpauthUrl": {
+            "type": "string",
+            "description": "otpauth URL（扫码用）。"
+          }
+        }
+      },
       "ExportTaskVo": {
         "type": "object",
         "description": "导出任务视图。",
@@ -14880,6 +17626,136 @@
             "type": "string",
             "format": "date-time",
             "description": "上传时间。"
+          }
+        }
+      },
+      "FlowStepInput": {
+        "type": "object",
+        "description": "流程步骤定义输入（创建/更新流程时提交）。",
+        "required": [
+          "stepNo",
+          "name",
+          "approverKind",
+          "approverRef"
+        ],
+        "properties": {
+          "stepNo": {
+            "type": "integer",
+            "format": "int32",
+            "description": "步骤序号，从 1 开始连续。"
+          },
+          "name": {
+            "type": "string",
+            "description": "步骤名称。"
+          },
+          "approverKind": {
+            "type": "string",
+            "description": "审批人类型：user（approver_ref=用户id）/ role（approver_ref=角色id）。"
+          },
+          "approverRef": {
+            "type": "string",
+            "format": "uuid",
+            "description": "审批人引用（用户或角色 id）。"
+          },
+          "timeoutHours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "期望完成时限（小时，可选）。"
+          }
+        }
+      },
+      "FlowStepVo": {
+        "type": "object",
+        "description": "流程步骤视图。",
+        "required": [
+          "id",
+          "stepNo",
+          "name",
+          "approverKind",
+          "approverRef"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "步骤 id。"
+          },
+          "stepNo": {
+            "type": "integer",
+            "format": "int32",
+            "description": "序号。"
+          },
+          "name": {
+            "type": "string",
+            "description": "名称。"
+          },
+          "approverKind": {
+            "type": "string",
+            "description": "审批人类型。"
+          },
+          "approverRef": {
+            "type": "string",
+            "format": "uuid",
+            "description": "审批人引用。"
+          },
+          "timeoutHours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "时限（小时）。"
+          }
+        }
+      },
+      "FlowVo": {
+        "type": "object",
+        "description": "流程定义视图（含步骤）。",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "bizType",
+          "enabled",
+          "steps",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "流程 id。"
+          },
+          "code": {
+            "type": "string",
+            "description": "编码。"
+          },
+          "name": {
+            "type": "string",
+            "description": "名称。"
+          },
+          "bizType": {
+            "type": "string",
+            "description": "业务类型。"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "是否启用。"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlowStepVo"
+            },
+            "description": "步骤（按序号）。"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "版本。"
           }
         }
       },
@@ -15054,7 +17930,22 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time",
-            "description": "会话过期时间。"
+            "description": "会话过期时间（需要 MFA 时为挑战过期时间）。"
+          },
+          "requiresMfa": {
+            "type": "boolean",
+            "description": "是否需要第二段 MFA 校验（此时未签发会话 Cookie）。"
+          },
+          "mfaChallengeToken": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MFA 挑战令牌（保密，仅本次登录使用，5 分钟过期）。"
+          },
+          "mfaSetupRequired": {
+            "type": "boolean",
+            "description": "是否必须先完成 MFA enrollment（租户策略强制且未启用）。"
           }
         }
       },
@@ -15109,6 +18000,19 @@
               "$ref": "#/components/schemas/AlertUserStat"
             },
             "description": "失败最多的用户（Top 5）。"
+          }
+        }
+      },
+      "LoginUrlResponse": {
+        "type": "object",
+        "description": "登录 URL 响应。",
+        "required": [
+          "authorizationUrl"
+        ],
+        "properties": {
+          "authorizationUrl": {
+            "type": "string",
+            "description": "授权 URL（前端整页跳转）。"
           }
         }
       },
@@ -15263,6 +18167,61 @@
           }
         }
       },
+      "MfaStatusResponse": {
+        "type": "object",
+        "description": "MFA 状态。",
+        "required": [
+          "enabled",
+          "setupPending",
+          "required",
+          "recoveryCodesRemaining"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "是否已启用。"
+          },
+          "setupPending": {
+            "type": "boolean",
+            "description": "是否处于「已生成种子但未确认」状态。"
+          },
+          "enrolledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "启用时间。"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "租户策略是否要求启用。"
+          },
+          "recoveryCodesRemaining": {
+            "type": "integer",
+            "format": "int64",
+            "description": "剩余可用恢复码数。"
+          }
+        }
+      },
+      "MfaVerifyRequest": {
+        "type": "object",
+        "description": "第二段登录请求。",
+        "required": [
+          "challengeToken",
+          "code"
+        ],
+        "properties": {
+          "challengeToken": {
+            "type": "string",
+            "description": "登录第一段返回的挑战令牌。"
+          },
+          "code": {
+            "type": "string",
+            "description": "TOTP 验证码或恢复码。"
+          }
+        }
+      },
       "MonthStat": {
         "type": "object",
         "description": "月度统计。",
@@ -15285,6 +18244,19 @@
             "type": "integer",
             "format": "int64",
             "description": "回款金额（分）。"
+          }
+        }
+      },
+      "MyNotificationsQuery": {
+        "type": "object",
+        "description": "我的通知查询参数。",
+        "properties": {
+          "unreadOnly": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "只看未读。"
           }
         }
       },
@@ -15330,6 +18302,162 @@
           "isRead": {
             "type": "boolean",
             "description": "当前用户是否已读。"
+          }
+        }
+      },
+      "NotificationVo": {
+        "type": "object",
+        "description": "通知视图。",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "content",
+          "payload",
+          "status",
+          "read",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "id。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "类型。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          },
+          "content": {
+            "type": "string",
+            "description": "正文。"
+          },
+          "payload": {
+            "description": "载荷。"
+          },
+          "status": {
+            "type": "string",
+            "description": "状态。"
+          },
+          "read": {
+            "type": "boolean",
+            "description": "是否已读。"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间。"
+          }
+        }
+      },
+      "NotifyChannelVo": {
+        "type": "object",
+        "description": "渠道配置视图（不回明文密钥）。",
+        "required": [
+          "channel",
+          "enabled",
+          "hasSecret"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "渠道。"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "是否启用。"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "网关地址（配置中 url）。"
+          },
+          "hasSecret": {
+            "type": "boolean",
+            "description": "是否已配置密钥。"
+          }
+        }
+      },
+      "OidcProviderAdminVo": {
+        "type": "object",
+        "description": "提供方视图（不回密钥）。",
+        "required": [
+          "id",
+          "name",
+          "issuer",
+          "clientId",
+          "hasSecret",
+          "enabled",
+          "jitProvision",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "id。"
+          },
+          "name": {
+            "type": "string",
+            "description": "显示名。"
+          },
+          "issuer": {
+            "type": "string",
+            "description": "issuer。"
+          },
+          "clientId": {
+            "type": "string",
+            "description": "client_id。"
+          },
+          "hasSecret": {
+            "type": "boolean",
+            "description": "是否已配置密钥。"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "是否启用。"
+          },
+          "jitProvision": {
+            "type": "boolean",
+            "description": "是否允许 JIT 开通。"
+          },
+          "defaultRoleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "JIT 默认角色。"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间。"
+          }
+        }
+      },
+      "OidcProviderVo": {
+        "type": "object",
+        "description": "提供方概要（登录页按钮）。",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "提供方 id。"
+          },
+          "name": {
+            "type": "string",
+            "description": "显示名。"
           }
         }
       },
@@ -15516,6 +18644,103 @@
               "$ref": "#/components/schemas/PluginInfoVo"
             },
             "description": "已启用插件列表。"
+          }
+        }
+      },
+      "OutboxEventVo": {
+        "type": "object",
+        "description": "事件视图。",
+        "required": [
+          "id",
+          "topic",
+          "payload",
+          "status",
+          "attempts",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "事件 id。"
+          },
+          "topic": {
+            "type": "string",
+            "description": "主题。"
+          },
+          "aggregateType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "聚合类型。"
+          },
+          "aggregateId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "聚合 id。"
+          },
+          "payload": {
+            "description": "载荷。"
+          },
+          "status": {
+            "type": "string",
+            "description": "状态：pending / published / dead。"
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "已尝试次数。"
+          },
+          "nextAttemptAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "下次投递时间。"
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近错误。"
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "发布时间。"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间。"
+          }
+        }
+      },
+      "OutboxListQuery": {
+        "type": "object",
+        "description": "列表查询参数。",
+        "properties": {
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "状态筛选。"
+          },
+          "topic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "主题筛选（精确）。"
           }
         }
       },
@@ -15907,6 +19132,68 @@
           }
         }
       },
+      "PublishEventRequest": {
+        "type": "object",
+        "description": "人工发布请求。",
+        "required": [
+          "topic",
+          "payload"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "主题（字母数字与 ._-，如 `order.paid`）。"
+          },
+          "aggregateType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "聚合类型。"
+          },
+          "aggregateId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "聚合 id。"
+          },
+          "payload": {
+            "description": "载荷（任意 JSON）。"
+          }
+        }
+      },
+      "PublishNotificationRequest": {
+        "type": "object",
+        "description": "人工发布请求。",
+        "required": [
+          "userId",
+          "kind",
+          "title"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "收件用户 id。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "类型（如 security.alert）。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          },
+          "content": {
+            "type": "string",
+            "description": "正文。"
+          },
+          "payload": {
+            "description": "载荷。"
+          }
+        }
+      },
       "ReconciliationRow": {
         "type": "object",
         "description": "账单对账行。",
@@ -15980,6 +19267,86 @@
               "$ref": "#/components/schemas/AuditAlertRuleInput"
             },
             "description": "规则列表（至少包含 `*`）。"
+          }
+        }
+      },
+      "RequestStepVo": {
+        "type": "object",
+        "description": "审批单步骤实例视图。",
+        "required": [
+          "id",
+          "stepNo",
+          "name",
+          "approverKind",
+          "approverRef",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "实例 id。"
+          },
+          "stepNo": {
+            "type": "integer",
+            "format": "int32",
+            "description": "序号。"
+          },
+          "name": {
+            "type": "string",
+            "description": "名称。"
+          },
+          "approverKind": {
+            "type": "string",
+            "description": "审批人类型。"
+          },
+          "approverRef": {
+            "type": "string",
+            "format": "uuid",
+            "description": "审批人引用。"
+          },
+          "assigneeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "指派用户（user 型）。"
+          },
+          "status": {
+            "type": "string",
+            "description": "状态：pending / approved / rejected / skipped / cancelled。"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "意见。"
+          },
+          "decidedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "决议人。"
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "决议时间。"
+          },
+          "dueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "期望完成时间。"
           }
         }
       },
@@ -16193,6 +19560,73 @@
           }
         }
       },
+      "SaveChannelRequest": {
+        "type": "object",
+        "description": "保存渠道请求。",
+        "required": [
+          "channel",
+          "config"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "渠道：webhook / email / sms。"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "是否启用。"
+          },
+          "config": {
+            "description": "配置 JSON：{url, secret?, kinds?[]}。"
+          }
+        }
+      },
+      "SaveOidcProviderRequest": {
+        "type": "object",
+        "description": "创建/更新请求。",
+        "required": [
+          "name",
+          "issuer",
+          "clientId"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "显示名。"
+          },
+          "issuer": {
+            "type": "string",
+            "description": "issuer URL。"
+          },
+          "clientId": {
+            "type": "string",
+            "description": "client_id。"
+          },
+          "clientSecret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "client_secret（创建必填；更新留空表示不变）。"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "是否启用。"
+          },
+          "jitProvision": {
+            "type": "boolean",
+            "description": "是否允许 JIT。"
+          },
+          "defaultRoleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "JIT 默认角色（可选）。"
+          }
+        }
+      },
       "ScopePreviewQuery": {
         "type": "object",
         "description": "数据范围预览参数。",
@@ -16237,6 +19671,133 @@
             "type": "integer",
             "format": "int64",
             "description": "这些部门下的用户数（帮助判断影响面）。"
+          }
+        }
+      },
+      "SecurityCenterVo": {
+        "type": "object",
+        "description": "安全中心总览。",
+        "required": [
+          "generatedAt",
+          "failedLogins24h",
+          "lockedAccounts",
+          "newDevices7d",
+          "activeSessions",
+          "activeTokens",
+          "tokensNeverUsed",
+          "adminsWithoutMfa",
+          "recentHighRisk",
+          "auditChain"
+        ],
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "生成时间。"
+          },
+          "failedLogins24h": {
+            "type": "integer",
+            "format": "int64",
+            "description": "近 24 小时登录失败次数。"
+          },
+          "lockedAccounts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前锁定账号数。"
+          },
+          "newDevices7d": {
+            "type": "integer",
+            "format": "int64",
+            "description": "近 7 天新设备登录次数。"
+          },
+          "activeSessions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "活跃会话数（未过期）。"
+          },
+          "activeTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "有效个人访问令牌数。"
+          },
+          "tokensNeverUsed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "从未使用过的有效令牌数。"
+          },
+          "adminsWithoutMfa": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminWithoutMfaVo"
+            },
+            "description": "未启用 MFA 的超级管理员。"
+          },
+          "recentHighRisk": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecurityEventVo"
+            },
+            "description": "近期高危事件（最新 20 条）。"
+          },
+          "auditChain": {
+            "$ref": "#/components/schemas/ChainVerification",
+            "description": "审计哈希链校验。"
+          }
+        }
+      },
+      "SecurityEventVo": {
+        "type": "object",
+        "description": "近期高危安全事件（来自审计日志）。",
+        "required": [
+          "id",
+          "action",
+          "resourceType",
+          "result",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "日志 id。"
+          },
+          "action": {
+            "type": "string",
+            "description": "动作码。"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "操作人登录名（系统事件为空）。"
+          },
+          "resourceType": {
+            "type": "string",
+            "description": "资源类型。"
+          },
+          "resourceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "资源 id。"
+          },
+          "result": {
+            "type": "string",
+            "description": "结果。"
+          },
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "来源 IP。"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "时间。"
           }
         }
       },
@@ -16369,6 +19930,19 @@
             "type": "string",
             "format": "date-time",
             "description": "过期时间。"
+          }
+        }
+      },
+      "SetupChallengeRequest": {
+        "type": "object",
+        "description": "setup 挑战请求体（策略强制未 enrollment 时使用）。",
+        "required": [
+          "challengeToken"
+        ],
+        "properties": {
+          "challengeToken": {
+            "type": "string",
+            "description": "登录第一段返回的挑战令牌。"
           }
         }
       },
@@ -16648,6 +20222,33 @@
             "type": "integer",
             "format": "int64",
             "description": "金额合计（分）。"
+          }
+        }
+      },
+      "StepUpRequest": {
+        "type": "object",
+        "description": "敏感操作二次验证请求（重新输入当前密码）。",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "当前密码。"
+          }
+        }
+      },
+      "StepUpResponse": {
+        "type": "object",
+        "description": "二次验证结果。",
+        "required": [
+          "steppedUpAt"
+        ],
+        "properties": {
+          "steppedUpAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "验证时刻（UTC）。"
           }
         }
       },
@@ -17297,7 +20898,10 @@
           "maxUsers",
           "maxStorageBytes",
           "storageUsed",
-          "createdAt"
+          "createdAt",
+          "currency",
+          "pricePerUserMonthCents",
+          "pricePerGbMonthCents"
         ],
         "properties": {
           "id": {
@@ -17341,6 +20945,20 @@
             "type": "string",
             "format": "date-time",
             "description": "创建时间。"
+          },
+          "currency": {
+            "type": "string",
+            "description": "计费币种（3 位代码，默认 CNY）。"
+          },
+          "pricePerUserMonthCents": {
+            "type": "integer",
+            "format": "int32",
+            "description": "每用户每月单价（分）。"
+          },
+          "pricePerGbMonthCents": {
+            "type": "integer",
+            "format": "int32",
+            "description": "每 GB 每月单价（分）。"
           }
         }
       },
@@ -18289,7 +21907,8 @@
           "amountCents",
           "createdBy",
           "createdAt",
-          "version"
+          "version",
+          "totalSteps"
         ],
         "properties": {
           "id": {
@@ -18369,6 +21988,27 @@
             "type": "integer",
             "format": "int32",
             "description": "乐观锁版本号。"
+          },
+          "flowId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "绑定的流程定义 id（无流程单级审批为空）。"
+          },
+          "currentStepNo": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "当前步骤序号（多级审批）。"
+          },
+          "totalSteps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "总步骤数（0 = 单级）。"
           }
         }
       },

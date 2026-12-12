@@ -27,7 +27,7 @@ use crate::model::{CustomerQuery, CustomerVo};
     responses((status = 200, description = "客户分页列表", body = ApiResponse<Page<CustomerVo>>))
 )]
 pub async fn list(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     user: CurrentUser,
     mut tx: TenantTx,
     Query(q): Query<CustomerQuery>,
@@ -51,12 +51,12 @@ pub async fn list(
     );
     let sql = format!(
         "SELECT c.id, c.code, c.name, c.level, c.status, c.source, c.industry,
-                c.owner_id, c.dept_id, c.phone, c.email, c.remark, c.created_at, c.updated_at
+                c.owner_id, c.dept_id, c.phone, c.phone_enc, c.phone_blind, c.email, c.email_enc, c.email_blind, c.remark, c.created_at, c.updated_at
          FROM crm.customer c {where_clause}
          ORDER BY c.created_at DESC, c.id LIMIT $10 OFFSET $11"
     );
     let count_sql = format!("SELECT count(*) FROM crm.customer c {where_clause}");
-    let rows = sqlx::query_as::<_, CustomerVo>(&sql)
+    let rows = sqlx::query_as::<_, crate::sensitive::CustomerRow>(&sql)
         .bind(user.tenant_id)
         .bind(keyword.as_deref())
         .bind(q.level.as_deref())
@@ -85,7 +85,10 @@ pub async fn list(
 
     tx.commit().await?;
     Ok(ApiResponse::new(Page {
-        data: rows,
+        data: rows
+            .into_iter()
+            .map(|r| crate::sensitive::customer_from_row(&state.crypto, &user, r))
+            .collect::<Result<_, _>>()?,
         page: PageMeta::new(q.page.page(), q.page.size(), total as u64),
     }))
 }
@@ -99,7 +102,7 @@ pub async fn list(
     responses((status = 200, description = "客户详情", body = ApiResponse<CustomerVo>))
 )]
 pub async fn get(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     user: CurrentUser,
     mut tx: TenantTx,
     Path(id): Path<Uuid>,
@@ -108,7 +111,7 @@ pub async fn get(
     let sql = format!(
         r#"
         SELECT c.id, c.code, c.name, c.level, c.status, c.source, c.industry,
-               c.owner_id, c.dept_id, c.phone, c.email, c.remark, c.created_at, c.updated_at
+               c.owner_id, c.dept_id, c.phone, c.phone_enc, c.phone_blind, c.email, c.email_enc, c.email_blind, c.remark, c.created_at, c.updated_at
         FROM crm.customer c
         WHERE c.id = $1 AND c.tenant_id = $2 AND c.deleted_at IS NULL
           {}
@@ -116,7 +119,7 @@ pub async fn get(
         scope_filter("$3", "$4", "$5")
     );
 
-    let vo = sqlx::query_as::<_, CustomerVo>(&sql)
+    let vo = sqlx::query_as::<_, crate::sensitive::CustomerRow>(&sql)
         .bind(id)
         .bind(user.tenant_id)
         .bind(&user.data_scope)
@@ -128,5 +131,9 @@ pub async fn get(
         .ok_or(AppError::NotFound)?;
 
     tx.commit().await?;
-    Ok(ApiResponse::new(vo))
+    Ok(ApiResponse::new(crate::sensitive::customer_from_row(
+        &state.crypto,
+        &user,
+        vo,
+    )?))
 }

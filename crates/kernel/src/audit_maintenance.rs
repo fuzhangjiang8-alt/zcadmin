@@ -21,6 +21,10 @@ pub async fn purge_older_than(pool: &PgPool, days: u64) -> anyhow::Result<u64> {
             .bind(tenant.to_string())
             .execute(&mut *tx)
             .await?;
+        // 审计表有只追加触发器（迁移 0074）；保留期清理是合法删除路径，事务级声明维护模式。
+        sqlx::query("SELECT set_config('app.audit_maintenance', 'on', true)")
+            .execute(&mut *tx)
+            .await?;
         let deleted = sqlx::query(
             r#"
             DELETE FROM sys.sys_audit_log

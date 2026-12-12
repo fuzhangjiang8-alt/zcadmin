@@ -1,0 +1,51 @@
+# cargo-deny 配置（`cargo xtask verify` 与 CI backend job 执行 `cargo deny check`）。
+#
+# 门禁范围：
+# - advisories：RustSec 漏洞公告，默认拒绝命中漏洞的依赖（CI 需联网拉取公告库）；
+# - licenses：仅允许下方 SPDX 名单（按当前 Cargo.lock 全量依赖实测生成）；
+# - bans：多版本仅告警（传递依赖短期内难以收敛），通配符版本要求禁止；
+# - sources：仅允许 crates.io 注册表来源。
+#
+# 新增依赖若引入名单外许可证，cargo deny 会失败并打印具体 crate，
+# 届时应先评估许可证再扩名单，禁止无声放宽。
+# 配置格式以 cargo-deny 0.22 为准（`cargo deny init` 生成模板结构）。
+
+[advisories]
+ignore = []
+
+[licenses]
+confidence-threshold = 0.8
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "LGPL-2.1-or-later",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+# 本工作区私有 crate（license = "Proprietary"）不按开源许可证门禁检查。
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+# 通配符先告警：cargo-deny 会把 workspace 路径依赖（kernel/plugin-*）误判为
+# 通配符（其版本要求来自工作区定义而非注册表），deny 会产生假阳性；
+# 仓库清单已无 "*" 式版本要求，裸主版本已收敛为 x.y 显式下限。
+wildcards = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

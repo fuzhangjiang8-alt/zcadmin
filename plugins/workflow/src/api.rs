@@ -54,7 +54,7 @@ pub async fn list_requests(
     let list_sql = format!(
         "SELECT w.id, w.code, w.title, w.biz_type, w.biz_id, w.status, w.amount_cents,
                 w.remark, w.decision_note, w.decided_by, w.decided_at,
-                w.created_by, w.created_at, w.version
+                w.created_by, w.created_at, w.version, w.flow_id, w.current_step_no, w.total_steps
          FROM workflow.workflow_request w {where_clause}
          ORDER BY w.created_at DESC, w.id LIMIT $8 OFFSET $9"
     );
@@ -146,7 +146,7 @@ pub async fn get_request(
         r#"
         SELECT w.id, w.code, w.title, w.biz_type, w.biz_id, w.status, w.amount_cents,
                w.remark, w.decision_note, w.decided_by, w.decided_at,
-               w.created_by, w.created_at, w.version
+               w.created_by, w.created_at, w.version, w.flow_id, w.current_step_no, w.total_steps
         FROM workflow.workflow_request w
         WHERE w.id = $1 AND w.tenant_id = $2 AND w.deleted_at IS NULL
           {}
@@ -184,28 +184,78 @@ pub async fn create_request(
     perm::require(&user, perm::REQUEST_ADD)?;
     req.validate()?;
 
+    // 多级流程：同事务加载定义并快照步骤（定义后续变更不影响本单）。
+    let (flow_id, total_steps, flow_steps) = match req.flow_id {
+        Some(fid) => {
+            let (flow, steps) =
+                crate::flows::load_enabled_flow(&mut tx, user.tenant_id, fid, req.biz_type.trim())
+                    .await?;
+            (Some(flow.id), steps.len() as i32, steps)
+        }
+        None => (None, 0, Vec::new()),
+    };
+    let request_id = Uuid::now_v7();
     let item = sqlx::query_as::<_, WorkflowRequestVo>(
         r#"
         INSERT INTO workflow.workflow_request
-            (id, tenant_id, code, title, biz_type, biz_id, status, amount_cents, remark, owner_id, dept_id, created_by)
-        VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9, $10, $9)
+            (id, tenant_id, code, title, biz_type, biz_id, status, amount_cents, remark,
+             owner_id, dept_id, created_by, flow_id, current_step_no, total_steps)
+        VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9, $10, $9, $11, $12, $13)
         RETURNING id, code, title, biz_type, biz_id, status, amount_cents,
-                  remark, decision_note, decided_by, decided_at, created_by, created_at, version
+                  remark, decision_note, decided_by, decided_at, created_by, created_at, version,
+                  flow_id, current_step_no, total_steps
         "#,
     )
-    .bind(Uuid::now_v7())
+    .bind(request_id)
     .bind(user.tenant_id)
     .bind(req.code.trim())
     .bind(req.title.trim())
     .bind(req.biz_type.trim())
-    .bind(req.biz_id.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(
+        req.biz_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    )
     .bind(req.amount_cents)
-    .bind(req.remark.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(
+        req.remark
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    )
     .bind(user.user_id)
     .bind(user.dept_id)
+    .bind(flow_id)
+    .bind(if total_steps > 0 {
+        Some(1)
+    } else {
+        None::<i32>
+    })
+    .bind(total_steps)
     .fetch_one(&mut *tx)
     .await?;
 
+    if !flow_steps.is_empty() {
+        crate::flows::insert_request_steps(
+            &mut tx,
+            user.tenant_id,
+            request_id,
+            user.user_id,
+            &flow_steps,
+        )
+        .await?;
+    }
+    kernel::outbox::record(
+        &mut tx,
+        user.tenant_id,
+        user.user_id,
+        "workflow.request.created",
+        Some("workflow_request"),
+        Some(&request_id.to_string()),
+        serde_json::json!({ "code": item.code, "bizType": item.biz_type, "amountCents": item.amount_cents }),
+    )
+    .await?;
     tx.commit().await?;
     kernel::audit::record_user(
         &state.db,

@@ -203,22 +203,34 @@ async fn insert_row(
         return Err("客户名称为空或超过 128 字符".into());
     }
 
+    let id = Uuid::now_v7();
+    let sealed = crate::sensitive::seal_fields_global(
+        user.tenant_id,
+        "customer",
+        id,
+        row.phone.as_deref(),
+        row.email.as_deref(),
+    )
+    .map_err(|e| e.to_string())?;
     let result = sqlx::query(
         r#"
         INSERT INTO crm.customer
-            (id, tenant_id, code, name, level, status, owner_id, dept_id, phone, email, created_by)
-        VALUES ($1, $2, $3, $4, $5, 'potential', $6, $7, $8, $9, $6)
+            (id, tenant_id, code, name, level, status, owner_id, dept_id,
+             phone_enc, email_enc, phone_blind, email_blind, created_by)
+        VALUES ($1, $2, $3, $4, $5, 'potential', $6, $7, $8, $9, $10, $11, $6)
         "#,
     )
-    .bind(Uuid::now_v7())
+    .bind(id)
     .bind(user.tenant_id)
     .bind(&row.code)
     .bind(&row.name)
     .bind(&row.level)
     .bind(user.user_id)
     .bind(user.dept_id)
-    .bind(&row.phone)
-    .bind(&row.email)
+    .bind(&sealed.phone_enc)
+    .bind(&sealed.email_enc)
+    .bind(&sealed.phone_blind)
+    .bind(&sealed.email_blind)
     .execute(&mut *tx)
     .await;
 

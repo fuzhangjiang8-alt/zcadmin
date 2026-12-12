@@ -34,9 +34,10 @@
 //   - 退出必须等服务端撤销成功后才清理本地身份，失败保留当前页面，避免假退出。
 // =============================================================================
 
-import { computed, onMounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { useQuery } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { ApiError, http } from '../api/client';
 import { clearSession, loadSession, useSession } from '../stores/session';
@@ -44,13 +45,28 @@ import AppHeader from '../components/layout/AppHeader.vue';
 import AppSider from '../components/layout/AppSider.vue';
 import ChangePasswordModal from '../components/layout/ChangePasswordModal.vue';
 import type { MenuNode } from '../components/layout/menu';
+import { localizeMenuTree } from '../components/layout/menu-i18n';
 
 const { t } = useI18n();
 const router = useRouter();
+const route = useRoute();
 const { currentUser } = useSession();
 
-const menus = ref<MenuNode[]>([]);
-const collapsed = ref(false);
+// 窄屏（≤768px）默认折叠为图标栏：展开的 232px 侧栏在手机上会把内容区挤到 ~130px。
+// 视口跨越断点时自动切换；窄屏下切换路由后自动收起，避免展开的侧栏遮挡新页面。
+const narrowQuery = window.matchMedia('(max-width: 768px)');
+const collapsed = ref(narrowQuery.matches);
+function onViewportChange(event: MediaQueryListEvent): void {
+  collapsed.value = event.matches;
+}
+narrowQuery.addEventListener('change', onViewportChange);
+onBeforeUnmount(() => narrowQuery.removeEventListener('change', onViewportChange));
+watch(
+  () => route.path,
+  () => {
+    if (narrowQuery.matches) collapsed.value = true;
+  },
+);
 const pwdOpen = ref(false);
 
 const mustChange = computed(() => currentUser.value?.mustChangePassword ?? false);
@@ -62,15 +78,22 @@ watch(
   { immediate: true },
 );
 
+// 菜单走 vue-query（与其他服务端数据同一缓存与取消语义）；
+// 身份仍由 loadSession 负责（守卫已加载时为命中缓存的空操作）。
+const menusQuery = useQuery({
+  queryKey: ['session-menus'],
+  queryFn: ({ signal }) => http.get<MenuNode[]>('/api/system/menus', signal),
+});
+const menus = computed(() => localizeMenuTree(menusQuery.data.value ?? [], t));
+watch(menusQuery.error, (error) => {
+  if (error) message.error(t('layout.menuLoadFailed'));
+});
+
 async function load(): Promise<void> {
   try {
-    const [, menuTree] = await Promise.all([
-      loadSession(),
-      http.get<MenuNode[]>('/api/system/menus'),
-    ]);
-    menus.value = menuTree;
+    await loadSession();
   } catch {
-    message.error(t('layout.menuLoadFailed'));
+    // 守卫会处理未登录跳转；此处仅保留 mustChange 弹窗依赖的身份加载。
   }
 }
 

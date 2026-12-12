@@ -112,6 +112,7 @@ import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../../api/client';
 import { PERMS } from '../../permissions';
 import type { AuditConfigDiff, AuditSnapshotRow } from './types';
+import { formatDateTime } from '../../utils/datetime';
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ (e: 'update:open', v: boolean): void; (e: 'changed'): void }>();
@@ -145,7 +146,7 @@ const rollbackDiff = ref<AuditConfigDiff | null>(null);
 
 const columns = computed(() => [
   { title: t('audit.colName'), dataIndex: 'name', key: 'name' },
-  { title: t('audit.colCreated'), dataIndex: 'createdAt', key: 'createdAt' },
+  { title: t('audit.colCreated'), dataIndex: 'createdAt', key: 'createdAt', customRender: ({ text }: { text: string | null }) => formatDateTime(text) },
   { title: t('audit.colCreator'), dataIndex: 'createdByName', key: 'createdByName' },
   { title: t('audit.colSections'), dataIndex: 'sections', key: 'sections' },
   { title: t('audit.colSummary'), key: 'summary' },

@@ -48,7 +48,7 @@
         >
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
-            <template v-else-if="column.key === 'paidAt'">{{ record.paidAt ?? '-' }}</template>
+            <template v-else-if="column.key === 'paidAt'">{{ formatDateTime(record.paidAt) }}</template>
             <template v-else-if="column.key === 'method'">{{ methodText(record.method) }}</template>
           </template>
         </a-table>
@@ -71,6 +71,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../../api/client';
+import { formatDateTime } from '../../utils/datetime';
 
 interface ContractVo {
   id: string;
@@ -109,13 +110,13 @@ const size = ref(50);
 
 const contractQuery = useQuery({
   queryKey: ['crm-contract', id],
-  queryFn: () => http.get<ContractVo>(`/api/crm/contracts/${id}`),
+  queryFn: ({ signal }) => http.get<ContractVo>(`/api/crm/contracts/${id}`, signal),
 });
 const paymentsQuery = useQuery({
   queryKey: computed(() => ['crm-contract-payments', id, page.value, size.value] as const),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
-    return http.get<ContractPayments>(`/api/crm/contracts/${id}/payments?${params.toString()}`);
+    return http.get<ContractPayments>(`/api/crm/contracts/${id}/payments?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });

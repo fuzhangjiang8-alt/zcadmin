@@ -85,6 +85,16 @@ pub(crate) async fn mark_dead(
 }
 
 /// 计算 Webhook HMAC-SHA256 签名（十六进制）。
+/// 解开库中存放的签名密钥（密文，或迁移期遗留明文）。
+///
+/// 解密失败（篡改/密钥缺失/AAD 不符）返回错误：调用方应把该条投递记为失败，
+/// 而不是用空密钥或密文本身去签名。
+pub(crate) fn open_stored_secret(stored: &str, aad: &str) -> anyhow::Result<String> {
+    let crypto = crate::crypto::global()
+        .ok_or_else(|| anyhow::anyhow!("加密句柄未初始化，无法解密 Webhook 密钥"))?;
+    Ok(crate::secret_field::open_value(crypto, stored, aad)?)
+}
+
 pub(crate) fn sign_payload(secret: &str, body: &str) -> anyhow::Result<String> {
     use hmac::{Hmac, Mac};
     use sha2::Sha256;
@@ -201,7 +211,14 @@ pub async fn notify_pending(pool: &PgPool) -> anyhow::Result<u64> {
                 .post(&url)
                 .header("content-type", "application/json")
                 .body(body_text.clone());
-            if let Some(secret) = secret.as_deref().filter(|s| !s.is_empty()) {
+            let secret = match secret.as_deref().filter(|s| !s.is_empty()) {
+                Some(stored) => Some(open_stored_secret(
+                    stored,
+                    &crate::secret_field::aad(tenant, "sys_audit_webhook.secret", tenant),
+                )?),
+                None => None,
+            };
+            if let Some(secret) = secret.as_deref() {
                 let signature = sign_payload(secret, &body_text)?;
                 request = request.header("x-signature", format!("sha256={signature}"));
             }
@@ -249,4 +266,5 @@ pub(crate) type DeliveryRow = (
     i64,
     String,
     String,
+    Option<Uuid>,
 );

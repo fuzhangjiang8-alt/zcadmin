@@ -17,13 +17,15 @@
 //! - 服务端仅持久化令牌摘要，浏览器通过 HttpOnly Cookie 携带令牌，不写入日志。
 //! - 生产环境 Cookie 自动加 `Secure`（`cfg!(debug_assertions)` 为假时）。
 
+pub use crate::auth_pat::hash_api_token;
 use crate::error::AppError;
 pub use crate::session::{Session, SessionStore};
 
-use crate::auth_identity::{load_data_scope, load_permissions, scope_matches};
+use crate::auth_identity::scope_matches;
+
+use chrono::{DateTime, Utc};
 
 use crate::state::AppState;
-use crate::tenant::TenantTx;
 use axum::extract::FromRequestParts;
 use axum::http::header;
 use axum::http::request::Parts;
@@ -38,6 +40,9 @@ pub fn routes() -> Router<AppState> {
         .merge(crate::auth_login::router())
         .merge(crate::auth_tokens::router())
         .merge(crate::auth_session_api::router())
+        .merge(crate::auth_mfa_api::router())
+        .merge(crate::auth_mfa_verify_api::router())
+        .merge(crate::oidc_api::router())
 }
 
 /// 会话 Cookie 的名称。
@@ -66,6 +71,10 @@ pub struct CurrentUser {
     pub session_id: Option<Uuid>,
     /// 是否必须先修改密码。
     pub must_change_password: bool,
+    /// 主认证完成时刻（PAT 为令牌创建时间）。
+    pub authenticated_at: DateTime<Utc>,
+    /// 最近一次敏感操作二次验证时刻（PAT 恒为空）。
+    pub stepped_up_at: Option<DateTime<Utc>>,
     /// 当前会话来源 IP（不序列化）。
     #[serde(skip)]
     pub ip: Option<String>,
@@ -90,6 +99,30 @@ impl CurrentUser {
     pub fn is_super_admin(&self) -> bool {
         self.permissions.iter().any(|p| p == "*")
     }
+
+    /// 敏感操作是否具备足够新的认证证据。
+    ///
+    /// 主认证刚完成（如登录后立即操作导出）与二次验证都算；PAT 只有创建时间，
+    /// 且高风险接口应另行拒绝 PAT（见 step-up 接口仅限会话）。
+    pub fn has_fresh_auth(&self, max_age_secs: i64) -> bool {
+        if max_age_secs <= 0 {
+            return true;
+        }
+        let freshest = self
+            .stepped_up_at
+            .map(|t| t.max(self.authenticated_at))
+            .unwrap_or(self.authenticated_at);
+        Utc::now().signed_duration_since(freshest).num_seconds() <= max_age_secs
+    }
+
+    /// 敏感接口守卫：认证证据过期时要求先调用 step-up。
+    pub fn require_fresh_auth(&self, max_age_secs: i64) -> Result<(), AppError> {
+        if self.has_fresh_auth(max_age_secs) {
+            Ok(())
+        } else {
+            Err(AppError::Forbidden)
+        }
+    }
 }
 
 impl FromRequestParts<AppState> for CurrentUser {
@@ -100,7 +133,11 @@ impl FromRequestParts<AppState> for CurrentUser {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let current = if let Some(token) = extract_bearer(parts) {
-            resolve_api_token(state, &token).await?
+            if token.starts_with("zcapp.") {
+                crate::auth_pat::resolve_app_credential(state, &token, parts).await?
+            } else {
+                crate::auth_pat::resolve_api_token(state, &token).await?
+            }
         } else {
             let token = extract_token(parts).ok_or(AppError::Unauthorized)?;
             let session = state
@@ -118,6 +155,8 @@ impl FromRequestParts<AppState> for CurrentUser {
                 permissions: session.permissions,
                 session_id: Some(session.id),
                 must_change_password: session.must_change_password,
+                authenticated_at: session.authenticated_at,
+                stepped_up_at: session.stepped_up_at,
                 ip: session.ip.clone(),
                 user_agent: session.user_agent.clone(),
             }
@@ -148,101 +187,6 @@ fn extract_bearer(parts: &Parts) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// 解析个人访问令牌为当前用户。
-type ApiTokenRow = (Uuid, String, Option<Uuid>, String, bool, Vec<String>, bool);
-
-async fn resolve_api_token(state: &AppState, token: &str) -> Result<CurrentUser, AppError> {
-    let mut iter = token.split('.');
-    if iter.next() != Some("zc") {
-        return Err(AppError::Unauthorized);
-    }
-    let tenant_id = iter
-        .next()
-        .and_then(|s| Uuid::parse_str(s).ok())
-        .ok_or(AppError::Unauthorized)?;
-    let secret = iter.next().ok_or(AppError::Unauthorized)?;
-    if secret.is_empty() || iter.next().is_some() {
-        return Err(AppError::Unauthorized);
-    }
-    let hash = hash_api_token(token);
-    let mut tx = TenantTx::begin_tenant(&state.db, tenant_id).await?;
-    let row: Option<ApiTokenRow> = sqlx::query_as(
-        r#"
-        SELECT u.id, u.username, u.dept_id, u.status, u.is_super, t.scopes,
-               u.must_change_password
-        FROM sys.sys_api_token t
-        JOIN sys.sys_user u ON u.id = t.user_id
-        JOIN sys.sys_tenant tn ON tn.id = t.tenant_id
-        WHERE t.tenant_id = $1 AND t.token_hash = $2
-          AND t.revoked_at IS NULL
-          AND (t.expires_at IS NULL OR t.expires_at > now())
-          AND u.deleted_at IS NULL
-          AND tn.status = 'active' AND tn.deleted_at IS NULL
-        "#,
-    )
-    .bind(tenant_id)
-    .bind(&hash)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let (user_id, username, dept_id, status, is_super, scopes, must_change_password) =
-        row.ok_or(AppError::Unauthorized)?;
-    if status != "active" {
-        return Err(AppError::Unauthorized);
-    }
-    let mut permissions = if is_super {
-        vec!["*".to_string()]
-    } else {
-        load_permissions(&mut tx, user_id).await?
-    };
-    if !scopes.is_empty() {
-        permissions = if is_super {
-            scopes.clone()
-        } else {
-            permissions
-                .into_iter()
-                .filter(|p| scopes.iter().any(|scope| scope_matches(scope, p)))
-                .collect()
-        };
-    }
-    let data_scope = if is_super {
-        "all".to_string()
-    } else {
-        load_data_scope(&mut tx, user_id).await?
-    };
-    sqlx::query(
-        "UPDATE sys.sys_api_token SET last_used_at = now()
-         WHERE tenant_id = $1 AND token_hash = $2",
-    )
-    .bind(tenant_id)
-    .bind(&hash)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(CurrentUser {
-        user_id,
-        tenant_id,
-        dept_id,
-        data_scope,
-        username,
-        permissions,
-        session_id: None,
-        must_change_password,
-        ip: None,
-        user_agent: None,
-    })
-}
-
-pub(crate) fn hash_api_token(token: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(token.as_bytes());
-    hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 /// 从请求头里提取会话令牌（仅 Cookie）。
 pub(crate) fn extract_token(parts: &Parts) -> Option<String> {
     let cookie_header = parts.headers.get(header::COOKIE)?.to_str().ok()?;
@@ -265,7 +209,8 @@ pub(crate) fn extract_token(parts: &Parts) -> Option<String> {
         crate::auth_tokens::list_tokens,
         crate::auth_tokens::create_token,
         crate::auth_tokens::revoke_token,
-        crate::auth_session_api::change_password
+        crate::auth_session_api::change_password,
+        crate::auth_session_api::step_up
     ),
     components(schemas(
         crate::auth_login::LoginRequest,
@@ -274,7 +219,9 @@ pub(crate) fn extract_token(parts: &Parts) -> Option<String> {
         crate::auth_tokens::TokenVo,
         crate::auth_tokens::CreateTokenRequest,
         crate::auth_tokens::CreatedTokenVo,
-        crate::auth_session_api::ChangePasswordRequest
+        crate::auth_session_api::ChangePasswordRequest,
+        crate::auth_session_api::StepUpRequest,
+        crate::auth_session_api::StepUpResponse
     )),
     tags((name = "auth", description = "认证与会话"))
 )]

@@ -103,10 +103,7 @@ interface ExportTaskVo {
   filters: Record<string, unknown> | null;
 }
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+import type { PageResult } from '../types/page';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -118,9 +115,10 @@ const hasRunning = ref(false);
 
 const query = useQuery({
   queryKey: computed(() => ['export-tasks', page.value, size.value] as const),
-  queryFn: () =>
+  queryFn: ({ signal }) =>
     http.get<PageResult<ExportTaskVo>>(
       `/api/system/export-tasks?page=${page.value}&size=${size.value}`,
+      signal,
     ),
   placeholderData: keepPreviousData,
   // 有排队/生成中的任务时每 3 秒轮询，全部结束后自动停止

@@ -107,10 +107,7 @@ interface CustomerVo {
   name: string;
 }
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+import type { PageResult } from '../../types/page';
 
 const statusOptions = computed(() => [
   { label: t('crm.statusDraft'), value: 'draft' },
@@ -128,10 +125,10 @@ const size = ref(20);
 
 const query = useQuery({
   queryKey: computed(() => ['crm-contracts', page.value, size.value, keyword.value] as const),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
-    return http.get<PageResult<ContractVo>>(`/api/crm/contracts?${params.toString()}`);
+    return http.get<PageResult<ContractVo>>(`/api/crm/contracts?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });
@@ -145,7 +142,7 @@ watch(query.error, (error) => {
 
 const customersQuery = useQuery({
   queryKey: ['crm-customers-options'],
-  queryFn: () => http.get<PageResult<CustomerVo>>('/api/crm/customers?page=1&size=200'),
+  queryFn: ({ signal }) => http.get<PageResult<CustomerVo>>('/api/crm/customers?page=1&size=200', signal),
   staleTime: 5 * 60_000,
 });
 const customers = computed(() => customersQuery.data.value?.data ?? []);

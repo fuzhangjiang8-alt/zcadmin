@@ -37,6 +37,8 @@ pub struct AppState {
     pub sessions: SessionStore,
     /// 对象存储（M3 为本地磁盘实现）。
     pub storage: crate::storage::LocalStorage,
+    /// 应用层加密（ADR-0010）：字段加密、文件 DEK 包裹、盲索引。
+    pub crypto: crate::crypto::Crypto,
     /// 可信反向代理网段；决定是否采信 `X-Forwarded-For`。
     pub trusted_proxies: Arc<TrustedProxies>,
     /// 进程启动时间，用于 `/healthz` 返回运行时长。
@@ -51,8 +53,20 @@ impl AppState {
     /// 失败语义：可信代理 CIDR 配置非法时返回错误，由启动流程终止进程
     /// （配置错误必须在启动期暴露，不能静默降级成"不信任任何代理"）。
     pub fn new(db: PgPool, config: Config) -> anyhow::Result<Self> {
-        let storage = crate::storage::LocalStorage::new(&config.storage.local_dir);
-        let sessions = SessionStore::new(db.clone());
+        // 主密钥只来自环境变量（绝不进配置文件/仓库）；格式错误立即终止启动，不降级。
+        let crypto = crate::crypto::Crypto::from_config(
+            std::env::var("ZCADMIN_MASTER_KEYS").ok().as_deref(),
+        )
+        .map_err(|e| anyhow::anyhow!("ZCADMIN_MASTER_KEYS 配置非法: {e}"))?;
+        if crypto.is_dev_fallback() {
+            tracing::warn!("未配置 ZCADMIN_MASTER_KEYS：使用开发回退主密钥，加密数据不具备保密性（生产必须配置）");
+        }
+        crate::crypto::install_global(&crypto);
+        // 文件静态加密（ADR-0010）：新写入的文件加密落盘，历史明文文件继续可读。
+        let storage = crate::storage::LocalStorage::new(&config.storage.local_dir)
+            .with_crypto(crypto.clone());
+        let sessions =
+            SessionStore::with_idle_timeout(db.clone(), config.auth.session_idle_timeout_secs);
         let trusted_proxies =
             crate::client_ip::parse_trusted_proxies(&config.server.trusted_proxies)
                 .map_err(|e| anyhow::anyhow!("server.trusted_proxies 配置非法: {e}"))?;
@@ -61,6 +75,7 @@ impl AppState {
             config: Arc::new(config),
             sessions,
             storage,
+            crypto,
             trusted_proxies,
             boot_time: Utc::now(),
             shutting_down: Arc::new(AtomicBool::new(false)),

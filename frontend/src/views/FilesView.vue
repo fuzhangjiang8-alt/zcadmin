@@ -95,10 +95,7 @@ interface FileVo {
   createdAt: string;
 }
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+import type { PageResult } from '../types/page';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -110,10 +107,10 @@ const uploading = ref(false);
 
 const query = useQuery({
   queryKey: computed(() => ['files', page.value, size.value, keyword.value] as const),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
-    return http.get<PageResult<FileVo>>(`/api/system/files?${params.toString()}`);
+    return http.get<PageResult<FileVo>>(`/api/system/files?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });
@@ -160,17 +157,9 @@ async function upload(options: UploadRequestOption): Promise<void> {
 
   uploading.value = true;
   try {
-    const response = await fetch('/api/system/files/upload', {
-      method: 'POST',
-      body: form,
-      credentials: 'include',
-    });
-    if (!response.ok) {
-      const problem = await response.json().catch(() => ({}));
-      throw new ApiError(problem.code ?? 'upload.failed', problem.detail ?? t('files.uploadFailed'), response.status);
-    }
+    const result = await http.upload<unknown>('/api/system/files/upload', form);
     message.success(t('files.uploaded'));
-    options.onSuccess?.(await response.json());
+    options.onSuccess?.(result);
     void queryClient.invalidateQueries({ queryKey: ['files'] });
   } catch (error) {
     const err = error instanceof ApiError ? error : new ApiError('upload.failed', t('files.uploadFailed'), 0);

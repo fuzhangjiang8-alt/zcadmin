@@ -1,0 +1,305 @@
+//! {name}（由 `cargo xtask gen` 生成）
+//!
+//! 生成后请：
+//! 1. 在插件 `lib.rs` 顶部加 `mod {table};`
+//! 2. 在 `router()` 里加 `.merge({table}::router())`
+//! 3. 把本文件的 5 个 handler 加进插件的 OpenAPI 片段（paths(...)），否则契约里没有它们
+//! 4. 在插件 `permissions()` 里声明 `{schema}:{table}:list/add/edit/delete`
+
+#![allow(clippy::too_many_arguments)]
+#![allow(unused_imports)]
+
+use chrono::{{DateTime, Utc}};
+use kernel::prelude::*;
+use kernel::response::{{Page, PageMeta, PageQuery}};
+use serde::{{Deserialize, Serialize}};
+use sqlx::FromRow;
+use utoipa::ToSchema;
+
+/// 本表的权限点（生成后请同步到插件的 `permissions()`，否则角色无法授权）。
+pub mod perm {{
+    /// 列表/详情。
+    pub const LIST: &str = "{schema}:{table}:list";
+    /// 新增。
+    pub const ADD: &str = "{schema}:{table}:add";
+    /// 编辑。
+    pub const EDIT: &str = "{schema}:{table}:edit";
+    /// 删除。
+    pub const DELETE: &str = "{schema}:{table}:delete";
+}}
+
+/// 权限校验；失败返回 403。
+fn require(user: &CurrentUser, code: &str) -> Result<(), AppError> {{
+    if user.has_permission(code) {{
+        Ok(())
+    }} else {{
+        Err(AppError::Forbidden)
+    }}
+}}
+
+/// {name}视图对象。
+#[derive(Debug, Serialize, FromRow, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct {struct_name}Vo {{
+{vo_fields}}}
+
+/// 创建请求。
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Create{struct_name}Request {{
+{create_fields}}}
+
+/// 更新请求（全部可选）。
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Update{struct_name}Request {{
+{update_fields}}}
+
+/// 列表查询参数。
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct {struct_name}Query {{
+    /// 分页参数。
+    #[serde(flatten)]
+    pub page: PageQuery,
+    /// 关键字（模糊匹配可搜索字段）。
+    pub keyword: Option<String>,
+}}
+
+/// 路由。
+pub fn router() -> Router<AppState> {{
+    Router::new()
+        .route("{route}", get(list).post(create))
+        .route("{route}/{{id}}", get(detail).patch(update).delete(delete))
+}}
+
+/// 列表。
+#[utoipa::path(
+    get,
+    path = "{api_path}",
+    tag = "{schema}",
+    params(
+        ("page" = Option<u64>, Query, description = "页码"),
+        ("size" = Option<u64>, Query, description = "每页条数")
+    ),
+    responses((status = 200, description = "分页列表", body = ApiResponse<Page<{struct_name}Vo>>))
+)]
+pub async fn list(
+    State(_state): State<AppState>,
+    user: CurrentUser,
+    mut tx: TenantTx,
+    Query(q): Query<{struct_name}Query>,
+) -> ApiResult<Page<{struct_name}Vo>> {{
+    require(&user, perm::LIST)?;
+    let keyword = q
+        .keyword
+        .as_deref()
+        .map(|s| format!("%{{}}%", s.trim()))
+        .filter(|s| s != "%%");
+
+    let sql = r#"
+        SELECT {select_cols}
+        FROM {schema}.{table} t
+        WHERE t.deleted_at IS NULL
+          AND t.tenant_id = $2
+          AND ($1::text IS NULL OR {keyword_clause})
+          {scope_list}
+        ORDER BY t.created_at DESC, t.id
+        LIMIT $3 OFFSET $4
+    "#;
+
+    let rows = sqlx::query_as::<_, {struct_name}Vo>(sql)
+        .bind(keyword.as_deref())
+        .bind(user.tenant_id)
+        .bind(q.page.limit())
+        .bind(q.page.offset())
+{scope_binds}        .fetch_all(&mut *tx)
+        .await?;
+
+    let total: i64 = sqlx::query_scalar(
+        r#"
+        SELECT count(*) FROM {schema}.{table} t
+        WHERE t.deleted_at IS NULL
+          AND t.tenant_id = $2
+          AND ($1::text IS NULL OR {keyword_clause})
+          {scope_count}
+        "#,
+    )
+    .bind(keyword.as_deref())
+    .bind(user.tenant_id)
+{count_scope_binds}    .fetch_one(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(ApiResponse::new(Page {{
+        data: rows,
+        page: PageMeta::new(q.page.page(), q.page.size(), total as u64),
+    }}))
+}}
+
+/// 详情。
+#[utoipa::path(
+    get,
+    path = "{api_path}/{{id}}",
+    tag = "{schema}",
+    params(("id" = Uuid, Path, description = "主键")),
+    responses((status = 200, description = "详情", body = ApiResponse<{struct_name}Vo>))
+)]
+pub async fn detail(
+    State(_state): State<AppState>,
+    user: CurrentUser,
+    mut tx: TenantTx,
+    Path(id): Path<Uuid>,
+) -> ApiResult<{struct_name}Vo> {{
+    require(&user, perm::LIST)?;
+    let sql = r#"
+        SELECT {select_cols}
+        FROM {schema}.{table} t
+        WHERE t.id = $1 AND t.tenant_id = $2 AND t.deleted_at IS NULL
+        {scope_get}
+    "#;
+
+    let vo = sqlx::query_as::<_, {struct_name}Vo>(sql)
+        .bind(id)
+        .bind(user.tenant_id)
+{scope_binds}        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    tx.commit().await?;
+    Ok(ApiResponse::new(vo))
+}}
+
+/// 创建。
+#[utoipa::path(
+    post,
+    path = "{api_path}",
+    tag = "{schema}",
+    request_body = Create{struct_name}Request,
+    responses((status = 200, description = "创建成功", body = ApiResponse<{struct_name}Vo>))
+)]
+pub async fn create(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    mut tx: TenantTx,
+    Json(req): Json<Create{struct_name}Request>,
+) -> ApiResult<{struct_name}Vo> {{
+    require(&user, perm::ADD)?;
+    let sql = r#"
+        INSERT INTO {schema}.{table} ({insert_cols})
+        VALUES ({insert_vals})
+        RETURNING {return_cols}
+    "#;
+
+    let vo = sqlx::query_as::<_, {struct_name}Vo>(sql)
+        .bind(Uuid::now_v7())
+        .bind(user.tenant_id)
+{insert_binds}        .fetch_one(&mut *tx)
+        .await?;
+
+    tx.commit().await?;
+    kernel::audit::record_user(
+        &state.db,
+        &user,
+        "{schema}.{table}.create",
+        "{table}",
+        Some(&vo.id.to_string()),
+        None,
+    )
+    .await;
+    Ok(ApiResponse::new(vo))
+}}
+
+/// 更新。
+#[utoipa::path(
+    patch,
+    path = "{api_path}/{{id}}",
+    tag = "{schema}",
+    params(("id" = Uuid, Path, description = "主键")),
+    request_body = Update{struct_name}Request,
+    responses((status = 200, description = "更新后的记录", body = ApiResponse<{struct_name}Vo>))
+)]
+pub async fn update(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    mut tx: TenantTx,
+    Path(id): Path<Uuid>,
+    Json(req): Json<Update{struct_name}Request>,
+) -> ApiResult<{struct_name}Vo> {{
+    require(&user, perm::EDIT)?;
+    let sql = r#"
+        UPDATE {schema}.{table} t SET
+{update_sets}            updated_at = now(),
+            updated_by = $3,
+            version = t.version + 1
+        WHERE t.id = $1 AND t.tenant_id = $2 AND t.deleted_at IS NULL
+        {scope_update}
+        RETURNING {return_cols}
+    "#;
+
+    let vo = sqlx::query_as::<_, {struct_name}Vo>(sql)
+        .bind(id)
+        .bind(user.tenant_id)
+        .bind(user.user_id)
+{update_binds}{scope_binds}        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    tx.commit().await?;
+    kernel::audit::record_user(
+        &state.db,
+        &user,
+        "{schema}.{table}.update",
+        "{table}",
+        Some(&vo.id.to_string()),
+        None,
+    )
+    .await;
+    Ok(ApiResponse::new(vo))
+}}
+
+/// 删除（软删）。
+#[utoipa::path(
+    delete,
+    path = "{api_path}/{{id}}",
+    tag = "{schema}",
+    params(("id" = Uuid, Path, description = "主键")),
+    responses((status = 200, description = "删除成功"))
+)]
+pub async fn delete(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    mut tx: TenantTx,
+    Path(id): Path<Uuid>,
+) -> ApiResult<()> {{
+    require(&user, perm::DELETE)?;
+    let sql = r#"
+        UPDATE {schema}.{table} t
+        SET deleted_at = now(), updated_by = $3, version = t.version + 1
+        WHERE t.id = $1 AND t.tenant_id = $2 AND t.deleted_at IS NULL
+        {scope_delete}
+    "#;
+
+    let affected = sqlx::query(sql)
+        .bind(id)
+        .bind(user.tenant_id)
+        .bind(user.user_id)
+{scope_binds_4}        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+
+    if affected == 0 {{
+        return Err(AppError::NotFound);
+    }}
+    tx.commit().await?;
+    kernel::audit::record_user(
+        &state.db,
+        &user,
+        "{schema}.{table}.delete",
+        "{table}",
+        Some(&id.to_string()),
+        None,
+    )
+    .await;
+    Ok(ApiResponse::new(()))
+}}

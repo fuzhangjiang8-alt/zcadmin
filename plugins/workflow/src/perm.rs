@@ -15,6 +15,9 @@ pub fn require(user: &CurrentUser, code: &str) -> Result<(), AppError> {
 }
 
 // 权限码常量（由 scripts/gen-perm-codes.mjs 生成，请勿手改）
+/// `workflow:flow:manage`
+pub const FLOW_MANAGE: &str = "workflow:flow:manage";
+
 /// `workflow:request:add`
 pub const REQUEST_ADD: &str = "workflow:request:add";
 

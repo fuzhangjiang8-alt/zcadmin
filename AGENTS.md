@@ -65,14 +65,14 @@ SDK/UI分包仍是既定方向：复用现有公共入口和组件，在当前�
 
 ## 6. 生成器与插件接入
 
-真实入口在 `crates/xtask/src/main.rs` 和 `gen.rs`：
+真实入口在 `crates/xtask/src/main.rs` 和 `gen/mod.rs`：
 
 | 命令 | 实际范围 |
 |---|---|
 | `cargo xtask new-plugin <id>` | 后端crate、lib.rs和迁移骨架；CONTEXT、前端、权限/菜单和装配需核对补齐 |
 | `cargo xtask gen <schema.toml>` | 迁移及Rust模型/CRUD路由，提示挂载；不自动生成完整四层、页面与全部测试 |
-| `cargo xtask doctor` | 工具链版本、配置/连接串存在性，不实际验证DB连通/端口 |
-| `cargo xtask arch-check` | kernel依赖、插件源码引用及指定业务目录单文件≤300行；不检查全部函数长度/unsafe/生成物hash |
+| `cargo xtask doctor` | 工具链版本、cargo-deny、配置/连接串存在性，不实际验证DB连通/端口 |
+| `cargo xtask arch-check` | kernel依赖（含路径别名）、插件源码与清单隔离、前后端核心业务目录单文件≤300行；不检查全部函数长度/unsafe/生成物hash |
 
 执行gen前检查目标路径：现有实现会写Rust目标文件并新增迁移，不能盲目重跑覆盖已有业务或重复建表。按产物核对权限、路由、OpenAPI及RLS，不假定骨架已满足DoD。
 `@generated`、OpenAPI/TS、权限常量、`.sqlx/`、`dist/` 不手改；修改真实来源再用正式生成器。若生成链无法安全再生，明确阻塞，不擅自删标记或覆盖。
@@ -96,7 +96,7 @@ npm test
 npm run build
 ```
 
-verify依次执行fmt、clippy、普通测试、依赖边界、RLS静态覆盖、权限/错误码检查；不执行ignored真库、前端构建或契约生成。build包含vue-tsc；Node内置测试不等于浏览器/E2E/覆盖率验收。
+verify依次执行fmt、clippy、普通测试、依赖边界、RLS静态覆盖、权限/错误码检查、OpenAPI漂移比对与cargo-deny离线门禁（licenses/bans/sources）；不执行ignored真库、前端构建、契约生成或advisories联网拉库（CI执行全量）。build包含vue-tsc；Node内置测试不等于浏览器/E2E/覆盖率验收。
 涉及事务/会话/文件/导入，补跑 `crates/kernel/tests/` 对应用例；sqlx::test需测试DATABASE_URL和建库权限。server集成测试会改指定库，必须用专用测试库，禁止指向生产。
 涉及RLS，按CI准备NOSUPERUSER/NOBYPASSRLS的表owner与普通角色并执行rls_enforced；静态门禁或超级用户测试不代替角色隔离。完整命令见 [07](docs/07-AI原生开发与持续迭代.md)。
 失败先区分环境、既有/并行问题与本次回归；仅修任务范围，最多3轮，仍失败报告命令、阶段和原因。禁止改断言、删/跳测试或自动格式化无关代码凑全绿。

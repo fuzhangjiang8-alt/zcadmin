@@ -75,6 +75,7 @@ import { ApiError, http } from '../../api/client';
 import UsageTrendChart from '../../components/UsageTrendChart.vue';
 import { storageText } from './types';
 import type { TenantBill, TenantSummary, TenantVo, UsagePoint } from './types';
+import { formatDateTime } from '../../utils/datetime';
 
 const props = defineProps<{ open: boolean; tenant: TenantVo | null }>();
 const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>();
@@ -119,7 +120,7 @@ const usageColumns = computed(() => [
 ]);
 const auditColumns = computed(() => [
   { title: t('tenants.colAction'), dataIndex: 'action', key: 'action' },
-  { title: t('tenants.colTime'), dataIndex: 'createdAt', key: 'createdAt', width: 190 },
+  { title: t('tenants.colTime'), dataIndex: 'createdAt', key: 'createdAt', width: 190, customRender: ({ text }: { text: string | null }) => formatDateTime(text) },
 ]);
 
 async function load(): Promise<void> {

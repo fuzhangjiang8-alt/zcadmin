@@ -127,7 +127,9 @@ async fn create_token(
     if scopes.iter().any(|s| s.len() > 100) {
         return Err(AppError::Validation("权限范围过长".into()));
     }
-    let token = format!("zc.{}.{}", user.tenant_id, Uuid::new_v4());
+    // 256 位 CSPRNG 密钥段（base64url 不含 `.`，不会破坏 zc.{tenant}.{secret} 的分段解析）；
+    // 租户 id 仍留在令牌里：它只用于在查表前确定 RLS 上下文，不是秘密。
+    let token = format!("zc.{}.{}", user.tenant_id, crate::crypto::random_token(32));
     let hash = hash_api_token(&token);
     let id = Uuid::now_v7();
     sqlx::query(

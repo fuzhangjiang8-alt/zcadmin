@@ -84,10 +84,7 @@ import UserRolesModal from '../features/users/UserRolesModal.vue';
 import UsersToolbar from '../features/users/UsersToolbar.vue';
 import type { UserVo } from '../features/users/types';
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
-}
+import type { PageResult } from '../types/page';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -98,10 +95,10 @@ const size = ref(20);
 
 const query = useQuery({
   queryKey: computed(() => ['users', page.value, size.value, keyword.value] as const),
-  queryFn: async () => {
+  queryFn: async ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
-    return http.get<PageResult<UserVo>>(`/api/system/users?${params.toString()}`);
+    return http.get<PageResult<UserVo>>(`/api/system/users?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });

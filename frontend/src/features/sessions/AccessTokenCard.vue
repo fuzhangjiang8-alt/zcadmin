@@ -94,7 +94,7 @@ const queryClient = useQueryClient();
 
 const tokensQuery = useQuery({
   queryKey: ['tokens'],
-  queryFn: () => http.get<TokenVo[]>('/api/auth/tokens'),
+  queryFn: ({ signal }) => http.get<TokenVo[]>('/api/auth/tokens', signal),
 });
 const tokens = computed(() => tokensQuery.data.value ?? []);
 const loading = computed(() => tokensQuery.isFetching.value);

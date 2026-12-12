@@ -44,6 +44,7 @@
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { PERMS } from '../../permissions';
+import { http } from '../../api/client';
 import type { ImportResult } from './types';
 
 const { t } = useI18n();
@@ -53,14 +54,9 @@ const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>();
 async function exportErrors(): Promise<void> {
   if (!props.result) return;
   try {
-    const response = await fetch('/api/system/users/import-errors', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ errors: props.result.errors }),
+    const blob = await http.downloadBlob('/api/system/users/import-errors', {
+      errors: props.result.errors,
     });
-    if (!response.ok) throw new Error(t('users.exportFailed'));
-    const blob = await response.blob();
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;

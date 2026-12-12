@@ -227,6 +227,12 @@ pub(crate) async fn update_user(
         .map(str::trim)
         .filter(|v| !v.is_empty())
         .map(str::to_owned);
+    // 打码邮箱（zh***@a.com）回写会覆盖真实邮箱；手机号已由 normalize_phone 拒绝含 * 的值。
+    if email.as_deref().is_some_and(crate::mask::is_masked) {
+        return Err(AppError::Validation(
+            "邮箱包含脱敏字符 *：您没有查看敏感字段的权限，请留空表示不修改".into(),
+        ));
+    }
     if let Some(dept_id) = req.dept_id {
         ensure_dept_in_tenant(&mut tx, user.tenant_id, dept_id).await?;
     }

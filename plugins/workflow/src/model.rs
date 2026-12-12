@@ -10,7 +10,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 /// 允许的业务分类白名单。
-const ALLOWED_BIZ_TYPES: [&str; 4] = ["contract", "discount", "refund", "general"];
+pub(crate) const ALLOWED_BIZ_TYPES: [&str; 4] = ["contract", "discount", "refund", "general"];
 
 /// 审批单视图对象。
 #[derive(Debug, Clone, Serialize, FromRow, utoipa::ToSchema)]
@@ -44,6 +44,12 @@ pub struct WorkflowRequestVo {
     pub created_at: DateTime<Utc>,
     /// 乐观锁版本号。
     pub version: i32,
+    /// 绑定的流程定义 id（无流程单级审批为空）。
+    pub flow_id: Option<Uuid>,
+    /// 当前步骤序号（多级审批）。
+    pub current_step_no: Option<i32>,
+    /// 总步骤数（0 = 单级）。
+    pub total_steps: i32,
 }
 
 /// 审批单按状态汇总统计视图（供审批中心看板卡片展示）。
@@ -94,6 +100,8 @@ pub struct CreateWorkflowRequest {
     pub amount_cents: i64,
     /// 申请备注（可选，最长 1000 字符）。
     pub remark: Option<String>,
+    /// 流程定义 id（可选；传入则按流程步骤流转，须与 biz_type 匹配或为 general 流程）。
+    pub flow_id: Option<Uuid>,
 }
 
 /// 审批决议请求体。
@@ -141,6 +149,36 @@ impl CreateWorkflowRequest {
     }
 }
 
+/// 审批单步骤实例视图。
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestStepVo {
+    /// 实例 id。
+    pub id: Uuid,
+    /// 序号。
+    pub step_no: i32,
+    /// 名称。
+    pub name: String,
+    /// 审批人类型。
+    pub approver_kind: String,
+    /// 审批人引用。
+    pub approver_ref: Uuid,
+    /// 指派用户（user 型）。
+    pub assignee_id: Option<Uuid>,
+    /// 状态：pending / approved / rejected / skipped / cancelled。
+    pub status: String,
+    /// 意见。
+    pub note: Option<String>,
+    /// 决议人。
+    pub decided_by: Option<Uuid>,
+    /// 决议时间。
+    pub decided_at: Option<DateTime<Utc>>,
+    /// 期望完成时间。
+    pub due_at: Option<DateTime<Utc>>,
+}
+
+pub use crate::model_flow::{CreateFlowRequest, FlowStepInput, FlowStepVo, FlowVo};
+
 /// 将审批动作映射为目标状态（`approve -> approved`，`reject -> rejected`，`cancel -> cancelled`）。
 pub fn resolve_target_status(action: &str) -> Result<&'static str, AppError> {
     match action.trim() {
@@ -180,6 +218,7 @@ mod tests {
             biz_id: Some("CT-001".into()),
             amount_cents: 500_000,
             remark: Some("特批九折".into()),
+            flow_id: None,
         };
         assert!(valid.validate().is_ok());
 

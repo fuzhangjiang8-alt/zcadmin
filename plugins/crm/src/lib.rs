@@ -34,6 +34,7 @@ mod contract_types;
 mod excel;
 mod excel_import;
 mod export;
+mod export_contacts;
 mod import;
 mod import_contacts;
 mod import_contracts;
@@ -43,10 +44,14 @@ pub mod model;
 mod opportunity;
 mod opportunity_read;
 mod opportunity_types;
+mod outbox_handlers;
 mod payment;
 mod payment_read;
 mod payment_types;
 mod perm;
+mod sensitive;
+mod sensitive_enc;
+mod sensitive_rows;
 
 use kernel::prelude::*;
 use utoipa::OpenApi;
@@ -191,6 +196,7 @@ pub fn router() -> Router<AppState> {
         .merge(payment::router())
         .route("/customers/export", get(excel::export))
         .route("/customers/import", post(excel::import))
+        .merge(sensitive::router())
 }
 
 /// OpenAPI 片段。
@@ -207,9 +213,11 @@ pub fn router() -> Router<AppState> {
         api::opportunity_stage_conversion, api::stuck_opportunities,
         api::opportunity_stats,
         api::contract_payments, api::dashboard_summary, api::top_customers,
-        excel::export, excel::import
+        excel::export, excel::import,
+        sensitive::backfill_handler
     ),
     components(schemas(
+        sensitive::BackfillStats,
         model::CustomerVo,
         model::CustomerQuery,
         model::CreateCustomerRequest,

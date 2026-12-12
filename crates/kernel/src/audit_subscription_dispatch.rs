@@ -56,7 +56,7 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
             r#"
             INSERT INTO sys.sys_audit_alert_delivery
                 (id, tenant_id, alert_id, subscription_id, url, secret)
-            SELECT gen_random_uuid(), a.tenant_id, a.id, s.id, c.url, c.secret
+            SELECT gen_random_uuid(), a.tenant_id, a.id, s.id, c.url, NULL::text
             FROM sys.sys_audit_alert a
             JOIN sys.sys_audit_alert_subscription s
               ON s.tenant_id = a.tenant_id
@@ -98,8 +98,16 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
             SET next_attempt_at = now() + interval '60 seconds'
             FROM claimed c, sys.sys_audit_alert a
             WHERE d.id = c.id AND d.tenant_id = $1 AND a.id = d.alert_id
-            RETURNING d.id, d.url, d.secret, d.attempts,
-                      a.action, a.count, a.window_start::text, a.window_end::text
+            RETURNING d.id, d.url,
+                      (SELECT c.secret
+                         FROM sys.sys_audit_alert_subscription s
+                         JOIN sys.sys_audit_alert_subscription_config c
+                           ON c.tenant_id = s.tenant_id AND c.user_id = s.user_id
+                        WHERE s.id = d.subscription_id AND s.tenant_id = d.tenant_id) AS secret,
+                      d.attempts,
+                      a.action, a.count, a.window_start::text, a.window_end::text,
+                      (SELECT s.user_id FROM sys.sys_audit_alert_subscription s
+                        WHERE s.id = d.subscription_id AND s.tenant_id = d.tenant_id) AS owner_id
             "#,
         )
         .bind(tenant)
@@ -107,7 +115,7 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
         .await?;
         tx.commit().await?;
 
-        for (id, url, secret, attempts, action, count, window_start, window_end) in rows {
+        for (id, url, secret, attempts, action, count, window_start, window_end, owner_id) in rows {
             // 发送前复检（含域名解析）：配置写入时的校验挡不住「配置包导入覆盖」
             // 与「域名后来改指内网」。策略拒绝不重试，直接进死信。
             if let Err(reason) = crate::ssrf::validate_webhook_url_async(&url).await {
@@ -135,7 +143,19 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
                 .post(&url)
                 .header("content-type", "application/json")
                 .body(body.clone());
-            if let Some(secret) = secret.as_deref().filter(|s| !s.is_empty()) {
+            // 密钥取自订阅配置（密文）；AAD 绑定 租户/列/配置所属用户。
+            let secret = match (secret.as_deref().filter(|s| !s.is_empty()), owner_id) {
+                (Some(stored), Some(owner)) => Some(crate::audit_notify::open_stored_secret(
+                    stored,
+                    &crate::secret_field::aad(
+                        tenant,
+                        "sys_audit_alert_subscription_config.secret",
+                        owner,
+                    ),
+                )?),
+                _ => None,
+            };
+            if let Some(secret) = secret.as_deref() {
                 let signature = sign_payload(secret, &body)?;
                 request = request.header("x-signature", format!("sha256={signature}"));
             }
@@ -242,40 +262,4 @@ pub async fn dispatch_subscriptions(pool: &PgPool) -> anyhow::Result<u64> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::classify_error;
-    use crate::audit_notify::{render_template, sign_payload};
-    use uuid::Uuid;
-
-    #[test]
-    fn classify_error_buckets() {
-        assert_eq!(classify_error("HTTP 500"), "http_5xx");
-        assert_eq!(classify_error("HTTP 404"), "http_4xx");
-        assert_eq!(classify_error("operation timed out"), "timeout");
-        assert_eq!(classify_error("connection refused"), "network");
-        assert_eq!(classify_error("something weird"), "other");
-    }
-
-    #[test]
-    fn render_template_replaces_all_placeholders() {
-        let id = Uuid::nil();
-        let out = render_template(
-            r#"{"a":"{{action}}","n":{{count}},"s":"{{windowStart}}"}"#,
-            id,
-            "auth.login.failed",
-            7,
-            "2026-01-01",
-            "2026-01-02",
-        );
-        assert_eq!(out, r#"{"a":"auth.login.failed","n":7,"s":"2026-01-01"}"#);
-    }
-
-    #[test]
-    fn sign_payload_matches_known_vector() {
-        let sig = sign_payload("key", "The quick brown fox jumps over the lazy dog").unwrap();
-        assert_eq!(
-            sig,
-            "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
-        );
-    }
-}
+mod tests;

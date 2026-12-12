@@ -52,6 +52,16 @@ pub fn build() -> utoipa::openapi::OpenApi {
 pub fn build_with(plugins: &[Box<dyn crate::plugin::Plugin>]) -> utoipa::openapi::OpenApi {
     let mut doc = ApiDoc::openapi();
     doc.merge(crate::auth::AuthApi::openapi());
+    doc.merge(crate::auth_mfa_api::MfaApi::openapi());
+    doc.merge(crate::auth_mfa_verify_api::MfaVerifyApi::openapi());
+    doc.merge(crate::outbox_api::OutboxApi::openapi());
+    doc.merge(crate::notify_api::NotifyApi::openapi());
+    doc.merge(crate::notify_channel_api::NotifyChannelApi::openapi());
+    doc.merge(crate::app_credentials::AppCredentialApi::openapi());
+    doc.merge(crate::app_credentials_manage::AppCredentialManageApi::openapi());
+    doc.merge(crate::oidc_api::OidcApi::openapi());
+    doc.merge(crate::oidc_admin_api::OidcAdminApi::openapi());
+    doc.merge(crate::oidc_admin_manage::OidcAdminManageApi::openapi());
     doc.merge(crate::system::SystemApi::openapi());
     doc.merge(crate::files::FileApi::openapi());
     doc.merge(crate::notices::NoticeApi::openapi());

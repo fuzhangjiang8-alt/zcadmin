@@ -21,7 +21,7 @@ use crate::contact_types::*;
     responses((status = 200, description = "联系人分页列表", body = ApiResponse<Page<ContactVo>>))
 )]
 pub async fn list(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     user: CurrentUser,
     mut tx: TenantTx,
     Query(q): Query<ContactQuery>,
@@ -34,7 +34,7 @@ pub async fn list(
         .filter(|s| s != "%%");
 
     let sql = r#"
-        SELECT t.id, t.customer_id, t.name, t.phone, t.email, t.is_primary, t.owner_id, t.dept_id, t.created_at, t.updated_at
+        SELECT t.id, t.customer_id, t.name, t.phone, t.phone_enc, t.phone_blind, t.email, t.email_enc, t.email_blind, t.is_primary, t.owner_id, t.dept_id, t.created_at, t.updated_at
         FROM crm.contact t
         WHERE t.deleted_at IS NULL
           AND t.tenant_id = $2
@@ -65,7 +65,7 @@ OR ($5 LIKE '%child%' AND t.dept_id IN (
         LIMIT $3 OFFSET $4
     "#;
 
-    let rows = sqlx::query_as::<_, ContactVo>(sql)
+    let rows = sqlx::query_as::<_, crate::sensitive::ContactRow>(sql)
         .bind(keyword.as_deref())
         .bind(user.tenant_id)
         .bind(q.page.limit())
@@ -116,7 +116,10 @@ OR ($3 LIKE '%child%' AND t.dept_id IN (
 
     tx.commit().await?;
     Ok(ApiResponse::new(Page {
-        data: rows,
+        data: rows
+            .into_iter()
+            .map(|r| crate::sensitive::contact_from_row(&state.crypto, &user, r))
+            .collect::<Result<_, _>>()?,
         page: PageMeta::new(q.page.page(), q.page.size(), total as u64),
     }))
 }
@@ -130,14 +133,14 @@ OR ($3 LIKE '%child%' AND t.dept_id IN (
     responses((status = 200, description = "联系人详情", body = ApiResponse<ContactVo>))
 )]
 pub async fn detail(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     user: CurrentUser,
     mut tx: TenantTx,
     Path(id): Path<Uuid>,
 ) -> ApiResult<ContactVo> {
     crate::perm::require(&user, crate::perm::CONTACT_LIST)?;
     let sql = r#"
-        SELECT t.id, t.customer_id, t.name, t.phone, t.email, t.is_primary, t.owner_id, t.dept_id, t.created_at, t.updated_at
+        SELECT t.id, t.customer_id, t.name, t.phone, t.phone_enc, t.phone_blind, t.email, t.email_enc, t.email_blind, t.is_primary, t.owner_id, t.dept_id, t.created_at, t.updated_at
         FROM crm.contact t
         WHERE t.id = $1 AND t.tenant_id = $2 AND t.deleted_at IS NULL
         
@@ -164,7 +167,7 @@ OR ($3 LIKE '%child%' AND t.dept_id IN (
 
     "#;
 
-    let vo = sqlx::query_as::<_, ContactVo>(sql)
+    let vo = sqlx::query_as::<_, crate::sensitive::ContactRow>(sql)
         .bind(id)
         .bind(user.tenant_id)
         .bind(&user.data_scope)
@@ -175,5 +178,9 @@ OR ($3 LIKE '%child%' AND t.dept_id IN (
         .ok_or(AppError::NotFound)?;
 
     tx.commit().await?;
-    Ok(ApiResponse::new(vo))
+    Ok(ApiResponse::new(crate::sensitive::contact_from_row(
+        &state.crypto,
+        &user,
+        vo,
+    )?))
 }

@@ -111,6 +111,12 @@ const systemRoutes: PermRoute[] = [
     component: () => import('./views/OpsMonitorView.vue'),
     meta: { perm: 'system:audit:list' },
   },
+  {
+    path: 'system/security',
+    name: 'system-security',
+    component: () => import('./views/SecurityCenterView.vue'),
+    meta: { perm: 'system:audit:list' },
+  },
 ];
 
 export const router = createRouter({

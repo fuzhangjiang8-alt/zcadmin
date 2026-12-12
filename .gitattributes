@@ -1,0 +1,10 @@
+# =============================================================================
+# 换行符约定
+#
+# 迁移 SQL 必须保持 LF：sqlx 按文件原始字节计算 SHA-384 校验值并记入
+# <schema>._sqlx_migrations。仓库中迁移以 LF 存储，若 Windows 上 core.autocrlf=true
+# 把工作区改成 CRLF，校验值改变，启动时报
+# "migration N was previously applied but has been modified"（库与迁移语义并未变化）。
+# 这里强制 SQL 检出为 LF，与平台、个人 Git 配置无关。
+# =============================================================================
+*.sql text eol=lf

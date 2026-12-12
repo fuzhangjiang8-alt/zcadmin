@@ -76,7 +76,7 @@ const STAGES = computed(() => [
 const { t } = useI18n();
 const query = useQuery({
   queryKey: ['crm-pipeline'],
-  queryFn: () => http.get<StageStat[]>('/api/crm/opportunities/stats'),
+  queryFn: ({ signal }) => http.get<StageStat[]>('/api/crm/opportunities/stats', signal),
 });
 const stats = computed(() => query.data.value ?? []);
 const loading = computed(() => query.isFetching.value);

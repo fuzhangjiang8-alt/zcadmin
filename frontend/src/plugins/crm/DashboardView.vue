@@ -141,13 +141,13 @@ interface TopCustomer {
 const { t } = useI18n();
 const query = useQuery({
   queryKey: ['crm-dashboard'],
-  queryFn: async () => {
+  queryFn: async ({ signal }) => {
     const [summary, topCustomers, stageDurations, conversions, stuck] = await Promise.all([
-      http.get<DashboardSummary>('/api/crm/dashboard/summary'),
-      http.get<TopCustomer[]>('/api/crm/dashboard/top-customers?limit=5'),
-      http.get<StageDuration[]>('/api/crm/opportunities/stage-duration'),
-      http.get<StageConversion[]>('/api/crm/opportunities/stage-conversion'),
-      http.get<StuckOpportunity[]>('/api/crm/opportunities/stuck?days=14'),
+      http.get<DashboardSummary>('/api/crm/dashboard/summary', signal),
+      http.get<TopCustomer[]>('/api/crm/dashboard/top-customers?limit=5', signal),
+      http.get<StageDuration[]>('/api/crm/opportunities/stage-duration', signal),
+      http.get<StageConversion[]>('/api/crm/opportunities/stage-conversion', signal),
+      http.get<StuckOpportunity[]>('/api/crm/opportunities/stuck?days=14', signal),
     ]);
     return { summary, topCustomers, stageDurations, conversions, stuck };
   },

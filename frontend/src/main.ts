@@ -43,16 +43,19 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip,
   Upload,
 } from 'ant-design-vue';
 import 'ant-design-vue/dist/reset.css';
 import 'dayjs/locale/zh-cn';
+import 'dayjs/locale/en';
 
 import App from './App.vue';
 import { router } from './router';
 import { i18n } from './i18n';
 import { VueQueryPlugin } from '@tanstack/vue-query';
-import { queryClient } from './api/query-client';
+import { queryClient, setUnauthorizedHandler } from './api/query-client';
+import { clearSession } from './stores/session';
 import { vPerm } from './directives/perm';
 import './styles.css';
 
@@ -92,6 +95,7 @@ const antdComponents: Plugin[] = [
   Switch,
   Table,
   Tag,
+  Tooltip,
   Upload,
 ];
 antdComponents.forEach((component) => app.use(component));
@@ -100,6 +104,15 @@ antdComponents.forEach((component) => app.use(component));
 app.directive('perm', vPerm);
 
 app.use(router);
+
+// 401 统一出口：会话被服务端撤销（过期/被注销/异地登录）后任一查询或变更报 401，
+// 先清内存身份与全部缓存再跳登录，避免页面壳留在已失效会话上逐个弹错。
+setUnauthorizedHandler(() => {
+  clearSession();
+  if (router.currentRoute.value.name !== 'login') {
+    void router.replace({ name: 'login' }).catch(() => undefined);
+  }
+});
 
 // 服务端状态统一走 vue-query（见 docs/adr/0003）
 app.use(VueQueryPlugin, { queryClient });

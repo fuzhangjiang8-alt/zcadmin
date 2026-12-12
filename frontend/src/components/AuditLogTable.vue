@@ -26,36 +26,18 @@
         @change="reload"
       />
       <a-input v-model:value="ipFilter" allow-clear :placeholder="t('audit.ipPlaceholder')" style="width: 140px" @press-enter="reload" />
-      <a-input v-model:value="uaFilter" allow-clear placeholder="User-Agent" style="width: 180px" @press-enter="reload" />
+      <a-input v-model:value="uaFilter" allow-clear :placeholder="t('audit.uaPlaceholder')" style="width: 180px" @press-enter="reload" />
     </template>
 
     <template #actions>
       <slot name="actions" />
     </template>
 
-    <div v-if="stats" class="stats">
-      <a-statistic :title="t('audit.statTotal')" :value="stats.total" />
-      <template v-if="alertStats">
-        <a-statistic :title="t('audit.statUnacked')" :value="alertStats.unacked" />
-        <a-statistic :title="t('audit.statAcked')" :value="alertStats.acknowledged" />
-        <a-statistic :title="t('audit.statAvgAck')" :value="(alertStats.avgAckMinutes ?? 0).toFixed(1)" />
-        <a-statistic :title="t('audit.statNotifyFailed')" :value="alertStats.notifyFailed" />
-      </template>
-      <template v-if="deliveryStats">
-        <a-statistic :title="t('audit.statDeliveryTotal')" :value="deliveryStats.total" />
-        <a-statistic :title="t('audit.statPending')" :value="deliveryStats.pending" />
-        <a-statistic :title="t('audit.statDead')" :value="deliveryStats.dead" />
-      </template>
-      <div class="stat-actions">
-        <a-tag v-for="a in stats.byAction.slice(0, 6)" :key="a.action">
-          {{ a.action }} · {{ a.count }}
-        </a-tag>
-      </div>
-    </div>
+    <AuditStatsBar v-if="stats" :stats="stats" :alert-stats="alertStats" :delivery-stats="deliveryStats" />
 
     <a-alert v-for="al in alerts" :key="al.id" type="warning" show-icon style="margin-bottom: 8px">
       <template #message>
-        {{ t('audit.alertBanner', { action: al.action, user: al.username ? t('audit.alertUserSuffix', { name: al.username }) : '', count: al.count }) }}
+        {{ t('audit.alertBanner', { action: label(al.action), user: al.username ? t('audit.alertUserSuffix', { name: al.username }) : '', count: al.count }, al.count) }}
       </template>
       <template #action>
         <a-button v-perm="PERMS.AUDIT_ALERT" size="small" @click="ackAlert(al)">{{ t('audit.handle') }}</a-button>
@@ -86,7 +68,18 @@
     >
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'result'">
-          <a-tag :color="record.result === 'success' ? 'green' : 'red'">{{ record.result }}</a-tag>
+          <a-tag :color="record.result === 'success' ? 'green' : 'red'">
+            {{ record.result === 'success' ? t('audit.resultSuccess') : record.result === 'failed' ? t('audit.resultFailed') : record.result }}
+          </a-tag>
+        </template>
+        <template v-else-if="column.key === 'userAgent'">
+          <a-tooltip :title="record.userAgent">{{ formatUserAgent(record.userAgent) }}</a-tooltip>
+        </template>
+        <template v-else-if="column.key === 'action'">
+          <a-tooltip :title="record.action">{{ label(record.action) }}</a-tooltip>
+        </template>
+        <template v-else-if="column.key === 'resourceType'">
+          <a-tooltip :title="record.resourceType">{{ resourceLabel(record.resourceType) }}</a-tooltip>
         </template>
         <template v-else-if="column.key === 'detail'">
           <span class="detail">{{ compact(record.detail) }}</span>
@@ -114,13 +107,20 @@ import type { Dayjs } from 'dayjs';
 import { ApiError, http } from '../api/client';
 import { PERMS } from '../permissions';
 import PageCard from './layout/PageCard.vue';
+import AuditStatsBar from './AuditStatsBar.vue';
 import { TABLE_PROPS } from './layout/table';
 import { formatDateTime } from '../utils/datetime';
-import type { AuditAlert, AuditLogVo, AuditStats, AlertStats, DeliveryStats, PageResult } from '../features/audit/types';
+import { formatUserAgent } from '../utils/user-agent';
+import { summarizeDetail } from '../utils/audit-detail';
+import { useAuditActionLabel } from '../composables/useAuditActionLabel';
+import type { AuditAlert, AuditLogVo, AuditStats, AlertStats, DeliveryStats } from '../types/audit';
+import type { PageResult } from '../types/page';
 
 const emit = defineEmits<{ (e: 'detail', record: AuditLogVo): void }>();
 
 const { t } = useI18n();
+/** 动作码 → 可读标签（未收录回落原码；原码保留在 tooltip / title 中）。 */
+const { label, resourceLabel, fieldLabels } = useAuditActionLabel();
 const queryClient = useQueryClient();
 const page = ref(1);
 const size = ref(20);
@@ -143,7 +143,7 @@ const applied = ref({
 
 const query = useQuery({
   queryKey: computed(() => ['audit-logs', page.value, size.value, applied.value] as const),
-  queryFn: () => {
+  queryFn: ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (applied.value.action) params.set('action', applied.value.action);
     if (applied.value.ip) params.set('ip', applied.value.ip);
@@ -151,7 +151,7 @@ const query = useQuery({
     if (applied.value.from) params.set('from', applied.value.from);
     if (applied.value.to) params.set('to', applied.value.to);
     if (applied.value.resourceType) params.set('resourceType', applied.value.resourceType);
-    return http.get<PageResult<AuditLogVo>>(`/api/system/audit-logs?${params.toString()}`);
+    return http.get<PageResult<AuditLogVo>>(`/api/system/audit-logs?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
 });
@@ -166,19 +166,23 @@ watch(query.error, (error) => {
 
 const actionsQuery = useQuery({
   queryKey: ['audit-actions'],
-  queryFn: () => http.get<string[]>('/api/system/audit-logs/actions'),
+  queryFn: ({ signal }) => http.get<string[]>('/api/system/audit-logs/actions', signal),
 });
 const actionOptions = computed(() =>
-  (actionsQuery.data.value ?? []).map((item) => ({ label: item, value: item })),
+  // 下拉显示「可读标签（原码）」：既易读又能按原码搜索（show-search 匹配 label）。
+  (actionsQuery.data.value ?? []).map((item) => {
+    const readable = label(item);
+    return { label: readable === item ? item : `${readable}（${item}）`, value: item };
+  }),
 );
 
 const statsQuery = useQuery({
   queryKey: ['audit-stats'],
-  queryFn: async () => {
+  queryFn: async ({ signal }) => {
     const [audit, alert, delivery] = await Promise.all([
-      http.get<AuditStats>('/api/system/audit-logs/stats?days=7'),
-      http.get<AlertStats>('/api/system/audit-alerts/stats?days=30'),
-      http.get<DeliveryStats>('/api/system/audit-delivery-stats?days=30'),
+      http.get<AuditStats>('/api/system/audit-logs/stats?days=7', signal),
+      http.get<AlertStats>('/api/system/audit-alerts/stats?days=30', signal),
+      http.get<DeliveryStats>('/api/system/audit-delivery-stats?days=30', signal),
     ]);
     return { audit, alert, delivery };
   },
@@ -189,8 +193,8 @@ const deliveryStats = computed(() => statsQuery.data.value?.delivery ?? null);
 
 const alertsQuery = useQuery({
   queryKey: ['audit-alerts-open'],
-  queryFn: () =>
-    http.get<{ data: AuditAlert[] }>('/api/system/audit-alerts?page=1&size=3&unacked=true'),
+  queryFn: ({ signal }) =>
+    http.get<{ data: AuditAlert[] }>('/api/system/audit-alerts?page=1&size=3&unacked=true', signal),
 });
 const alerts = computed(() => alertsQuery.data.value?.data ?? []);
 
@@ -220,9 +224,7 @@ const columns = computed(() => [
 ]);
 
 function compact(detail: Record<string, unknown> | null): string {
-  if (!detail) return '-';
-  const text = JSON.stringify(detail);
-  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
+  return summarizeDetail(detail, fieldLabels.value);
 }
 
 function reload(): void {
@@ -265,20 +267,6 @@ defineExpose({ reload, loadStats });
 </script>
 
 <style scoped>
-.stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 32px;
-  margin-bottom: 16px;
-}
-
-.stat-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
 .detail {
   color: #64748b;
 }

@@ -100,10 +100,16 @@
           <a-input-number v-model:value="form.amountYuan" :min="0" :precision="2" style="width: 100%" />
         </a-form-item>
         <a-form-item :label="t('workflow.fieldRemark')"><a-input v-model:value="form.remark" /></a-form-item>
+        <a-form-item :label="t('workflow.fieldFlow')">
+          <a-select v-model:value="form.flowId" allow-clear :placeholder="t('workflow.flowPlaceholder')">
+            <a-select-option v-for="flow in flowOptions" :key="flow.id" :value="flow.id">{{ flow.name }}</a-select-option>
+          </a-select>
+        </a-form-item>
       </a-form>
     </a-modal>
 
     <a-modal v-model:open="decideOpen" :title="t('workflow.modalDecideTitle')" :confirm-loading="deciding" @ok="submitDecide">
+      <WorkflowStepsBar :request-id="decideForm.id" :open="decideOpen" />
       <a-form layout="vertical">
         <a-form-item :label="t('workflow.fieldDecisionNote')"><a-input v-model:value="decideForm.note" /></a-form-item>
       </a-form>
@@ -130,9 +136,15 @@ import { TABLE_PROPS } from '../../components/layout/table';
 type WorkflowRequestVo = components['schemas']['WorkflowRequestVo'];
 type WorkflowStatsVo = components['schemas']['WorkflowStatsVo'];
 
-interface PageResult<T> {
-  data: T[];
-  page: { page: number; size: number; total: number; hasNext: boolean };
+import type { PageResult } from '../../types/page';
+import { formatDateTime } from '../../utils/datetime';
+import WorkflowStepsBar from './WorkflowStepsBar.vue';
+
+interface FlowOption {
+  id: string;
+  name: string;
+  bizType: string;
+  enabled: boolean;
 }
 
 const { t } = useI18n();
@@ -146,7 +158,12 @@ const keyword = ref('');
 const createOpen = ref(false);
 const decideOpen = ref(false);
 
-const form = reactive({ code: '', title: '', bizType: 'contract', bizId: '', amountYuan: 0, remark: '' });
+const form = reactive({ code: '', title: '', bizType: 'contract', bizId: '', amountYuan: 0, remark: '', flowId: undefined as string | undefined });
+const flowsQuery = useQuery({
+  queryKey: ['workflow-flows'],
+  queryFn: ({ signal }) => http.get<FlowOption[]>('/api/workflow/flows', signal),
+});
+const flowOptions = computed(() => (flowsQuery.data.value ?? []).filter((f) => f.enabled));
 const decideForm = reactive({ id: '', action: 'approve', note: '', version: 0 });
 
 const statsQuery = useQuery({
@@ -185,7 +202,7 @@ const columns = computed(() => [
   { title: t('workflow.colAmount'), dataIndex: 'amountCents', key: 'amountCents', width: 115 },
   { title: t('workflow.colStatus'), dataIndex: 'status', key: 'status', width: 100 },
   { title: t('workflow.colDecisionNote'), dataIndex: 'decisionNote', key: 'decisionNote', width: 160 },
-  { title: t('workflow.colCreatedAt'), dataIndex: 'createdAt', key: 'createdAt', width: 170 },
+  { title: t('workflow.colCreatedAt'), dataIndex: 'createdAt', key: 'createdAt', width: 170, customRender: ({ text }: { text: string | null }) => formatDateTime(text) },
   { title: t('workflow.colActions'), key: 'actions', width: 170, fixed: 'right' as const },
 ]);
 
@@ -233,11 +250,12 @@ const { mutate: createMutate, isPending: creating } = useMutation({
       bizId: form.bizId.trim() || null,
       amountCents: Math.round((form.amountYuan || 0) * 100),
       remark: form.remark.trim() || null,
+      flowId: form.flowId ?? null,
     }),
   onSuccess: () => {
     message.success(t('workflow.createdSuccess'));
     createOpen.value = false;
-    Object.assign(form, { code: '', title: '', bizId: '', amountYuan: 0, remark: '' });
+    Object.assign(form, { code: '', title: '', bizId: '', amountYuan: 0, remark: '', flowId: undefined });
     refreshAll();
   },
   onError: (err: Error) => message.error(err.message),

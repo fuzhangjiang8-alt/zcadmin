@@ -82,7 +82,7 @@ const queryClient = useQueryClient();
 
 const query = useQuery({
   queryKey: ['depts'],
-  queryFn: () => http.get<DeptNode[]>('/api/system/depts'),
+  queryFn: ({ signal }) => http.get<DeptNode[]>('/api/system/depts', signal),
 });
 const depts = computed(() => query.data.value ?? []);
 const loading = computed(() => query.isFetching.value);

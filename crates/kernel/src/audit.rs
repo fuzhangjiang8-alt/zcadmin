@@ -123,15 +123,30 @@ pub async fn record_with_meta(
             .bind(tenant_id.to_string())
             .execute(&mut *tx)
             .await?;
+        let id = Uuid::now_v7();
+        let prepared = crate::audit_chain::prepare_insert(
+            &mut tx,
+            id,
+            tenant_id,
+            user_id,
+            action,
+            resource_type,
+            resource_id,
+            "success",
+            ip,
+            user_agent,
+            detail.clone(),
+        )
+        .await?;
         sqlx::query(
             r#"
             INSERT INTO sys.sys_audit_log
                 (id, tenant_id, user_id, action, resource_type, resource_id, result,
-                 ip, user_agent, detail)
-            VALUES ($1, $2, $3, $4, $5, $6, 'success', $7::text::inet, $8, $9)
+                 ip, user_agent, detail, created_at, prev_hash, entry_hash, chain_seq)
+            VALUES ($1, $2, $3, $4, $5, $6, 'success', $7::text::inet, $8, $9, $10, $11, $12, $13)
             "#,
         )
-        .bind(Uuid::now_v7())
+        .bind(id)
         .bind(tenant_id)
         .bind(user_id)
         .bind(action)
@@ -140,6 +155,10 @@ pub async fn record_with_meta(
         .bind(ip.map(str::to_owned))
         .bind(user_agent)
         .bind(detail)
+        .bind(prepared.created_at)
+        .bind(&prepared.prev_hash)
+        .bind(&prepared.entry_hash)
+        .bind(prepared.chain_seq)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;

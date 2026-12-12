@@ -1,0 +1,41 @@
+# Tauri 桌面端独立工作流：仅 apps/desktop 变更时触发，避免每个 PR 在 windows-latest 全量构建。
+# Windows runner 自带 MSVC + Windows SDK，可产出 MSI/NSIS。
+name: Desktop
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/desktop/**"
+      - ".github/workflows/desktop.yml"
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+jobs:
+  desktop:
+    name: Tauri desktop (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.85"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zcadmin-desktop
+          path: apps/desktop/src-tauri/target/release/bundle/**

@@ -146,65 +146,6 @@ inventory::submit! {
     }
 }
 
-/// 联系人导出。
-pub fn contacts<'a>(conn: &'a mut PgConnection, ctx: &'a ExportContext) -> ExportFuture<'a> {
-    Box::pin(async move {
-        let sql = format!(
-            r#"
-            SELECT c.name, cu.code, COALESCE(c.phone, ''), COALESCE(c.email, ''),
-                   CASE WHEN c.is_primary THEN '是' ELSE '否' END,
-                   to_char(c.created_at, 'YYYY-MM-DD HH24:MI:SS')
-            FROM crm.contact c
-            JOIN crm.customer cu ON cu.id = c.customer_id
-            WHERE c.deleted_at IS NULL AND c.tenant_id = $1
-              {}
-            ORDER BY c.created_at DESC
-            LIMIT 20000
-            "#,
-            scope_filter("$2", "$3", "$4")
-        );
-        let rows: Vec<(String, String, String, String, String, String)> = sqlx::query_as(&sql)
-            .bind(ctx.tenant_id)
-            .bind(&ctx.data_scope)
-            .bind(ctx.user_id)
-            .bind(ctx.dept_id)
-            .fetch_all(&mut *conn)
-            .await?;
-
-        let row_count = rows.len();
-        let bytes = kernel::xlsx::run_anyhow(move || {
-            let mut wb = Workbook::new();
-            let sheet = wb.add_worksheet();
-            for (i, h) in ["姓名", "客户编码", "电话", "邮箱", "主要联系人", "创建时间"]
-                .iter()
-                .enumerate()
-            {
-                sheet.write_string(0, i as u16, *h)?;
-            }
-            for (r, row) in rows.iter().enumerate() {
-                let i = (r + 1) as u32;
-                sheet.write_string(i, 0, &row.0)?;
-                sheet.write_string(i, 1, &row.1)?;
-                sheet.write_string(i, 2, &row.2)?;
-                sheet.write_string(i, 3, &row.3)?;
-                sheet.write_string(i, 4, &row.4)?;
-                sheet.write_string(i, 5, &row.5)?;
-            }
-            Ok(wb.save_to_buffer()?)
-        })
-        .await?;
-        let name = format!(
-            "contacts-{}.xlsx",
-            chrono::Utc::now().format("%Y%m%d%H%M%S")
-        );
-        Ok(ExportFile {
-            bytes,
-            file_name: name,
-            rows: row_count,
-        })
-    })
-}
-
 /// 商机导出。
 pub fn opportunities<'a>(conn: &'a mut PgConnection, ctx: &'a ExportContext) -> ExportFuture<'a> {
     Box::pin(async move {
@@ -269,14 +210,6 @@ pub fn opportunities<'a>(conn: &'a mut PgConnection, ctx: &'a ExportContext) -> 
             rows: row_count,
         })
     })
-}
-
-inventory::submit! {
-    kernel::exports::ExportRegistration {
-        kind: "crm.contacts",
-        permission: "crm:contact:list",
-        run: contacts,
-    }
 }
 
 inventory::submit! {
