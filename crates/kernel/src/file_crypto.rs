@@ -157,6 +157,48 @@ pub fn parse_header(crypto: &Crypto, key: &str, data: &[u8]) -> Result<Header, F
     })
 }
 
+/// 检查并重包裹 `ZCE1` 文件头部中的 DEK（用于主密钥 KEK 轮换，无需重加密正文分块）。
+///
+/// - 明文文件返回 `Ok(None)`；
+/// - 已是当前主密钥版本的合法密文文件在验真 DEK 后返回 `Ok(None)`；
+/// - 旧版本密钥包裹的文件返回 `Ok(Some((原头部字节数, 新头部字节)))`；
+/// - 头部损坏或 AAD 不匹配返回 `Err`。
+pub fn rewrap_header_bytes(
+    crypto: &Crypto,
+    key: &str,
+    data: &[u8],
+) -> Result<Option<(usize, Vec<u8>)>, FileCryptoError> {
+    if !is_encrypted(data) {
+        return Ok(None);
+    }
+    if data.len() < FIXED_HEAD {
+        return Err(FileCryptoError::Invalid);
+    }
+    let wrapped_len = usize::from(u16::from_be_bytes([data[4], data[5]]));
+    let old_end = FIXED_HEAD + wrapped_len + PREFIX;
+    if data.len() < old_end {
+        return Err(FileCryptoError::Invalid);
+    }
+    let wrapped = std::str::from_utf8(&data[FIXED_HEAD..FIXED_HEAD + wrapped_len])
+        .map_err(|_| FileCryptoError::Invalid)?;
+    let dek = crypto
+        .unwrap_dek(wrapped, &dek_aad(key))
+        .map_err(|_| FileCryptoError::Invalid)?;
+    if !crypto.needs_rotation(wrapped) {
+        return Ok(None);
+    }
+    let new_wrapped = crypto.wrap_dek(&dek, &dek_aad(key))?;
+    let new_bytes = new_wrapped.as_bytes();
+    let new_len = u16::try_from(new_bytes.len()).map_err(|_| FileCryptoError::Seal)?;
+    let prefix = &data[FIXED_HEAD + wrapped_len..old_end];
+    let mut head = Vec::with_capacity(FIXED_HEAD + new_bytes.len() + PREFIX);
+    head.extend_from_slice(MAGIC);
+    head.extend_from_slice(&new_len.to_be_bytes());
+    head.extend_from_slice(new_bytes);
+    head.extend_from_slice(prefix);
+    Ok(Some((old_end, head)))
+}
+
 /// 明文总长度（由密文总长度推算，不需要解密）。
 pub fn plain_len(header_len: usize, file_len: u64) -> Option<u64> {
     let body = file_len.checked_sub(header_len as u64)?;

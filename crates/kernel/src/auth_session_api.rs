@@ -21,14 +21,14 @@ use crate::tenant::TenantTx;
 /// 会话 API 路由（挂在根路径下）。
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/auth/logout", post(logout))
-        .route("/api/auth/me", get(me))
+        .route("/logout", post(logout))
+        .route("/me", get(me))
         .route(
-            "/api/auth/change-password",
+            "/change-password",
             post(change_password).layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
         )
         .route(
-            "/api/auth/step-up",
+            "/step-up",
             post(step_up).layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
         )
 }

@@ -108,3 +108,29 @@ fn single_chunk_decrypt_matches_range_math() {
         plain[2 * CHUNK..]
     );
 }
+
+#[test]
+fn header_rewrap_rotates_kek_without_reencrypting_body() {
+    let k1 = Crypto::from_config(Some("1:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=")).unwrap();
+    let k2_with_old = Crypto::from_config(Some(
+        "2:QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=,1:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",
+    ))
+    .unwrap();
+    let k2_only =
+        Crypto::from_config(Some("2:QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=")).unwrap();
+
+    let plain = sample(2 * CHUNK + 321);
+    let enc_v1 = encrypt(&k1, "tenant1/file1", &plain).unwrap();
+    let (old_end, mut rotated) = rewrap_header_bytes(&k2_with_old, "tenant1/file1", &enc_v1)
+        .unwrap()
+        .expect("v1 头部应被重包裹");
+    rotated.extend_from_slice(&enc_v1[old_end..]);
+
+    assert!(
+        rewrap_header_bytes(&k2_with_old, "tenant1/file1", &rotated)
+            .unwrap()
+            .is_none(),
+        "已是最新 KEK 版本时不应重复改写"
+    );
+    assert_eq!(decrypt(&k2_only, "tenant1/file1", &rotated).unwrap(), plain);
+}

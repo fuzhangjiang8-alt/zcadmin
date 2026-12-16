@@ -62,6 +62,8 @@ pub struct CustomerQuery {
     pub source: Option<String>,
     /// 所属行业字典编码。
     pub industry: Option<String>,
+    /// 公海池视图：true 时仅返回公海客户（全租户可见）。
+    pub public_only: Option<bool>,
 }
 
 /// 创建客户请求体。
@@ -106,6 +108,8 @@ pub struct UpdateCustomerRequest {
     pub email: Option<String>,
     /// 备注。
     pub remark: Option<String>,
+    /// 乐观锁期望版本（可选，传入且失配返回 409）。
+    pub expected_version: Option<i64>,
 }
 
 /// 允许的客户状态集合（与数据库 CHECK 约束保持一致）。

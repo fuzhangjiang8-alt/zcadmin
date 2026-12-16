@@ -25,26 +25,26 @@ pub fn on_workflow_event<'a>(pool: &'a sqlx::PgPool, event: &'a OutboxEvent) -> 
 }
 
 inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.created", run: on_workflow_event }
+    OutboxHandlerRegistration { subscriber: "workflow.audit_log", topic: "workflow.request.created", run: on_workflow_event }
 }
 inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.approved", run: on_workflow_event }
+    OutboxHandlerRegistration { subscriber: "workflow.audit_log", topic: "workflow.request.approved", run: on_workflow_event }
 }
 inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.rejected", run: on_workflow_event }
+    OutboxHandlerRegistration { subscriber: "workflow.audit_log", topic: "workflow.request.rejected", run: on_workflow_event }
 }
 inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.cancelled", run: on_workflow_event }
+    OutboxHandlerRegistration { subscriber: "workflow.audit_log", topic: "workflow.request.cancelled", run: on_workflow_event }
 }
 inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.step_approved", run: on_workflow_event }
+    OutboxHandlerRegistration { subscriber: "workflow.audit_log", topic: "workflow.request.step_approved", run: on_workflow_event }
 }
 inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.countersign_progress", run: on_workflow_event }
+    OutboxHandlerRegistration { subscriber: "workflow.audit_log", topic: "workflow.request.countersign_progress", run: on_workflow_event }
 }
 inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.step_transferred", run: on_workflow_event }
+    OutboxHandlerRegistration { subscriber: "workflow.audit_log", topic: "workflow.request.step_transferred", run: on_workflow_event }
 }
 inventory::submit! {
-    OutboxHandlerRegistration { topic: "workflow.request.step_added", run: on_workflow_event }
+    OutboxHandlerRegistration { subscriber: "workflow.audit_log", topic: "workflow.request.step_added", run: on_workflow_event }
 }

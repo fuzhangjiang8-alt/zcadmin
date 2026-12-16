@@ -1,7 +1,8 @@
-//! CRM 敏感字段静态加密（从 `sensitive` 拆出，控制单文件 ≤ 300 行）：密封、解封、盲索引与明文回填。
+//! CRM 敏感字段静态加密（控制单文件 ≤ 300 行）：密封、解封、盲索引、明文回填与主密钥 KEK 轮换。
 
 use kernel::crypto::Crypto;
 use kernel::error::AppError;
+use kernel::secret_rewrap::{needs_rewrap, RewrapFuture, RewrapStats, SecretRewrapRegistration};
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -133,7 +134,7 @@ pub fn open_pair_global(
     )
 }
 
-/// 把当前租户历史明文行就地加密（幂等）：明文列清空，enc/blind 补齐。
+/// 把当前租户历史明文行及旧版本 KEK 密文行就地加密/轮换（幂等）：明文列清空，enc/blind 刷新为当前主密钥。
 pub async fn backfill_plaintext(
     pool: &sqlx::PgPool,
     crypto: &Crypto,
@@ -145,7 +146,8 @@ pub async fn backfill_plaintext(
         let sql = format!(
             "SELECT id, phone, email, phone_enc, email_enc FROM crm.{entity} \
              WHERE tenant_id = $1 AND deleted_at IS NULL \
-               AND ((phone IS NOT NULL AND phone <> '') OR (email IS NOT NULL AND email <> ''))"
+               AND ((phone IS NOT NULL AND phone <> '') OR (email IS NOT NULL AND email <> '') \
+                 OR (phone_enc IS NOT NULL AND phone_enc <> '') OR (email_enc IS NOT NULL AND email_enc <> ''))"
         );
         #[derive(FromRow)]
         struct BackfillRow {
@@ -159,47 +161,38 @@ pub async fn backfill_plaintext(
             .bind(tenant_id)
             .fetch_all(&mut *tx)
             .await?;
-        for BackfillRow {
-            id,
-            phone,
-            email,
-            phone_enc,
-            email_enc,
-        } in rows
-        {
-            let cur_phone = match phone_enc.as_deref().filter(|s| !s.is_empty()) {
-                Some(enc) => match kernel::secret_field::open_value(
-                    crypto,
-                    enc,
-                    &kernel::secret_field::aad(tenant_id, &format!("crm.{entity}.phone_enc"), id),
-                ) {
-                    Ok(v) => Some(v),
-                    Err(_) => {
-                        stats.failed += 1;
-                        continue;
-                    }
-                },
-                None => phone.clone(),
+        for r in rows {
+            let has_plain = r.phone.as_deref().is_some_and(|s| !s.is_empty())
+                || r.email.as_deref().is_some_and(|s| !s.is_empty());
+            let old_ver = r
+                .phone_enc
+                .as_deref()
+                .is_some_and(|s| needs_rewrap(crypto, s))
+                || r.email_enc
+                    .as_deref()
+                    .is_some_and(|s| needs_rewrap(crypto, s));
+            let Ok((cur_phone, cur_email)) = open_pair(
+                crypto,
+                tenant_id,
+                entity,
+                r.id,
+                r.phone_enc.as_deref(),
+                r.email_enc.as_deref(),
+                r.phone.as_deref(),
+                r.email.as_deref(),
+            ) else {
+                stats.failed += 1;
+                continue;
             };
-            let cur_email = match email_enc.as_deref().filter(|s| !s.is_empty()) {
-                Some(enc) => match kernel::secret_field::open_value(
-                    crypto,
-                    enc,
-                    &kernel::secret_field::aad(tenant_id, &format!("crm.{entity}.email_enc"), id),
-                ) {
-                    Ok(v) => Some(v),
-                    Err(_) => {
-                        stats.failed += 1;
-                        continue;
-                    }
-                },
-                None => email.clone(),
-            };
+            if !has_plain && !old_ver {
+                stats.skipped += 1;
+                continue;
+            }
             let sealed = seal_fields(
                 crypto,
                 tenant_id,
                 entity,
-                id,
+                r.id,
                 cur_phone.as_deref(),
                 cur_email.as_deref(),
             )?;
@@ -214,7 +207,7 @@ pub async fn backfill_plaintext(
                 .bind(&sealed.phone_blind)
                 .bind(&sealed.email_blind)
                 .bind(tenant_id)
-                .bind(id)
+                .bind(r.id)
                 .execute(&mut *tx)
                 .await?
                 .rows_affected();
@@ -227,4 +220,28 @@ pub async fn backfill_plaintext(
         tx.commit().await?;
     }
     Ok(stats)
+}
+
+fn rewrap_crm_tenant<'a>(
+    pool: &'a sqlx::PgPool,
+    crypto: &'a Crypto,
+    tenant_id: Uuid,
+) -> RewrapFuture<'a> {
+    Box::pin(async move {
+        let s = backfill_plaintext(pool, crypto, tenant_id)
+            .await
+            .map_err(|e| anyhow::anyhow!("CRM 机密列轮换失败: {e}"))?;
+        Ok(RewrapStats {
+            rewrapped: s.encrypted,
+            skipped: s.skipped,
+            failed: s.failed,
+        })
+    })
+}
+
+inventory::submit! {
+    SecretRewrapRegistration {
+        name: "crm.sensitive_fields",
+        run_tenant: rewrap_crm_tenant,
+    }
 }

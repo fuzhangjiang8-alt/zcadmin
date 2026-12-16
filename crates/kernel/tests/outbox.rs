@@ -22,10 +22,10 @@ fn fail_handler<'a>(_pool: &'a PgPool, _event: &'a OutboxEvent) -> OutboxFuture<
 }
 
 inventory::submit! {
-    kernel::outbox::OutboxHandlerRegistration { topic: "test.echo", run: echo_handler }
+    kernel::outbox::OutboxHandlerRegistration { subscriber: "test.echo", topic: "test.echo", run: echo_handler }
 }
 inventory::submit! {
-    kernel::outbox::OutboxHandlerRegistration { topic: "test.fail", run: fail_handler }
+    kernel::outbox::OutboxHandlerRegistration { subscriber: "test.fail", topic: "test.fail", run: fail_handler }
 }
 
 async fn prepare(pool: &PgPool) -> Uuid {

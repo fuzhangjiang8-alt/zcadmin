@@ -88,3 +88,19 @@ ignored真库、前端构建、浏览器/部署未在本次重跑。以下失败
 原记录环境为Windows 10、PostgreSQL 18、Node 22；曾运行smoke、RBAC/范围、会话、安全基线、导出维护等，具体日志与排查保存在[原记录](../_archive/docs/2026-11-10-before-simplify/docs/ci-local-rehearsal.md)。本次未将它们全部重跑。
 Webhook delivery曾因本机回环连接超时未通过；历史exe/便携包不代表当前安装包生成成功。
 Docker/compose交付、Flutter/设备、Tauri安装包、Linux SIGTERM/滚动发布、真实网关容量、生产RLS角色和灾备恢复均须按版本独立验收。
+
+## 6. 2026-12-16 商业级优化方案落地演练（部分：无真库/容器/Flutter）
+
+环境：Windows GNU Rust、无 PostgreSQL、无 Docker、无 Flutter SDK、无 `cargo-deny`。以下为该轮真实执行结果：
+
+| 检查 | 结果/边界 |
+|---|---|
+| cargo xtask verify 1~7 | 格式/Clippy/单测/架构规则/RLS 静态（55 表全 FORCE）/权限与错误码/OpenAPI 漂移 全部通过 |
+| cargo xtask verify 第 8 步 | **未通过**：本机缺 `cargo-deny` 命令（环境缺失，未安装，不宣称依赖门禁通过） |
+| 新增架构门禁 | R4 unsafe 零容忍、R5 生产代码禁 unwrap/expect、R6 超长函数告警 已生效 |
+| 前端 | `npm run lint`（oxlint）0 错误 2 警告；`npm test` 59 项通过；`npm run build` 通过；`npm run gen:api` 已同步 |
+| 文档 | `node scripts/check-doc-links.mjs` 40 个文件通过 |
+| 生成器 | `cargo xtask gen` 探针实体双文件（283 + 64 行）生成并编译通过，探针产物已清理 |
+| 未执行 | 任何 `--ignored` 真库测试（P0-1~P0-6、P1-1~P1-5、P2-3/P2-4 真库验收）；Docker/compose 启动与 `/readyz` 探活；Flutter 构建与 `pubspec.lock` 生成；真实 IdP/网关联调；k6 压测与 PITR 恢复演练 |
+
+结论边界：静态门禁与单测通过不等于真库角色隔离、容器可启动、移动端可用或容量验收通过；上述未执行项须在具备 PostgreSQL/Docker/Flutter 的环境按方案 §5 命令清单补跑。

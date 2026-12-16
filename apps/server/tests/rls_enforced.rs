@@ -130,6 +130,75 @@ async fn owner_pool() -> PgPool {
     pool
 }
 
+/// 受管 schema（与 tenant_purge / tenant_export 同口径）。
+const MANAGED_SCHEMAS: &[&str] = &["sys", "crm", "workflow", "demo"];
+
+/// 显式豁免表：登录完成前不具备租户上下文，按设计不启用 RLS
+/// （0077 / 0025 注释），且只按 token/state 哈希精确查询、不对外枚举。
+const RLS_EXEMPT_TABLES: &[&str] = &["sys.sys_session", "sys.sys_oidc_transaction"];
+
+/// 动态枚举全部带 `tenant_id` 的受管业务表（排除已显式豁免者）。
+/// 新迁移/新插件只要建了租户表就会自动进入门禁，漏 FORCE 立即被捕获。
+async fn tenant_tables(pool: &PgPool) -> Vec<String> {
+    let rows: Vec<String> = sqlx::query_scalar(
+        r#"
+        SELECT format('%I.%I', n.nspname, c.relname)
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname::text = ANY($1)
+          AND c.relkind IN ('r', 'p')
+          AND NOT c.relispartition
+          AND NOT (n.nspname = 'sys' AND c.relname = 'sys_tenant')
+          AND EXISTS (
+              SELECT 1 FROM information_schema.columns col
+              WHERE col.table_schema = n.nspname
+                AND col.table_name = c.relname
+                AND col.column_name = 'tenant_id'
+          )
+        ORDER BY 1
+        "#,
+    )
+    .bind(MANAGED_SCHEMAS)
+    .fetch_all(pool)
+    .await
+    .expect("枚举 tenant_id 表失败");
+
+    // 过滤豁免表（format 使用合法标识符，这里直接按原名匹配）。
+    rows.into_iter()
+        .filter(|name| {
+            let plain = name.replace('"', "");
+            !RLS_EXEMPT_TABLES.contains(&plain.as_str())
+        })
+        .collect()
+}
+
+/// 静态属性断言：每张租户表必须 `ENABLE + FORCE ROW LEVEL SECURITY`。
+async fn assert_force_rls_enabled(pool: &PgPool, who: &str) -> Vec<String> {
+    let tables = tenant_tables(pool).await;
+    assert!(
+        !tables.is_empty(),
+        "未枚举到任何租户表，检查 schema 是否已迁移"
+    );
+    let mut missing = Vec::new();
+    for table in &tables {
+        let forced: Option<bool> = sqlx::query_scalar(
+            "SELECT c.relforcerowsecurity FROM pg_class c              JOIN pg_namespace n ON n.oid = c.relnamespace              WHERE format('%I.%I', n.nspname, c.relname) = $1",
+        )
+        .bind(table)
+        .fetch_optional(pool)
+        .await
+        .expect("读取 relforcerowsecurity 失败");
+        if forced != Some(true) {
+            missing.push(table.clone());
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "{who}：以下租户表未启用 FORCE RLS（漏 ENABLE/FORCE 或未加策略）: {missing:?}"
+    );
+    tables
+}
+
 /// 没有租户上下文时，受保护表必须返回 0 行。
 ///
 /// 这是最关键的一条：任何"忘记 set_config"的查询路径，
@@ -139,14 +208,9 @@ async fn owner_pool() -> PgPool {
 async fn protected_tables_are_empty_without_tenant_context() {
     let pool = probe_pool().await;
 
-    for table in [
-        "sys.sys_user",
-        "sys.sys_role",
-        "sys.sys_menu",
-        "sys.sys_dept",
-        "sys.sys_config",
-        "sys.sys_file",
-    ] {
+    // 动态全表门禁（P2-4）：覆盖 sys/crm/workflow/demo 全部带 tenant_id 的表。
+    let tables = assert_force_rls_enabled(&pool, "probe 角色").await;
+    for table in &tables {
         let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
             .fetch_one(&pool)
             .await
@@ -236,16 +300,9 @@ async fn partitioned_audit_log_inherits_parent_rls() {
 async fn table_owner_is_also_restricted_by_force_rls() {
     let pool = owner_pool().await;
 
-    for table in [
-        "sys.sys_user",
-        "sys.sys_role",
-        "sys.sys_menu",
-        "sys.sys_dept",
-        "sys.sys_config",
-        "sys.sys_file",
-        "sys.sys_notice",
-        "sys.sys_dict_type",
-    ] {
+    // 表 owner 同样受 FORCE 约束：全量动态枚举（不再硬编码 8 张基础表）。
+    let tables = assert_force_rls_enabled(&pool, "表 owner").await;
+    for table in &tables {
         let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
             .fetch_one(&pool)
             .await
@@ -271,7 +328,8 @@ async fn table_owner_sees_only_its_tenant_when_context_set() {
         .await
         .expect("set tenant");
 
-    for table in ["sys.sys_user", "sys.sys_role", "sys.sys_menu"] {
+    // 上下文隔离：全量租户表都不得读到其他租户的行。
+    for table in tenant_tables(&pool).await {
         let foreign: i64 = sqlx::query_scalar(&format!(
             "SELECT count(*) FROM {table} WHERE tenant_id <> $1"
         ))

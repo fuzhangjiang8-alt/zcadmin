@@ -2,7 +2,6 @@
 
 use base64::Engine;
 use chrono::{Duration, Utc};
-use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -10,24 +9,50 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 use crate::oidc::{
-    hash_token, verifier_aad, Claims, Discovery, Provider, Transaction, TRANSACTION_TTL_SECS,
+    hash_token, verifier_aad, Discovery, Provider, Transaction, TRANSACTION_TTL_SECS,
 };
 use crate::state::AppState;
 use crate::tenant::TenantTx;
 
-/// 拉取发现文档（SSRF 校验 + 5s 超时 + 禁重定向）。
+/// 共享 HTTP 客户端（发现/令牌/JWKS 复用连接池，禁止每次登录新建 3 次）。
+pub(crate) fn shared_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_default()
+    })
+}
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration as StdDuration, Instant};
+
+/// Discovery 缓存：按 issuer，TTL 1 小时。
+fn discovery_cache() -> &'static Mutex<HashMap<String, (Discovery, Instant)>> {
+    static C: std::sync::OnceLock<Mutex<HashMap<String, (Discovery, Instant)>>> =
+        std::sync::OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 拉取发现文档（带 1 小时内存缓存；SSRF 校验 + 禁重定向）。
 pub async fn discover(issuer: &str) -> Result<Discovery, AppError> {
     let base = issuer.trim().trim_end_matches('/');
+    {
+        let cache = discovery_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((doc, fetched)) = cache.get(base) {
+            if fetched.elapsed() < StdDuration::from_secs(3600) {
+                return Ok(doc.clone());
+            }
+        }
+    }
     let url = format!("{base}/.well-known/openid-configuration");
     crate::ssrf::validate_webhook_url_async(&url)
         .await
         .map_err(AppError::Validation)?;
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| AppError::Internal(e.into()))?;
-    let doc: Discovery = client
+    let doc: Discovery = shared_client()
         .get(&url)
         .send()
         .await
@@ -40,6 +65,10 @@ pub async fn discover(issuer: &str) -> Result<Discovery, AppError> {
     if doc.issuer.trim_end_matches('/') != base {
         return Err(AppError::Validation("发现文档 issuer 与配置不一致".into()));
     }
+    discovery_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(base.to_string(), (doc.clone(), Instant::now()));
     Ok(doc)
 }
 
@@ -174,11 +203,7 @@ pub async fn exchange_code(
     crate::ssrf::validate_webhook_url_async(&discovery.token_endpoint)
         .await
         .map_err(AppError::Validation)?;
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| AppError::Internal(e.into()))?;
+    let client = shared_client();
     // reqwest 未启用 form 特性时，手动用 form_urlencoded 编码请求体。
     let mut url =
         reqwest::Url::parse("http://placeholder/").map_err(|e| AppError::Internal(e.into()))?;
@@ -209,64 +234,4 @@ pub async fn exchange_code(
         .ok_or(AppError::Unauthorized)
 }
 
-#[derive(Deserialize)]
-struct Jwks {
-    keys: Vec<Jwk>,
-}
-
-#[derive(Deserialize)]
-struct Jwk {
-    kid: Option<String>,
-    n: String,
-    e: String,
-}
-
-/// 验签 id_token（RS256 + JWKS），并校验 iss/aud/exp/nonce。
-pub async fn verify_id_token(
-    discovery: &Discovery,
-    client_id: &str,
-    id_token: &str,
-    expected_nonce: &str,
-) -> Result<Claims, AppError> {
-    crate::ssrf::validate_webhook_url_async(&discovery.jwks_uri)
-        .await
-        .map_err(AppError::Validation)?;
-    let header = jsonwebtoken::decode_header(id_token).map_err(|_| AppError::Unauthorized)?;
-    let kid = header.kid.clone().ok_or(AppError::Unauthorized)?;
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| AppError::Internal(e.into()))?;
-    let jwks: Jwks = client
-        .get(&discovery.jwks_uri)
-        .send()
-        .await
-        .map_err(|e| AppError::Internal(e.into()))?
-        .error_for_status()
-        .map_err(|_| AppError::Unauthorized)?
-        .json()
-        .await
-        .map_err(|_| AppError::Unauthorized)?;
-    let jwk = jwks
-        .keys
-        .iter()
-        .find(|k| k.kid.as_deref() == Some(kid.as_str()))
-        .ok_or(AppError::Unauthorized)?;
-    let key = jsonwebtoken::DecodingKey::from_rsa_components(&jwk.n, &jwk.e)
-        .map_err(|_| AppError::Unauthorized)?;
-    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
-    validation.set_audience(&[client_id]);
-    validation.set_issuer(&[discovery.issuer.trim_end_matches('/')]);
-    let data = jsonwebtoken::decode::<Claims>(id_token, &key, &validation)
-        .map_err(|_| AppError::Unauthorized)?;
-    let claims = data.claims;
-    let nonce_ok = claims
-        .nonce
-        .as_deref()
-        .is_some_and(|n| crate::crypto::constant_time_eq(n.as_bytes(), expected_nonce.as_bytes()));
-    if !nonce_ok || claims.sub.trim().is_empty() {
-        return Err(AppError::Unauthorized);
-    }
-    Ok(claims)
-}
+pub use crate::oidc_jwks::verify_id_token;

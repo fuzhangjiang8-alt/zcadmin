@@ -1,5 +1,8 @@
 //! 系统内置权限码常量（由 scripts/gen-perm-codes.mjs 生成，请勿手改）。
 
+/// `system:app_credential:manage`
+pub const APP_CREDENTIAL_MANAGE: &str = "system:app_credential:manage";
+
 /// `system:audit:alert`
 pub const AUDIT_ALERT: &str = "system:audit:alert";
 

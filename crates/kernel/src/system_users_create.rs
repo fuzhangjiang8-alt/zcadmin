@@ -73,28 +73,10 @@ pub struct CreateUserRequest {
 async fn create_user(
     State(state): State<AppState>,
     user: CurrentUser,
-    mut tx: TenantTx,
     Json(req): Json<CreateUserRequest>,
 ) -> Result<ApiResponse<UserVo>, AppError> {
     require_perm(&user, crate::perms::USER_ADD)?;
-    let max_users: i32 = sqlx::query_scalar("SELECT max_users FROM sys.sys_tenant WHERE id = $1")
-        .bind(user.tenant_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    let mut quota_used: Option<i64> = None;
-    if max_users > 0 {
-        let used: i64 = sqlx::query_scalar(
-            "SELECT count(*)::bigint FROM sys.sys_user
-             WHERE tenant_id = $1 AND deleted_at IS NULL",
-        )
-        .bind(user.tenant_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        quota_used = Some(used);
-        if used >= i64::from(max_users) {
-            return Err(AppError::Validation("租户用户数已达上限".into()));
-        }
-    }
+    // 配额在下方短事务内经统一席位服务锁定校验；此处先做无 DB 的本地校验与哈希，不占连接。
     let username = req.username.trim();
     if username.len() < 3 || username.len() > 64 {
         return Err(AppError::Validation("用户名长度必须为 3~64 个字符".into()));
@@ -103,7 +85,10 @@ async fn create_user(
         return Err(AppError::Validation("显示名不能为空".into()));
     }
     // 密码强度不达标直接拒绝，避免"弱密码靠事后治理"
-    let policy = password::load_policy(&mut tx, user.tenant_id).await?;
+    let policy = {
+        let mut ptx = TenantTx::begin_tenant(&state.db, user.tenant_id).await?;
+        password::load_policy(&mut ptx, user.tenant_id).await?
+    };
     policy
         .validate(&req.password)
         .map_err(|e| AppError::Validation(e.to_string()))?;
@@ -124,6 +109,8 @@ async fn create_user(
     // Argon2 走受控阻塞池：避免建用户接口在并发下卡住 tokio worker。
     let hash = password::hash_password_async(req.password.clone()).await?;
 
+    let mut tx = TenantTx::begin_tenant(&state.db, user.tenant_id).await?;
+    let quota = crate::user_quota::acquire_seat(&mut tx, user.tenant_id).await?;
     if let Some(dept_id) = req.dept_id {
         ensure_dept_in_tenant(&mut tx, user.tenant_id, dept_id).await?;
     }
@@ -173,7 +160,7 @@ async fn create_user(
         Some(serde_json::json!({ "username": vo.username })),
     )
     .await;
-    if let Some(used) = quota_used {
+    if let Some((used, max_users)) = quota {
         if (used + 1) * 5 >= i64::from(max_users) * 4 {
             let _ = crate::audit::record_alert(
                 &state.db,

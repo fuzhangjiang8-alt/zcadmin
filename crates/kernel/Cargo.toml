@@ -10,6 +10,7 @@ description = "内核：插件契约、装配器与横切能力"
 [dependencies]
 axum = { workspace = true }
 tokio = { workspace = true }
+futures-util = { workspace = true }
 tower = { workspace = true }
 # 显式声明 catch-panic / compression：企业级基线（panic 不放大成进程退出、JSON 带宽减半）。
 # 依赖版本仍在工作区统一管理，不新增第三方 crate。

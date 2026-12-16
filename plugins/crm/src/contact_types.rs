@@ -66,6 +66,8 @@ pub struct UpdateContactRequest {
     pub email: Option<String>,
     /// is_primary
     pub is_primary: Option<bool>,
+    /// 乐观锁期望版本（可选，传入且失配返回 409）。
+    pub expected_version: Option<i64>,
 }
 
 /// 列表查询参数。

@@ -20,8 +20,8 @@ use crate::tenant::TenantTx;
 /// 个人令牌路由（挂在根路径下）。
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/auth/tokens", get(list_tokens).post(create_token))
-        .route("/api/auth/tokens/{id}", axum::routing::delete(revoke_token))
+        .route("/tokens", get(list_tokens).post(create_token))
+        .route("/tokens/{id}", axum::routing::delete(revoke_token))
 }
 
 /// 访问令牌视图。

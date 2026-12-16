@@ -36,6 +36,10 @@ pub enum AppError {
     #[error("没有权限执行该操作")]
     Forbidden,
 
+    /// 敏感操作认证新鲜度不足，需先执行二次验证（403）。
+    #[error("敏感操作需要重新验证身份")]
+    StepUpRequired,
+
     /// 资源不存在（404）。
     ///
     /// 注意：**越权访问也应该返回 404**，避免通过状态码探测资源是否存在。
@@ -76,6 +80,7 @@ impl AppError {
             AppError::Validation(_) => "sys.validation.invalid",
             AppError::Unauthorized => "sys.auth.unauthorized",
             AppError::Forbidden => "sys.auth.forbidden",
+            AppError::StepUpRequired => "sys.auth.step_up_required",
             AppError::NotFound => "sys.resource.not_found",
             AppError::Conflict(_) => "sys.resource.conflict",
             AppError::RateLimited => "sys.rate_limit.exceeded",
@@ -93,7 +98,7 @@ impl AppError {
         match self {
             AppError::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
-            AppError::Forbidden => StatusCode::FORBIDDEN,
+            AppError::Forbidden | AppError::StepUpRequired => StatusCode::FORBIDDEN,
             AppError::NotFound => StatusCode::NOT_FOUND,
             AppError::Conflict(_) => StatusCode::CONFLICT,
             AppError::RateLimited => StatusCode::TOO_MANY_REQUESTS,
@@ -117,6 +122,7 @@ impl AppError {
             }
             AppError::Unauthorized
             | AppError::Forbidden
+            | AppError::StepUpRequired
             | AppError::NotFound
             | AppError::RateLimited
             | AppError::Unavailable

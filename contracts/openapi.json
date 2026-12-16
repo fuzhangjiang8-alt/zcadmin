@@ -1024,6 +1024,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "publicOnly",
+            "in": "query",
+            "description": "true 时仅看公海池客户",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -2045,7 +2054,7 @@
         "tags": [
           "system"
         ],
-        "summary": "列表。",
+        "summary": "应用凭据列表。",
         "operationId": "list_credentials",
         "responses": {
           "200": {
@@ -2064,7 +2073,7 @@
         "tags": [
           "system"
         ],
-        "summary": "创建凭据（返回完整令牌一次）。",
+        "summary": "创建应用凭据（单事务原子落库，返回完整令牌一次）。",
         "operationId": "create_credential",
         "requestBody": {
           "content": {
@@ -2087,6 +2096,9 @@
               }
             }
           },
+          "403": {
+            "description": "无权限、需二次验证或越权授予"
+          },
           "404": {
             "description": "绑定用户不存在"
           },
@@ -2104,7 +2116,7 @@
         "tags": [
           "system"
         ],
-        "summary": "停用凭据（软：enabled=false，令牌立即失效）。",
+        "summary": "停用凭据（软停用：enabled=false，令牌立即失效）。",
         "operationId": "disable_credential",
         "parameters": [
           {
@@ -2130,7 +2142,7 @@
         "tags": [
           "system"
         ],
-        "summary": "轮换密钥（旧令牌立即失效）。",
+        "summary": "轮换密钥（单事务原子替换，旧令牌立即失效）。",
         "operationId": "rotate_credential",
         "parameters": [
           {
@@ -7051,6 +7063,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "description": "视图: todo/initiated/handled/all",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -8518,7 +8539,7 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/AppCredentialVo",
-                "description": "凭据视图。"
+                "description": "凭据元数据视图。"
               },
               {
                 "type": "object",
@@ -8533,7 +8554,7 @@
                 }
               }
             ],
-            "description": "创建响应（token 只返回这一次）。"
+            "description": "创建或轮换响应（完整令牌只返回这一次）。"
           }
         }
       },
@@ -9774,6 +9795,8 @@
               "hasSecret",
               "enabled",
               "jitProvision",
+              "allowedEmailDomains",
+              "autoBindEmail",
               "createdAt"
             ],
             "properties": {
@@ -9813,6 +9836,17 @@
                 ],
                 "format": "uuid",
                 "description": "JIT 默认角色。"
+              },
+              "allowedEmailDomains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "允许的邮箱域名白名单（空 = 不限）。"
+              },
+              "autoBindEmail": {
+                "type": "boolean",
+                "description": "是否允许已验证邮箱自动绑定普通账号。"
               },
               "createdAt": {
                 "type": "string",
@@ -12816,27 +12850,27 @@
                 "id": {
                   "type": "string",
                   "format": "uuid",
-                  "description": "id。"
+                  "description": "凭据主键。"
                 },
                 "appId": {
                   "type": "string",
-                  "description": "应用_id（租户内唯一）。"
+                  "description": "应用标识（租户内唯一）。"
                 },
                 "name": {
                   "type": "string",
-                  "description": "名称。"
+                  "description": "显示名称。"
                 },
                 "userId": {
                   "type": "string",
                   "format": "uuid",
-                  "description": "绑定服务账号。"
+                  "description": "绑定服务账号用户 ID。"
                 },
                 "scopes": {
                   "type": "array",
                   "items": {
                     "type": "string"
                   },
-                  "description": "允许的权限子集（空 = 账号全部权限）。"
+                  "description": "允许的权限子集（非空）。"
                 },
                 "enabled": {
                   "type": "boolean",
@@ -12856,7 +12890,7 @@
                     "null"
                   ],
                   "format": "date-time",
-                  "description": "最近使用。"
+                  "description": "最近使用时间（60 秒节流更新）。"
                 },
                 "createdAt": {
                   "type": "string",
@@ -13685,6 +13719,8 @@
                 "hasSecret",
                 "enabled",
                 "jitProvision",
+                "allowedEmailDomains",
+                "autoBindEmail",
                 "createdAt"
               ],
               "properties": {
@@ -13724,6 +13760,17 @@
                   ],
                   "format": "uuid",
                   "description": "JIT 默认角色。"
+                },
+                "allowedEmailDomains": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "允许的邮箱域名白名单（空 = 不限）。"
+                },
+                "autoBindEmail": {
+                  "type": "boolean",
+                  "description": "是否允许已验证邮箱自动绑定普通账号。"
                 },
                 "createdAt": {
                   "type": "string",
@@ -15192,27 +15239,27 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "id。"
+            "description": "凭据主键。"
           },
           "appId": {
             "type": "string",
-            "description": "应用_id（租户内唯一）。"
+            "description": "应用标识（租户内唯一）。"
           },
           "name": {
             "type": "string",
-            "description": "名称。"
+            "description": "显示名称。"
           },
           "userId": {
             "type": "string",
             "format": "uuid",
-            "description": "绑定服务账号。"
+            "description": "绑定服务账号用户 ID。"
           },
           "scopes": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "允许的权限子集（空 = 账号全部权限）。"
+            "description": "允许的权限子集（非空）。"
           },
           "enabled": {
             "type": "boolean",
@@ -15232,7 +15279,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "最近使用。"
+            "description": "最近使用时间（60 秒节流更新）。"
           },
           "createdAt": {
             "type": "string",
@@ -16438,32 +16485,33 @@
       },
       "CreateCredentialRequest": {
         "type": "object",
-        "description": "创建请求。",
+        "description": "创建应用凭据请求。",
         "required": [
           "appId",
           "name",
-          "userId"
+          "userId",
+          "scopes"
         ],
         "properties": {
           "appId": {
             "type": "string",
-            "description": "应用_id（字母数字与 _-，3~32）。"
+            "description": "应用标识（小写字母/数字/_/-，3~32 位）。"
           },
           "name": {
             "type": "string",
-            "description": "名称。"
+            "description": "名称（1~128 字符）。"
           },
           "userId": {
             "type": "string",
             "format": "uuid",
-            "description": "绑定服务账号用户 id。"
+            "description": "绑定服务账号用户 ID（不得为超级管理员）。"
           },
           "scopes": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "允许权限子集（为空表示账号全部权限）。"
+            "description": "允许权限子集（必填非空，且调用者自身须持有对应权限）。"
           },
           "expiresInDays": {
             "type": [
@@ -17050,7 +17098,7 @@
         "allOf": [
           {
             "$ref": "#/components/schemas/AppCredentialVo",
-            "description": "凭据视图。"
+            "description": "凭据元数据视图。"
           },
           {
             "type": "object",
@@ -17065,7 +17113,7 @@
             }
           }
         ],
-        "description": "创建响应（token 只返回这一次）。"
+        "description": "创建或轮换响应（完整令牌只返回这一次）。"
       },
       "CreatedTokenVo": {
         "type": "object",
@@ -17201,6 +17249,13 @@
                   "null"
                 ],
                 "description": "所属行业字典编码。"
+              },
+              "publicOnly": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "公海池视图：true 时仅返回公海客户（全租户可见）。"
               }
             }
           }
@@ -18702,6 +18757,8 @@
           "hasSecret",
           "enabled",
           "jitProvision",
+          "allowedEmailDomains",
+          "autoBindEmail",
           "createdAt"
         ],
         "properties": {
@@ -18741,6 +18798,17 @@
             ],
             "format": "uuid",
             "description": "JIT 默认角色。"
+          },
+          "allowedEmailDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "允许的邮箱域名白名单（空 = 不限）。"
+          },
+          "autoBindEmail": {
+            "type": "boolean",
+            "description": "是否允许已验证邮箱自动绑定普通账号。"
           },
           "createdAt": {
             "type": "string",
@@ -19948,6 +20016,17 @@
             ],
             "format": "uuid",
             "description": "JIT 默认角色（可选）。"
+          },
+          "allowedEmailDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "允许的邮箱域名白名单（空 = 不限；条目如 `corp.example`）。"
+          },
+          "autoBindEmail": {
+            "type": "boolean",
+            "description": "是否允许已验证邮箱自动绑定普通账号（默认 false；超管永不生效）。"
           }
         }
       },
@@ -21555,6 +21634,14 @@
               "null"
             ],
             "description": "is_primary"
+          },
+          "expectedVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "乐观锁期望版本（可选，传入且失配返回 409）。"
           }
         }
       },
@@ -21614,6 +21701,14 @@
             ],
             "format": "date-time",
             "description": "signed_at"
+          },
+          "expectedVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "乐观锁期望版本（可选，传入且失配返回 409）。"
           }
         }
       },
@@ -21676,6 +21771,14 @@
               "null"
             ],
             "description": "备注。"
+          },
+          "expectedVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "乐观锁期望版本（可选，传入且失配返回 409）。"
           }
         }
       },
@@ -21797,6 +21900,14 @@
             ],
             "format": "date-time",
             "description": "expected_close"
+          },
+          "expectedVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "乐观锁期望版本（可选，传入且失配返回 409）。"
           }
         }
       },
@@ -21841,6 +21952,14 @@
               "null"
             ],
             "description": "method"
+          },
+          "expectedVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "乐观锁期望版本（可选，传入且失配返回 409）。"
           }
         }
       },

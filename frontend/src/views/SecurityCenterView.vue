@@ -76,6 +76,8 @@
 
       <AppCredentialsCard />
 
+      <OidcProvidersCard />
+
       <a-card :bordered="false" :title="t('securityCenter.recentEvents')" class="section-card">
         <a-table
           v-bind="TABLE_PROPS"
@@ -119,6 +121,7 @@ import { TABLE_PROPS } from '../components/layout/table';
 import { useAuditActionLabel } from '../composables/useAuditActionLabel';
 import { formatDateTime } from '../utils/datetime';
 import AppCredentialsCard from '../features/security/AppCredentialsCard.vue';
+import OidcProvidersCard from '../features/security/OidcProvidersCard.vue';
 import {
   DesktopOutlined,
   KeyOutlined,

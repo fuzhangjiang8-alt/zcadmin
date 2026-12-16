@@ -16,7 +16,7 @@ use crate::state::AppState;
 /// 第二段登录路由（挂在根路径下）。
 pub(crate) fn router() -> Router<AppState> {
     Router::new().route(
-        "/api/auth/mfa/verify",
+        "/mfa/verify",
         post(verify_login).layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
     )
 }

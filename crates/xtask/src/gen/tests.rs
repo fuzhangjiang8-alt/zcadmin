@@ -59,15 +59,25 @@ fn migration_contains_columns() {
 /// 生成的 Rust 必须包含实体、CRUD 路由与数据权限片段。
 #[test]
 fn rust_contains_crud_and_scope() {
-    let code = render_rust(&sample()).expect("render");
-    assert!(code.contains("pub struct ContactVo"));
+    let (code, types_code) = render_rust(&sample()).expect("render");
+    assert!(
+        types_code.contains("pub struct ContactVo"),
+        "视图类型应落在 _types 文件"
+    );
     assert!(code.contains("pub fn router()"));
     assert!(code.contains("#[utoipa::path("));
     assert!(code.contains("mut tx: TenantTx"));
     assert!(code.contains("tx.commit()"));
     assert!(code.contains("path = \"/api/crm/contacts\""));
-    assert!(code.contains("%child%"));
-    assert!(code.contains("%custom%"));
+    assert!(
+        code.contains("kernel::scope::condition_with_owner"),
+        "生成代码应复用内核数据权限实现"
+    );
+    assert!(
+        code.contains("fn scope_sql("),
+        "数据权限应收敛为单一 helper"
+    );
+    assert!(code.contains("expected_version"), "更新应内置乐观锁字段");
     assert!(code.contains("/contacts/{id}"));
     // 生成即安全：权限点 + 审计缺一不可
     assert!(code.contains("pub mod perm"));

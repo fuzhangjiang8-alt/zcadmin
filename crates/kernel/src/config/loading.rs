@@ -118,6 +118,12 @@ impl Config {
             (0.0..=1.0).contains(&self.observability.sample_ratio),
             "observability.sample_ratio 必须在 0.0~1.0 之间"
         );
+        anyhow::ensure!(
+            self.rate_limit.login_per_min > 0
+                && self.rate_limit.login_account_per_min > 0
+                && self.rate_limit.heavy_per_min > 0,
+            "rate_limit 各维度上限必须大于 0"
+        );
         Ok(())
     }
 }

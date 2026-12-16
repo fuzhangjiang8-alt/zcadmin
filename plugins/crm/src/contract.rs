@@ -42,6 +42,16 @@ pub async fn create(
     crate::perm::require(&user, crate::perm::CONTRACT_ADD)?;
     crate::business_values::validate_contract_status(&req.status)?;
     crate::api::ensure_customer_visible(&mut tx, &user, req.customer_id).await?;
+    let duplicate: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM crm.contract WHERE tenant_id = $1 AND contract_no = $2 AND deleted_at IS NULL)",
+    )
+    .bind(user.tenant_id)
+    .bind(&req.contract_no)
+    .fetch_one(&mut *tx)
+    .await?;
+    if duplicate {
+        return Err(AppError::Conflict("合同号已存在".into()));
+    }
     let sql = r#"
         INSERT INTO crm.contract (id, tenant_id, customer_id, contract_no, name, amount_cents, status, signed_at, owner_id, dept_id, created_by, opportunity_id)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
@@ -102,6 +112,15 @@ pub async fn update(
         crate::api::ensure_customer_visible(&mut tx, &user, customer_id).await?;
     }
     let before = kernel::audit::snapshot(&mut tx, "crm.contract", id, user.tenant_id).await?;
+    if let Some(new_status) = &req.status {
+        if let Some(cur) = before
+            .as_ref()
+            .and_then(|v| v.get("status"))
+            .and_then(|v| v.as_str())
+        {
+            crate::business_values::validate_contract_transition(cur, new_status)?;
+        }
+    }
     let sql = r#"
         UPDATE crm.contract t SET
             customer_id = COALESCE($4, t.customer_id),
@@ -137,6 +156,7 @@ OR ($10 LIKE '%child%' AND t.dept_id IN (
                 ))
           )
 
+          AND ($14::bigint IS NULL OR t.version = $14)
         RETURNING id, customer_id, opportunity_id, contract_no, name, amount_cents, paid_cents, status, signed_at, owner_id, dept_id, created_at, updated_at
     "#;
 
@@ -154,9 +174,16 @@ OR ($10 LIKE '%child%' AND t.dept_id IN (
         .bind(user.user_id)
         .bind(user.dept_id)
         .bind(req.opportunity_id)
+        .bind(req.expected_version)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or_else(|| {
+            if req.expected_version.is_some() && before.is_some() {
+                AppError::Conflict("记录已变更，请刷新后重试".into())
+            } else {
+                AppError::NotFound
+            }
+        })?;
 
     let after = kernel::audit::snapshot(&mut tx, "crm.contract", id, user.tenant_id).await?;
 
@@ -189,6 +216,17 @@ pub async fn delete(
     Path(id): Path<Uuid>,
 ) -> ApiResult<()> {
     crate::perm::require(&user, crate::perm::CONTRACT_DELETE)?;
+    crate::api::ensure_contract_visible(&mut tx, &user, id).await?;
+    let has_payments: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM crm.payment WHERE tenant_id = $1 AND contract_id = $2 AND deleted_at IS NULL)",
+    )
+    .bind(user.tenant_id)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if has_payments {
+        return Err(AppError::Conflict("合同名下存在回款记录，无法删除".into()));
+    }
     let sql = r#"
         UPDATE crm.contract t
         SET deleted_at = now(), updated_by = $3, version = t.version + 1

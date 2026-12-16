@@ -18,6 +18,7 @@
 #![deny(missing_docs)]
 
 pub mod api;
+mod api_customer_delete;
 mod api_customer_write;
 mod api_customers;
 mod api_dashboard;
@@ -31,6 +32,7 @@ mod contact_types;
 mod contract;
 mod contract_read;
 mod contract_types;
+mod customer_transfer;
 mod excel;
 mod excel_import;
 mod export;
@@ -48,6 +50,7 @@ mod outbox_handlers;
 mod payment;
 mod payment_read;
 mod payment_types;
+mod payment_validate;
 mod perm;
 mod sensitive;
 mod sensitive_enc;
@@ -184,6 +187,9 @@ pub fn router() -> Router<AppState> {
         .route("/dashboard/summary", get(api::dashboard_summary))
         .route("/dashboard/top-customers", get(api::top_customers))
         .route("/contracts/{id}/payments", get(api::contract_payments))
+        .route("/customers/transfer", post(customer_transfer::transfer))
+        .route("/customers/{id}/release", post(customer_transfer::release))
+        .route("/customers/{id}/claim", post(customer_transfer::claim))
         .route("/customers/{id}/contracts", get(api::customer_contracts))
         .route("/customers/{id}/contacts", get(api::customer_contacts))
         .route(

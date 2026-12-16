@@ -42,10 +42,14 @@ pub struct Provider {
     pub jit_provision: bool,
     /// JIT 默认角色。
     pub default_role_id: Option<Uuid>,
+    /// 允许登录/绑定的邮箱域名白名单（空 = 不限；0084）。
+    pub allowed_email_domains: Vec<String>,
+    /// 是否允许已验证邮箱自动绑定本地普通账号（0084；超管永不自动绑定）。
+    pub auto_bind_email: bool,
 }
 
 /// 发现文档（只取必要端点）。
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Discovery {
     /// issuer（须与配置一致）。
     pub issuer: String,

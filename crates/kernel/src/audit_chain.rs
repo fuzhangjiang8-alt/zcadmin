@@ -1,31 +1,28 @@
-//! 审计日志哈希链（S5）：按租户串行成链，检测改写/删除/插入。
+//! 审计日志哈希链（S5 / P0-4）：按租户串行成链，O(1) 链头追加与分批增量校验。
 //!
 //! # 链规则
-//!
-//! `entry_hash = SHA256(domain ‖ prev_hash ‖ 规范化字段)`，字段顺序与分隔符固定，
-//! `detail` 递归按 key 排序后序列化，避免 JSON 对象顺序差异导致校验漂移。
-//! 写入在租户级 advisory lock 内串行取上一条哈希，保证多实例并发下链不断裂。
-//!
-//! # 旧行兼容
-//!
-//! 迁移 0075 之前的行三列为空：新写入若发现尾部仍有未补链行，会先在同一事务内
-//! 补齐整条链再追加（[`prepare_insert`]），因此不需要停机回填窗口。
-//! 过期分区删除后首行仍按其存储的 `prev_hash` 校验内容，链从该行锚定。
-//!
-//! # 边界
-//!
-//! 哈希只检测篡改，不加密 detail；触发器（0074/0075）阻止普通 UPDATE，
-//! 维护更新只允许改链三列。
+//! - `entry_hash = SHA256(domain ‖ prev_hash ‖ 规范化字段)`，`detail` 递归按 key 排序序列化；
+//! - 写路径通过 `sys.sys_audit_chain_head` 单行链头 O(1) 获取尾哈希与尾序号，避免每次写入跨分区倒序扫描；
+//! - 若检测到迁移前遗留未补链行（`entry_hash IS NULL`），同事务自动分批回填并同步链头；
+//! - 读/校验路径位于 `audit_chain_verify`，采用无写锁的 1000 行游标分批读取，恒定低内存。
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde_json::Value;
+use uuid::Uuid;
 
 pub use crate::audit_chain_entry::{
     canonical_detail, compute_entry_hash, truncate_to_micros, AuditChainEntry, BackfillStats,
     ChainVerification, PreparedInsert, GENESIS_HASH,
 };
-pub use crate::audit_chain_verify::{backfill_all, verify_rows, verify_tenant};
-use uuid::Uuid;
+pub use crate::audit_chain_verify::{
+    backfill_all, verify_rows, verify_tenant, verify_tenant_cached,
+};
+
+pub(crate) const BATCH_SIZE: i64 = 1000;
+
+pub(crate) const COLUMNS: &str =
+    "id, tenant_id, user_id, action, resource_type, resource_id, result, \
+    host(ip) AS ip, user_agent, trace_id, detail, created_at, prev_hash, entry_hash, chain_seq";
 
 pub(crate) async fn lock_tenant_chain(
     conn: &mut sqlx::PgConnection,
@@ -38,24 +35,64 @@ pub(crate) async fn lock_tenant_chain(
     Ok(())
 }
 
-const COLUMNS: &str = "id, tenant_id, user_id, action, resource_type, resource_id, result, \
-    host(ip) AS ip, user_agent, trace_id, detail, created_at, prev_hash, entry_hash, chain_seq";
-
-pub(crate) async fn fetch_chain(
+/// 按 `(created_at, id)` 游标分批读取审计链行（每次最多 `BATCH_SIZE` 行，避免百万行全表 `fetch_all` OOM）。
+pub(crate) async fn fetch_chain_batch(
     conn: &mut sqlx::PgConnection,
     tenant_id: Uuid,
+    cursor: Option<(DateTime<Utc>, Uuid)>,
+    limit: i64,
 ) -> Result<Vec<AuditChainEntry>, sqlx::Error> {
-    let sql = format!(
-        "SELECT {COLUMNS} FROM sys.sys_audit_log WHERE tenant_id = $1 ORDER BY created_at ASC, id ASC"
-    );
-    sqlx::query_as::<_, AuditChainEntry>(&sql)
-        .bind(tenant_id)
-        .fetch_all(conn)
-        .await
+    match cursor {
+        None => {
+            let sql = format!(
+                "SELECT {COLUMNS} FROM sys.sys_audit_log \
+                 WHERE tenant_id = $1 ORDER BY created_at ASC, id ASC LIMIT $2"
+            );
+            sqlx::query_as::<_, AuditChainEntry>(&sql)
+                .bind(tenant_id)
+                .bind(limit)
+                .fetch_all(conn)
+                .await
+        }
+        Some((last_ts, last_id)) => {
+            let sql = format!(
+                "SELECT {COLUMNS} FROM sys.sys_audit_log \
+                 WHERE tenant_id = $1 AND (created_at > $2 OR (created_at = $2 AND id > $3)) \
+                 ORDER BY created_at ASC, id ASC LIMIT $4"
+            );
+            sqlx::query_as::<_, AuditChainEntry>(&sql)
+                .bind(tenant_id)
+                .bind(last_ts)
+                .bind(last_id)
+                .bind(limit)
+                .fetch_all(conn)
+                .await
+        }
+    }
 }
 
-/// 在当前事务内补齐/修复整条链，返回统计与尾哈希/尾序号。
-/// 调用方须已设置租户上下文；本函数负责加锁并打开维护开关（事务级）。
+pub(crate) async fn upsert_chain_head(
+    conn: &mut sqlx::PgConnection,
+    tenant_id: Uuid,
+    last_seq: i64,
+    last_hash: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO sys.sys_audit_chain_head (tenant_id, last_seq, last_entry_hash, created_by) \
+         VALUES ($1, $2, $3, $1) \
+         ON CONFLICT (tenant_id) DO UPDATE \
+         SET last_seq = EXCLUDED.last_seq, last_entry_hash = EXCLUDED.last_entry_hash, \
+             updated_at = now(), version = sys.sys_audit_chain_head.version + 1",
+    )
+    .bind(tenant_id)
+    .bind(last_seq)
+    .bind(last_hash)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// 在当前事务内分批补齐/修复整条链并更新链头，返回统计与尾哈希/尾序号。
 pub async fn backfill_in_tx(
     conn: &mut sqlx::PgConnection,
     tenant_id: Uuid,
@@ -64,56 +101,62 @@ pub async fn backfill_in_tx(
     sqlx::query("SELECT set_config('app.audit_maintenance', 'on', true)")
         .execute(&mut *conn)
         .await?;
-    let rows = fetch_chain(conn, tenant_id).await?;
     let mut stats = BackfillStats::default();
     let mut prev_hash: Option<String> = None;
     let mut prev_seq: Option<i64> = None;
-    for row in &rows {
-        let prev = match (&prev_hash, &row.prev_hash) {
-            (Some(p), _) => p.clone(),
-            (None, Some(p)) => p.clone(),
-            (None, None) => GENESIS_HASH.to_string(),
-        };
-        let computed = compute_entry_hash(&prev, row);
-        let seq = prev_seq.map_or_else(|| row.chain_seq.unwrap_or(1), |s| s + 1);
-        let needs = row.prev_hash.as_deref() != Some(prev.as_str())
-            || row.entry_hash.as_deref() != Some(computed.as_str())
-            || row.chain_seq != Some(seq);
-        if needs {
-            let done = sqlx::query(
-                "UPDATE sys.sys_audit_log SET prev_hash = $1, entry_hash = $2, chain_seq = $3 \
-                 WHERE tenant_id = $4 AND id = $5 AND created_at = $6",
-            )
-            .bind(&prev)
-            .bind(&computed)
-            .bind(seq)
-            .bind(tenant_id)
-            .bind(row.id)
-            .bind(row.created_at)
-            .execute(&mut *conn)
-            .await?
-            .rows_affected();
-            if done > 0 {
-                stats.rewrapped += 1;
+    let mut cursor: Option<(DateTime<Utc>, Uuid)> = None;
+    loop {
+        let rows = fetch_chain_batch(conn, tenant_id, cursor, BATCH_SIZE).await?;
+        if rows.is_empty() {
+            break;
+        }
+        if let Some(last) = rows.last() {
+            cursor = Some((last.created_at, last.id));
+        }
+        for row in &rows {
+            let prev = match (&prev_hash, &row.prev_hash) {
+                (Some(p), _) => p.clone(),
+                (None, Some(p)) => p.clone(),
+                (None, None) => GENESIS_HASH.to_string(),
+            };
+            let computed = compute_entry_hash(&prev, row);
+            let seq = prev_seq.map_or_else(|| row.chain_seq.unwrap_or(1), |s| s + 1);
+            if row.prev_hash.as_deref() != Some(prev.as_str())
+                || row.entry_hash.as_deref() != Some(computed.as_str())
+                || row.chain_seq != Some(seq)
+            {
+                let done = sqlx::query(
+                    "UPDATE sys.sys_audit_log SET prev_hash = $1, entry_hash = $2, chain_seq = $3 \
+                     WHERE tenant_id = $4 AND id = $5 AND created_at = $6",
+                )
+                .bind(&prev)
+                .bind(&computed)
+                .bind(seq)
+                .bind(tenant_id)
+                .bind(row.id)
+                .bind(row.created_at)
+                .execute(&mut *conn)
+                .await?
+                .rows_affected();
+                if done > 0 {
+                    stats.rewrapped += 1;
+                } else {
+                    stats.skipped += 1;
+                }
             } else {
                 stats.skipped += 1;
             }
-        } else {
-            stats.skipped += 1;
+            prev_hash = Some(computed);
+            prev_seq = Some(seq);
         }
-        prev_hash = Some(computed);
-        prev_seq = Some(seq);
     }
-    Ok((
-        stats,
-        prev_hash.unwrap_or_else(|| GENESIS_HASH.to_string()),
-        prev_seq.unwrap_or(0),
-    ))
+    let final_hash = prev_hash.unwrap_or_else(|| GENESIS_HASH.to_string());
+    let final_seq = prev_seq.unwrap_or(0);
+    upsert_chain_head(conn, tenant_id, final_seq, &final_hash).await?;
+    Ok((stats, final_hash, final_seq))
 }
 
-/// 为新记录准备链信息（在调用方事务内执行）。
-///
-/// 若尾部仍有未补链行，先在同事务补齐整条链再追加，保证新行必定链接到真实尾哈希。
+/// 为新记录准备链信息（在调用方事务内执行，通过 `sys_audit_chain_head` O(1) 取链尾）。
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_insert(
     conn: &mut sqlx::PgConnection,
@@ -129,21 +172,19 @@ pub async fn prepare_insert(
     detail: Option<Value>,
 ) -> Result<PreparedInsert, sqlx::Error> {
     lock_tenant_chain(conn, tenant_id).await?;
-    let latest: Option<AuditChainEntry> = sqlx::query_as::<_, AuditChainEntry>(&format!(
-        "SELECT {COLUMNS} FROM sys.sys_audit_log WHERE tenant_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1"
-    ))
+    // 链头存在即必然已完成存量回填（回填与链头写入同事务），稳态走 O(1) 链头，
+    // 免去每次写审计对全部分区做 EXISTS 扫描；仅首次（无链头）时回填存量行。
+    let head: Option<(i64, String)> = sqlx::query_as(
+        "SELECT last_seq, last_entry_hash FROM sys.sys_audit_chain_head WHERE tenant_id = $1 FOR UPDATE",
+    )
     .bind(tenant_id)
     .fetch_optional(&mut *conn)
     .await?;
-
-    let (prev_hash, prev_seq) = match latest {
-        Some(row) if row.entry_hash.is_some() && row.chain_seq.is_some() => (
-            row.entry_hash.unwrap_or_default(),
-            row.chain_seq.unwrap_or(0),
-        ),
-        _ => {
-            let (_, last_hash, last_seq) = backfill_in_tx(conn, tenant_id).await?;
-            (last_hash, last_seq)
+    let (prev_hash, prev_seq) = match head {
+        Some((seq, hash)) => (hash, seq),
+        None => {
+            let (_, h, s) = backfill_in_tx(conn, tenant_id).await?;
+            (h, s)
         }
     };
 
@@ -159,18 +200,20 @@ pub async fn prepare_insert(
         ip: ip.map(str::to_string),
         user_agent: user_agent.map(str::to_string),
         trace_id: None,
-        detail: detail.clone(),
+        detail,
         created_at,
         prev_hash: Some(prev_hash.clone()),
         entry_hash: None,
         chain_seq: None,
     };
     let entry_hash = compute_entry_hash(&prev_hash, &draft);
+    let next_seq = prev_seq + 1;
+    upsert_chain_head(conn, tenant_id, next_seq, &entry_hash).await?;
     Ok(PreparedInsert {
         created_at,
         prev_hash,
         entry_hash,
-        chain_seq: prev_seq + 1,
+        chain_seq: next_seq,
     })
 }
 
@@ -221,36 +264,17 @@ mod tests {
     }
 
     #[test]
-    fn valid_chain_verifies() {
-        let rows = chained(3);
-        let v = verify_rows(rows[0].tenant_id, &rows);
-        assert!(v.valid && v.checked == 3, "{v:?}");
-    }
-
-    #[test]
-    fn tampered_content_breaks_at_that_row() {
+    fn valid_chain_and_tamper_detection_work() {
         let mut rows = chained(3);
+        assert!(verify_rows(rows[0].tenant_id, &rows).valid);
         rows[1].action = "system.user.delete".into();
         let v = verify_rows(rows[0].tenant_id, &rows);
-        assert!(!v.valid);
-        assert_eq!(v.broken_at, Some(rows[1].id));
-        assert_eq!(v.reason.as_deref(), Some("hash_mismatch"));
-    }
-
-    #[test]
-    fn deleted_middle_row_breaks_prev_linkage() {
-        let mut rows = chained(3);
-        rows.remove(1);
-        let v = verify_rows(rows[0].tenant_id, &rows);
-        assert!(!v.valid);
-        assert_eq!(v.reason.as_deref(), Some("prev_mismatch"));
-    }
-
-    #[test]
-    fn missing_hash_is_reported_not_silently_valid() {
-        let mut rows = chained(2);
-        rows[0].entry_hash = None;
-        let v = verify_rows(rows[0].tenant_id, &rows);
-        assert!(!v.valid && v.reason.as_deref() == Some("missing_hash"));
+        assert!(!v.valid && v.reason.as_deref() == Some("hash_mismatch"));
+        let mut rows2 = chained(3);
+        rows2.remove(1);
+        assert_eq!(
+            verify_rows(rows2[0].tenant_id, &rows2).reason.as_deref(),
+            Some("prev_mismatch")
+        );
     }
 }

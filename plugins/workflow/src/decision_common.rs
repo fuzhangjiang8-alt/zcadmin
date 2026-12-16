@@ -4,7 +4,7 @@ use kernel::prelude::*;
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::api::scope_sql;
+use crate::api::visible_sql;
 use crate::model::{RequestStepVo, WorkflowRequestVo};
 
 #[derive(Debug, FromRow)]
@@ -42,7 +42,7 @@ pub(crate) async fn load_request_for_update(
         "SELECT w.code, w.status, w.current_step_no, w.created_by \
          FROM workflow.workflow_request w \
          WHERE w.id = $1 AND w.tenant_id = $2 AND w.deleted_at IS NULL {} FOR UPDATE",
-        scope_sql("$3", "$4", "$5")
+        visible_sql("$3", "$4", "$5")
     );
     sqlx::query_as(&sql)
         .bind(id)

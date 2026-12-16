@@ -43,6 +43,10 @@ pub struct OidcProviderAdminVo {
     pub jit_provision: bool,
     /// JIT 默认角色。
     pub default_role_id: Option<Uuid>,
+    /// 允许的邮箱域名白名单（空 = 不限）。
+    pub allowed_email_domains: Vec<String>,
+    /// 是否允许已验证邮箱自动绑定普通账号。
+    pub auto_bind_email: bool,
     /// 创建时间。
     pub created_at: DateTime<Utc>,
 }
@@ -68,6 +72,12 @@ pub struct SaveOidcProviderRequest {
     pub jit_provision: bool,
     /// JIT 默认角色（可选）。
     pub default_role_id: Option<Uuid>,
+    /// 允许的邮箱域名白名单（空 = 不限；条目如 `corp.example`）。
+    #[serde(default)]
+    pub allowed_email_domains: Vec<String>,
+    /// 是否允许已验证邮箱自动绑定普通账号（默认 false；超管永不生效）。
+    #[serde(default)]
+    pub auto_bind_email: bool,
 }
 
 fn default_true() -> bool {
@@ -109,7 +119,7 @@ async fn list_providers(
     require_perm(&user, perms::AUDIT_ALERT)?;
     let rows: Vec<OidcProviderAdminVo> = sqlx::query_as(
         "SELECT id, name, issuer, client_id, (client_secret_enc <> '') AS has_secret, \
-                enabled, jit_provision, default_role_id, created_at \
+                enabled, jit_provision, default_role_id, allowed_email_domains, auto_bind_email, created_at \
          FROM sys.sys_oidc_provider WHERE tenant_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC",
     )
     .bind(user.tenant_id)
@@ -161,6 +171,8 @@ async fn create_provider(
     .bind(req.enabled)
     .bind(req.jit_provision)
     .bind(req.default_role_id)
+    .bind(&req.allowed_email_domains)
+    .bind(req.auto_bind_email)
     .bind(user.user_id)
     .execute(&mut *tx)
     .await;
@@ -173,7 +185,7 @@ async fn create_provider(
     }
     let row: OidcProviderAdminVo = sqlx::query_as(
         "SELECT id, name, issuer, client_id, (client_secret_enc <> '') AS has_secret, \
-                enabled, jit_provision, default_role_id, created_at \
+                enabled, jit_provision, default_role_id, allowed_email_domains, auto_bind_email, created_at \
          FROM sys.sys_oidc_provider WHERE tenant_id = $1 AND id = $2",
     )
     .bind(user.tenant_id)

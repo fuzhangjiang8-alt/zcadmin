@@ -28,6 +28,8 @@
       @drill="openSectionDetail"
     />
 
+    <OutboxEventsPanel />
+
     <a-card :bordered="false" :title="t('ops.routeTableTitle')">
       <a-table
         :columns="routeColumns"
@@ -113,6 +115,7 @@ import { useQuery } from '@tanstack/vue-query';
 import { useI18n } from 'vue-i18n';
 import { http } from '../api/client';
 import OpsProbeCards from '../features/ops/OpsProbeCards.vue';
+import OutboxEventsPanel from '../features/ops/OutboxEventsPanel.vue';
 import type { OpsDetailVo, OpsMetricCard, OpsOverviewVo, RouteMetricVo } from '../features/ops/types';
 
 const { t } = useI18n();

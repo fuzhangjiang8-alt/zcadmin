@@ -20,17 +20,17 @@ pub fn routes() -> axum::Router<AppState> {
     use axum::routing::{delete, get};
     axum::Router::new()
         .route(
-            "/api/system/export-tasks",
+            "/export-tasks",
             get(list_tasks).merge(
                 axum::routing::post(create_task)
                     .layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
             ),
         )
         .route(
-            "/api/system/export-tasks/{id}/download",
+            "/export-tasks/{id}/download",
             get(crate::exports_download::download),
         )
-        .route("/api/system/export-tasks/{id}", delete(delete_task))
+        .route("/export-tasks/{id}", delete(delete_task))
 }
 
 /// 导出任务视图。

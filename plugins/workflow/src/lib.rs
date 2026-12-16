@@ -12,6 +12,7 @@
 #![deny(missing_docs)]
 
 pub mod api;
+mod api_visible;
 mod decision;
 mod decision_addsign;
 mod decision_common;

@@ -96,6 +96,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message, Modal } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../api/client';
+import { runWithStepUp } from '../composables/useStepUp';
 import { PERMS } from '../permissions';
 import TenantsBillingMenu from '../features/tenants/TenantsBillingMenu.vue';
 import TenantBillsModal from '../features/tenants/TenantBillsModal.vue';
@@ -182,7 +183,7 @@ function onRowAction(record: TenantVo, key: string): void {
 
 async function exportData(record: TenantVo): Promise<void> {
   try {
-    const blob = await http.downloadBlob(`/api/system/tenants/${record.id}/export-data`);
+    const blob = await runWithStepUp(() => http.downloadBlob(`/api/system/tenants/${record.id}/export-data`));
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

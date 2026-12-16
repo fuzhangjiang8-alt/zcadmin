@@ -1,75 +1,40 @@
-//! 通知投递引擎（从 `notify` 拆出，控制单文件 ≤ 300 行）：渠道投递、退避与死信。
+//! 通知投递引擎（P1-1）：渠道级投递隔离——每渠道独立状态/退避，
+//! 一渠道失败重试不重发已成功渠道（含付费短信）；出站附 Idempotency-Key。
+//!
+//! 渠道行存于 `sys_notification_delivery`（0084），通知主状态在全部适用渠道
+//! 成功后置 `sent`，任一渠道死信且无在途渠道时置 `dead`，其余退避 `pending`。
 
 use chrono::{Duration, Utc};
-use serde_json::json;
 use sqlx::PgPool;
+use std::collections::HashMap;
+use std::sync::OnceLock;
 use uuid::Uuid;
 
 use crate::notify::{load_channels, mark, ChannelConfig, Notification, MAX_ATTEMPTS};
+use crate::notify_delivery::{deliver_channel, delivery_row, mark_delivery};
 use crate::tenant::TenantTx;
 
-/// 投递到单个外部渠道；Ok 表示渠道返回 2xx（或无收件地址跳过）。
-async fn deliver_channel(
-    client: &reqwest::Client,
-    cfg: &ChannelConfig,
-    n: &Notification,
-    email: Option<&str>,
-    phone: Option<&str>,
-) -> anyhow::Result<()> {
-    if !cfg.kinds.is_empty() && !cfg.kinds.iter().any(|k| k == &n.kind) {
-        return Ok(());
-    }
-    if cfg.url.trim().is_empty() {
-        return Ok(());
-    }
-    crate::ssrf::validate_webhook_url_async(&cfg.url)
-        .await
-        .map_err(|e| anyhow::anyhow!(e))?;
-    let mut req = client.post(&cfg.url);
-    let body = match cfg.channel.as_str() {
-        "email" => {
-            let Some(to) = email.filter(|s| !s.is_empty()) else {
-                return Ok(());
-            };
-            json!({ "notificationId": n.id, "to": to, "subject": n.title, "text": n.content, "payload": n.payload })
-        }
-        "sms" => {
-            let Some(to) = phone.filter(|s| !s.is_empty()) else {
-                return Ok(());
-            };
-            json!({ "notificationId": n.id, "phone": to, "content": n.content, "payload": n.payload })
-        }
-        _ => json!({
-            "id": n.id, "kind": n.kind, "title": n.title, "content": n.content,
-            "userId": n.user_id, "payload": n.payload
-        }),
-    };
-    let body_text = body.to_string();
-    if let Some(secret) = &cfg.secret {
-        if cfg.channel == "webhook" {
-            let sig = crate::audit_notify::sign_payload(secret, &body_text)?;
-            req = req.header("x-signature", format!("sha256={sig}"));
-        } else {
-            req = req.bearer_auth(secret);
-        }
-    }
-    let resp = req
-        .header("content-type", "application/json")
-        .body(body_text)
-        .send()
-        .await?;
-    if resp.status().is_success() {
-        Ok(())
-    } else {
-        Err(anyhow::anyhow!("HTTP {}", resp.status()))
-    }
+/// 全局共享 HTTP 客户端（复用连接池/TLS 会话，禁止每条通知新建）。
+fn shared_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_default()
+    })
 }
 
-/// 投递单租户一批 pending 通知。
+/// 渠道是否适用于该通知（kind 过滤；空 kinds = 全部）。
+fn applicable(cfg: &ChannelConfig, n: &Notification) -> bool {
+    cfg.kinds.is_empty() || cfg.kinds.iter().any(|k| k == &n.kind)
+}
+
+/// 投递单租户一批 pending 通知（渠道级隔离）。
 async fn dispatch_tenant(
     pool: &PgPool,
     crypto: &crate::crypto::Crypto,
-    client: &reqwest::Client,
     tenant_id: Uuid,
     lease_token: Uuid,
 ) -> anyhow::Result<u64> {
@@ -102,100 +67,150 @@ async fn dispatch_tenant(
         return Ok(0);
     }
     let channels = load_channels(pool, crypto, tenant_id).await?;
+    // 批量加载收件人联系方式（一次查询替代逐通知开事务的 N+1）。
+    let user_ids: Vec<Uuid> = claimed.iter().map(|n| n.user_id).collect();
+    let contacts: HashMap<Uuid, (Option<String>, Option<String>)> = {
+        let mut tx = TenantTx::begin_tenant(pool, tenant_id).await?;
+        let rows: Vec<(Uuid, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT id, email, phone FROM sys.sys_user WHERE tenant_id = $1 AND id = ANY($2)",
+        )
+        .bind(tenant_id)
+        .bind(&user_ids)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        rows.into_iter().map(|(id, e, p)| (id, (e, p))).collect()
+    };
+
+    let client = shared_client();
     let mut sent = 0u64;
     for n in &claimed {
-        let contact: (Option<String>, Option<String>) = {
-            let mut tx = TenantTx::begin_tenant(pool, tenant_id).await?;
-            let row = sqlx::query_as(
-                "SELECT email, phone FROM sys.sys_user WHERE id = $1 AND tenant_id = $2",
+        let lease = n.lease_token.unwrap_or(lease_token);
+        let contact = contacts.get(&n.user_id).cloned().unwrap_or_default();
+        let applicable_cfgs: Vec<&ChannelConfig> =
+            channels.iter().filter(|c| applicable(c, n)).collect();
+        let mut all_sent = true;
+        let mut any_dead = false;
+        let mut any_pending = false;
+        let mut max_attempts = n.attempts;
+        let mut last_error: Option<String> = None;
+        for cfg in &applicable_cfgs {
+            let (delivery_id, status, d_attempts) =
+                delivery_row(pool, tenant_id, n.id, &cfg.channel).await?;
+            match status.as_str() {
+                "sent" => continue,
+                "dead" => {
+                    any_dead = true;
+                    all_sent = false;
+                    continue;
+                }
+                _ => {}
+            }
+            match deliver_channel(
+                client,
+                cfg,
+                n,
+                contact.0.as_deref(),
+                contact.1.as_deref(),
+                delivery_id,
             )
-            .bind(n.user_id)
-            .bind(tenant_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-            tx.commit().await?;
-            row.unwrap_or_default()
-        };
-        let mut failure: Option<String> = None;
-        for cfg in &channels {
-            if let Err(e) =
-                deliver_channel(client, cfg, n, contact.0.as_deref(), contact.1.as_deref()).await
+            .await
             {
-                failure = Some(e.to_string());
-                break;
-            }
-        }
-        let attempts = n.attempts + 1;
-        match failure {
-            None => {
-                mark(
-                    pool,
-                    tenant_id,
-                    n.id,
-                    "sent",
-                    attempts,
-                    n.lease_token.unwrap_or(lease_token),
-                    None,
-                    None,
-                    true,
-                )
-                .await?;
-                sent += 1;
-            }
-            Some(message) => {
-                let message: String = message.chars().take(500).collect();
-                if attempts >= MAX_ATTEMPTS {
-                    mark(
+                Ok(()) => {
+                    mark_delivery(
                         pool,
                         tenant_id,
                         n.id,
-                        "dead",
-                        attempts,
-                        n.lease_token.unwrap_or(lease_token),
+                        &cfg.channel,
+                        "sent",
+                        d_attempts + 1,
                         None,
-                        Some(&message),
-                        false,
-                    )
-                    .await?;
-                    tracing::error!(notification = %n.id, kind = %n.kind, "通知进入死信");
-                } else {
-                    let next =
-                        Utc::now() + Duration::seconds(crate::outbox::backoff_secs(attempts));
-                    mark(
-                        pool,
-                        tenant_id,
-                        n.id,
-                        "pending",
-                        attempts,
-                        n.lease_token.unwrap_or(lease_token),
-                        Some(next),
-                        Some(&message),
-                        false,
                     )
                     .await?;
                 }
+                Err(e) => {
+                    let attempts = d_attempts + 1;
+                    max_attempts = max_attempts.max(attempts);
+                    let message: String = e.to_string().chars().take(500).collect();
+                    last_error = Some(message.clone());
+                    all_sent = false;
+                    if attempts >= MAX_ATTEMPTS {
+                        any_dead = true;
+                        mark_delivery(
+                            pool,
+                            tenant_id,
+                            n.id,
+                            &cfg.channel,
+                            "dead",
+                            attempts,
+                            Some(&message),
+                        )
+                        .await?;
+                    } else {
+                        any_pending = true;
+                        mark_delivery(
+                            pool,
+                            tenant_id,
+                            n.id,
+                            &cfg.channel,
+                            "pending",
+                            attempts,
+                            Some(&message),
+                        )
+                        .await?;
+                    }
+                }
             }
+        }
+        let attempts = max_attempts + 1;
+        if all_sent {
+            mark(
+                pool, tenant_id, n.id, "sent", attempts, lease, None, None, true,
+            )
+            .await?;
+            sent += 1;
+        } else if any_dead && !any_pending {
+            mark(
+                pool,
+                tenant_id,
+                n.id,
+                "dead",
+                attempts,
+                lease,
+                None,
+                last_error.as_deref(),
+                false,
+            )
+            .await?;
+            tracing::error!(notification = %n.id, kind = %n.kind, "通知进入死信");
+        } else {
+            let next = Utc::now() + Duration::seconds(crate::outbox::backoff_secs(attempts.max(1)));
+            mark(
+                pool,
+                tenant_id,
+                n.id,
+                "pending",
+                attempts,
+                lease,
+                Some(next),
+                last_error.as_deref(),
+                false,
+            )
+            .await?;
         }
     }
     Ok(sent)
 }
 
-/// 投递全部租户的 pending 通知；后台任务周期调用（与 Outbox 同轮）。
+/// 投递到期通知；后台任务周期调用（到期发现免全租户空扫，多实例并行安全）。
 pub async fn dispatch_pending(
     pool: &PgPool,
     crypto: &crate::crypto::Crypto,
 ) -> anyhow::Result<u64> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
-    let tenants: Vec<Uuid> =
-        sqlx::query_scalar("SELECT id FROM sys.sys_tenant WHERE deleted_at IS NULL")
-            .fetch_all(pool)
-            .await?;
+    let tenants = crate::outbox::due_tenants(pool, "notify").await?;
     let mut total = 0u64;
     for tenant in tenants {
-        match dispatch_tenant(pool, crypto, &client, tenant, Uuid::now_v7()).await {
+        match dispatch_tenant(pool, crypto, tenant, Uuid::now_v7()).await {
             Ok(n) => total += n,
             Err(error) => tracing::warn!(%tenant, %error, "通知租户投递失败"),
         }

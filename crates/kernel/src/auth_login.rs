@@ -26,7 +26,7 @@ use uuid::Uuid;
 /// 登录路由（挂在根路径下，带 IP 维度限流中间件）。
 pub(crate) fn router() -> Router<AppState> {
     Router::new().route(
-        "/api/auth/login",
+        "/login",
         post(login).layer(axum::middleware::from_fn(crate::ratelimit::login)),
     )
 }

@@ -33,6 +33,14 @@ impl SessionStore {
         insert_session(&mut tx, &session, &Self::hash_token(&token)).await?;
         tx.commit().await?;
         self.invalidate_cache();
+        if single_session {
+            // 单端替换删除了旧会话行：广播让其他实例立刻丢弃旧令牌缓存。
+            super::notify::broadcast(
+                &self.pool,
+                &format!("replace:{}:{}", session.tenant_id, session.user_id),
+            )
+            .await;
+        }
         Ok(token)
     }
 }

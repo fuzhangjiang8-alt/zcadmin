@@ -28,6 +28,9 @@
         >
           {{ t('notices.deleteSelected', { n: selectedKeys.length }) }}
         </a-button>
+        <a-button v-perm="PERMS.AUDIT_ALERT" @click="channelsOpen = true">
+          {{ t('notifyChannel.manage') }}
+        </a-button>
         <a-button v-perm="PERMS.NOTICE_ADD" type="primary" @click="createOpen = true">
           {{ t('notices.publish') }}
         </a-button>
@@ -90,6 +93,7 @@
 
     <NoticeDetailModal v-model:open="detailOpen" :notice="activeNotice" />
     <NoticeCreateModal v-model:open="createOpen" />
+      <NotificationChannelsDrawer v-model:open="channelsOpen" />
   </div>
 </template>
 
@@ -116,6 +120,7 @@ import { TABLE_PROPS } from '../components/layout/table';
 import { formatDateTime } from '../utils/datetime';
 import NoticeCreateModal from '../features/notices/NoticeCreateModal.vue';
 import NoticeDetailModal from '../features/notices/NoticeDetailModal.vue';
+import NotificationChannelsDrawer from '../features/notices/NotificationChannelsDrawer.vue';
 
 interface NoticeVo {
   id: string;
@@ -282,6 +287,7 @@ function onDelete(record: NoticeVo): void {
 const detailOpen = ref(false);
 const activeNotice = ref<NoticeVo | null>(null);
 const createOpen = ref(false);
+const channelsOpen = ref(false);
 
 function openDetail(record: NoticeVo): void {
   activeNotice.value = record;

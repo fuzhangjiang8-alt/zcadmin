@@ -2,10 +2,11 @@
 //!
 //! 边界：登录/登出/当前用户在 `auth`；本模块只负责会话读写与缓存。
 //! 关键约束：令牌只存 SHA-256；写操作清空本实例缓存，旧查询不得重新回填失效条目。
-//! 单端登录由数据库事务锁串行化，多实例缓存撤销仍存在最长 30 秒窗口。
+//! 单端登录由数据库事务锁串行化；跨实例撤销经 PG NOTIFY 即时广播（ADR-0014），30 秒 TTL 仅为兜底上界。
 
 mod cache;
 mod create;
+mod notify;
 mod types;
 
 pub use types::Session;
@@ -61,9 +62,22 @@ impl SessionStore {
                 > self.idle_timeout_secs
     }
 
-    /// 清空本实例缓存；跨实例撤销受 30 秒 TTL 约束。
+    /// 清空本实例缓存；跨实例撤销经 PG NOTIFY 即时广播（ADR-0014），TTL 为兜底上界。
     fn invalidate_cache(&self) {
         self.cache.invalidate();
+    }
+
+    /// 启动跨实例失效监听（由 jobs 装配时调用一次；重复调用会多开连接，勿重复）。
+    pub fn spawn_listener(&self) {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            notify::spawn(self.cache.clone(), self.pool.clone());
+        }
+    }
+
+    /// 本地失效 + 跨实例广播（撤销路径统一入口）。
+    async fn invalidate_and_broadcast(&self, payload: &str) {
+        self.invalidate_cache();
+        notify::broadcast(&self.pool, payload).await;
     }
 
     /// 仅返回令牌摘要，缓存键和数据库均不持有客户端原始令牌。
@@ -151,7 +165,8 @@ impl SessionStore {
         .bind(keep)
         .execute(&self.pool)
         .await?;
-        self.invalidate_cache();
+        self.invalidate_and_broadcast(&format!("user:{tenant_id}:{user_id}"))
+            .await;
         Ok(result.rows_affected())
     }
 
@@ -173,7 +188,8 @@ impl SessionStore {
         .bind(role_id)
         .execute(&self.pool)
         .await?;
-        self.invalidate_cache();
+        self.invalidate_and_broadcast(&format!("role:{tenant_id}:{role_id}"))
+            .await;
         Ok(result.rows_affected())
     }
 
@@ -183,7 +199,8 @@ impl SessionStore {
             .bind(tenant_id)
             .execute(&self.pool)
             .await?;
-        self.invalidate_cache();
+        self.invalidate_and_broadcast(&format!("tenant:{tenant_id}"))
+            .await;
         Ok(result.rows_affected())
     }
 
@@ -194,8 +211,9 @@ impl SessionStore {
             .bind(session_id)
             .execute(&self.pool)
             .await?;
-        // 必须清缓存：否则内存里的旧会话最长还能用 30 秒，「强制下线」不即时。
-        self.invalidate_cache();
+        // 必须清缓存并广播：否则其他实例内存里的旧会话最长还能用 30 秒。
+        self.invalidate_and_broadcast(&format!("session:{tenant_id}:{session_id}"))
+            .await;
         Ok(result.rows_affected() > 0)
     }
 
@@ -205,7 +223,7 @@ impl SessionStore {
             .bind(Self::hash_token(token))
             .execute(&self.pool)
             .await?;
-        self.invalidate_cache();
+        self.invalidate_and_broadcast("logout").await;
         Ok(())
     }
 
@@ -223,7 +241,10 @@ impl SessionStore {
         .bind(session_id)
         .fetch_optional(&self.pool)
         .await?;
-        self.invalidate_cache();
+        if stepped.is_some() {
+            self.invalidate_and_broadcast(&format!("step-up:{tenant_id}:{session_id}"))
+                .await;
+        }
         Ok(stepped)
     }
 

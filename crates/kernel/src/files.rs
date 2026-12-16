@@ -76,9 +76,9 @@ fn upload_permits() -> &'static tokio::sync::Semaphore {
 /// 文件相关路由。
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/system/files", get(list_files))
+        .route("/files", get(list_files))
         .route(
-            "/api/system/files/upload",
+            "/files/upload",
             // 上传体积上限：与配置里的 max_file_bytes 保持一致（略大一点留给表单开销）。
             // 只挂在上传路由上：全局 DefaultBodyLimit（2MB）其余接口继续生效，
             // 否则任何接口都能收 25MB 请求体，形成内存放大攻击面。
@@ -144,6 +144,53 @@ async fn list_files(
     }))
 }
 
+/// 落盘后的短事务：锁租户行核算配额并插入元数据。
+async fn persist_upload(
+    state: &AppState,
+    user: &CurrentUser,
+    id: Uuid,
+    name: &str,
+    mime: &str,
+    key: &str,
+    size: i64,
+) -> Result<(FileVo, Option<i64>, i64), AppError> {
+    let mut tx = TenantTx::begin_tenant(&state.db, user.tenant_id).await?;
+    let max_storage: i64 =
+        sqlx::query_scalar("SELECT max_storage_bytes FROM sys.sys_tenant WHERE id = $1 FOR UPDATE")
+            .bind(user.tenant_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let mut quota_used = None;
+    if max_storage > 0 {
+        let used: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(size_bytes), 0)::bigint FROM sys.sys_file \
+             WHERE tenant_id = $1 AND deleted_at IS NULL",
+        )
+        .bind(user.tenant_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        quota_used = Some(used + size);
+        if used + size > max_storage {
+            return Err(AppError::Validation("租户存储配额不足".into()));
+        }
+    }
+    let vo = sqlx::query_as::<_, FileVo>(
+        "INSERT INTO sys.sys_file (id, tenant_id, name, mime, size_bytes, storage_key, uploader_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, name, mime, size_bytes, created_at",
+    )
+    .bind(id)
+    .bind(user.tenant_id)
+    .bind(name)
+    .bind(mime)
+    .bind(size)
+    .bind(key)
+    .bind(user.user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok((vo, quota_used, max_storage))
+}
+
 /// 上传文件（multipart/form-data，字段名任意，取第一个带文件名的字段）。
 #[utoipa::path(
     post,
@@ -154,9 +201,9 @@ async fn list_files(
 async fn upload_file(
     State(state): State<AppState>,
     user: CurrentUser,
-    mut tx: TenantTx,
     mut multipart: Multipart,
 ) -> Result<ApiResponse<FileVo>, AppError> {
+    // 不在函数入口开启 TenantTx：慢速上传与落盘期间不占用连接池连接。
     require_perm(&user, crate::perms::FILE_UPLOAD)?;
     // 先占用并发许可再读请求体：拿不到就快速失败，25MB 的缓冲根本不会分配。
     let _permit = upload_permits().try_acquire().map_err(|_| {
@@ -195,54 +242,29 @@ async fn upload_file(
 
     let (name, mime, data) = picked.ok_or_else(|| AppError::Validation("未找到上传文件".into()))?;
 
-    let max_storage: i64 =
-        sqlx::query_scalar("SELECT max_storage_bytes FROM sys.sys_tenant WHERE id = $1")
-            .bind(user.tenant_id)
-            .fetch_one(&mut *tx)
-            .await?;
-    let mut quota_used: Option<i64> = None;
-    if max_storage > 0 {
-        let used: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(sum(size_bytes), 0)::bigint FROM sys.sys_file
-             WHERE tenant_id = $1 AND deleted_at IS NULL",
-        )
-        .bind(user.tenant_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        quota_used = Some(used + data.len() as i64);
-        if used + data.len() as i64 > max_storage {
-            return Err(AppError::Validation("租户存储配额不足".into()));
-        }
-    }
-
     let id = Uuid::now_v7();
     // key 由服务端生成：租户隔离 + UUID，不含任何用户输入
     let key = format!("{}/{}", user.tenant_id, id);
-
     state
         .storage
         .save(&key, &data)
         .await
         .map_err(AppError::Internal)?;
 
-    let vo = sqlx::query_as::<_, FileVo>(
-        r#"
-        INSERT INTO sys.sys_file (id, tenant_id, name, mime, size_bytes, storage_key, uploader_id)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-        RETURNING id, name, mime, size_bytes, created_at
-        "#,
-    )
-    .bind(id)
-    .bind(user.tenant_id)
-    .bind(&name)
-    .bind(&mime)
-    .bind(data.len() as i64)
-    .bind(&key)
-    .bind(user.user_id)
-    .fetch_one(&mut *tx)
-    .await?;
-
-    tx.commit().await?;
+    // 落盘完成后才开启极短事务：锁租户行串行化配额核算，杜绝并发上传击穿上限；
+    // 任一失败都补偿删除刚落盘文件（删除再失败则登记 GC 队列），不留孤儿。
+    let persist = persist_upload(&state, &user, id, &name, &mime, &key, data.len() as i64).await;
+    let (vo, quota_used, max_storage) = match persist {
+        Ok(v) => v,
+        Err(e) => {
+            if let Err(remove_err) = state.storage.remove(&key).await {
+                tracing::warn!(error=%remove_err, %key, "上传回滚删除物理文件失败，已登记回收队列");
+                let _ = crate::storage_gc::enqueue_pool(&state.db, &key, false, "upload_rollback")
+                    .await;
+            }
+            return Err(e);
+        }
+    };
     if let Some(used) = quota_used {
         if used * 5 >= max_storage * 4 {
             let _ = crate::audit::record_alert(

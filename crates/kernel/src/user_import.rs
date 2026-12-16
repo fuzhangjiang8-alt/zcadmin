@@ -47,16 +47,13 @@ const IMPORT_MAX_BYTES: usize = 10 * 1024 * 1024;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
-            "/api/system/users/import",
+            "/users/import",
             post(import_users)
                 .layer(DefaultBodyLimit::max(IMPORT_MAX_BYTES))
                 .layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
         )
-        .route("/api/system/users/import-template", get(import_template))
-        .route(
-            "/api/system/users/import-errors",
-            post(export_import_errors),
-        )
+        .route("/users/import-template", get(import_template))
+        .route("/users/import-errors", post(export_import_errors))
 }
 
 /// 下载用户导入模板；生成工作簿走受控阻塞池，过载时返回 503。
@@ -169,21 +166,12 @@ async fn import_users(
         )));
     }
 
-    let max_users: i32 = sqlx::query_scalar("SELECT max_users FROM sys.sys_tenant WHERE id = $1")
-        .bind(user.tenant_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if max_users > 0 {
-        let used: i64 = sqlx::query_scalar(
-            "SELECT count(*)::bigint FROM sys.sys_user
-             WHERE tenant_id = $1 AND deleted_at IS NULL",
-        )
-        .bind(user.tenant_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if used + rows.len() as i64 > i64::from(max_users) {
-            return Err(AppError::Validation("导入后用户数将超过租户配额".into()));
-        }
+    // 统一席位服务：锁租户行后按整批行数预检（导入全程与本事务同锁，防并发建号击穿）。
+    if crate::user_quota::check_seats(&mut tx, user.tenant_id, rows.len() as i64)
+        .await
+        .is_err()
+    {
+        return Err(AppError::Validation("导入后用户数将超过租户配额".into()));
     }
 
     let mut result = UserImportResult {

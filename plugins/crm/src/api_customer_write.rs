@@ -138,6 +138,15 @@ pub async fn update(
             return Err(AppError::Validation("非法的客户状态".into()));
         }
     }
+    if let Some(new_status) = &req.status {
+        if let Some(cur) = before
+            .as_ref()
+            .and_then(|v| v.get("status"))
+            .and_then(|v| v.as_str())
+        {
+            crate::business_values::validate_customer_transition(cur, new_status)?;
+        }
+    }
 
     let sealed = crate::sensitive::seal_fields(
         &state.crypto,
@@ -167,6 +176,7 @@ pub async fn update(
             version    = c.version + 1
         WHERE c.id = $1 AND c.tenant_id = $2 AND c.deleted_at IS NULL
           {}
+          AND ($17::bigint IS NULL OR c.version = $17)
         RETURNING c.id, c.code, c.name, c.level, c.status, c.source, c.industry,
                   c.owner_id, c.dept_id, c.phone, c.phone_enc, c.phone_blind,
                   c.email, c.email_enc, c.email_blind, c.remark, c.created_at, c.updated_at
@@ -191,9 +201,16 @@ pub async fn update(
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)
+        .bind(req.expected_version)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or_else(|| {
+            if req.expected_version.is_some() && before.is_some() {
+                AppError::Conflict("客户已变更，请刷新后重试".into())
+            } else {
+                AppError::NotFound
+            }
+        })?;
 
     let after = kernel::audit::snapshot(&mut tx, "crm.customer", id, user.tenant_id).await?;
 
@@ -223,67 +240,4 @@ pub async fn update(
         &user,
         vo,
     )?))
-}
-
-/// 删除客户（软删）。
-#[utoipa::path(
-    delete,
-    path = "/api/crm/customers/{id}",
-    tag = "crm",
-    params(("id" = Uuid, Path, description = "客户 id")),
-    responses((status = 200, description = "删除成功"))
-)]
-pub async fn delete(
-    State(state): State<AppState>,
-    user: CurrentUser,
-    mut tx: TenantTx,
-    Path(id): Path<Uuid>,
-) -> ApiResult<()> {
-    crate::perm::require(&user, crate::perm::CUSTOMER_DELETE)?;
-    let sql = format!(
-        r#"
-        UPDATE crm.customer c SET deleted_at = now(), updated_by = $3, version = c.version + 1
-        WHERE c.id = $1 AND c.tenant_id = $2 AND c.deleted_at IS NULL
-          {}
-        "#,
-        scope_filter("$4", "$5", "$6")
-    );
-
-    let affected = sqlx::query(&sql)
-        .bind(id)
-        .bind(user.tenant_id)
-        .bind(user.user_id)
-        .bind(&user.data_scope)
-        .bind(user.user_id)
-        .bind(user.dept_id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-
-    if affected == 0 {
-        return Err(AppError::NotFound);
-    }
-
-    kernel::outbox::record(
-        &mut tx,
-        user.tenant_id,
-        user.user_id,
-        "crm.customer.deleted",
-        Some("customer"),
-        Some(&id.to_string()),
-        serde_json::json!({ "id": id }),
-    )
-    .await?;
-    tx.commit().await?;
-
-    kernel::audit::record_user(
-        &state.db,
-        &user,
-        "crm.customer.delete",
-        "customer",
-        Some(&id.to_string()),
-        None,
-    )
-    .await;
-    Ok(ApiResponse::new(()))
 }

@@ -112,6 +112,21 @@ impl Config {
             "TENANT_BILL_OVERDUE_DAYS",
             &mut self.tenant.bill_overdue_days,
         )?;
+        override_value(
+            get,
+            "LOGIN_RATE_LIMIT_PER_MIN",
+            &mut self.rate_limit.login_per_min,
+        )?;
+        override_value(
+            get,
+            "LOGIN_ACCOUNT_RATE_LIMIT_PER_MIN",
+            &mut self.rate_limit.login_account_per_min,
+        )?;
+        override_value(
+            get,
+            "HEAVY_RATE_LIMIT_PER_MIN",
+            &mut self.rate_limit.heavy_per_min,
+        )?;
         Ok(())
     }
 

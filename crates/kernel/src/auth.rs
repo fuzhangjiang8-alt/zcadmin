@@ -120,7 +120,7 @@ impl CurrentUser {
         if self.has_fresh_auth(max_age_secs) {
             Ok(())
         } else {
-            Err(AppError::Forbidden)
+            Err(AppError::StepUpRequired)
         }
     }
 }
@@ -136,7 +136,7 @@ impl FromRequestParts<AppState> for CurrentUser {
             if token.starts_with("zcapp.") {
                 crate::auth_pat::resolve_app_credential(state, &token, parts).await?
             } else {
-                crate::auth_pat::resolve_api_token(state, &token).await?
+                crate::auth_pat::resolve_api_token(state, &token, parts).await?
             }
         } else {
             let token = extract_token(parts).ok_or(AppError::Unauthorized)?;

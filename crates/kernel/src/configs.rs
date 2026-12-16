@@ -80,12 +80,9 @@ pub struct UpdateConfigRequest {
 /// 路由。
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/system/configs", get(list_configs).post(create_config))
-        .route("/api/system/configs/public", get(public_configs))
-        .route(
-            "/api/system/configs/{id}",
-            put(update_config).delete(delete_config),
-        )
+        .route("/configs", get(list_configs).post(create_config))
+        .route("/configs/public", get(public_configs))
+        .route("/configs/{id}", put(update_config).delete(delete_config))
 }
 
 /// 配置列表。

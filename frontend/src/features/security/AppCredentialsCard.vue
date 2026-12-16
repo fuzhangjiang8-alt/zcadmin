@@ -3,7 +3,7 @@
     应用凭据管理（F4）：创建/轮换时令牌只展示一次；停用立即失效。
     边界：只负责凭据管理 UI；鉴权本身在后端 Bearer/HMAC。
   -->
-  <a-card :bordered="false" :title="t('securityCenter.appCredentials')" class="section-card">
+  <a-card v-if="canManage" :bordered="false" :title="t('securityCenter.appCredentials')" class="section-card">
     <template #extra>
       <a-button type="primary" size="small" @click="createOpen = true">
         {{ t('securityCenter.createCredential') }}
@@ -41,9 +41,11 @@
         </template>
         <template v-else-if="column.key === 'actions'">
           <a-space>
-            <a-button type="link" size="small" @click="rotate(record.id)">
-              {{ t('securityCenter.rotateCredential') }}
-            </a-button>
+            <a-popconfirm :title="t('securityCenter.rotateCredential')" :ok-text="t('common.confirm')" @confirm="rotate(record.id)">
+              <a-button type="link" size="small">
+                {{ t('securityCenter.rotateCredential') }}
+              </a-button>
+            </a-popconfirm>
             <a-popconfirm :title="t('securityCenter.disableCredential')" @confirm="disable(record.id)">
               <a-button type="link" size="small" danger>
                 {{ t('securityCenter.disableCredential') }}
@@ -68,7 +70,7 @@
           <a-input v-model:value="form.name" />
         </a-form-item>
         <a-form-item :label="t('securityCenter.bindUser')" required>
-          <a-select v-model:value="form.userId" :placeholder="t('securityCenter.selectUser')">
+          <a-select v-model:value="form.userId" show-search :filter-option="false" :placeholder="t('securityCenter.selectUser')" @search="onUserSearch" @focus="() => onUserSearch('')">
             <a-select-option v-for="u in userOptions" :key="u.id" :value="u.id">
               {{ u.username }}（{{ u.displayName }}）
             </a-select-option>
@@ -91,6 +93,8 @@ import { ApiError, http } from '../../api/client';
 import { formatDateTime } from '../../utils/datetime';
 import { TABLE_PROPS } from '../../components/layout/table';
 import type { PageResult } from '../../types/page';
+import { hasPerm } from '../../stores/session';
+import { runWithStepUp } from '../../composables/useStepUp';
 
 interface AppCredential {
   id: string;
@@ -118,25 +122,33 @@ const createOpen = ref(false);
 const issuedToken = ref('');
 const form = reactive({ appId: '', name: '', userId: undefined as string | undefined, scopes: '' });
 
+const canManage = computed(() => hasPerm('system:app_credential:manage'));
 const listQuery = useQuery({
+  enabled: canManage,
   queryKey: ['app-credentials'],
   queryFn: ({ signal }) => http.get<AppCredential[]>('/api/system/app-credentials', signal),
 });
 const credentials = computed(() => listQuery.data.value ?? []);
 const loading = computed(() => listQuery.isFetching.value);
 
-const usersQuery = useQuery({
-  queryKey: ['app-credential-users'],
-  queryFn: ({ signal }) => http.get<PageResult<UserOption>>('/api/system/users?page=1&size=200', signal),
-});
-const userOptions = computed(() => usersQuery.data.value?.data ?? []);
+const userOptions = ref<UserOption[]>([]);
+let userSearchTimer: ReturnType<typeof setTimeout> | undefined;
+function onUserSearch(keyword: string): void {
+  clearTimeout(userSearchTimer);
+  userSearchTimer = setTimeout(() => {
+    void http
+      .get<PageResult<UserOption>>(`/api/system/users?page=1&size=50&keyword=${encodeURIComponent(keyword.trim())}`)
+      .then((page) => { userOptions.value = page.data; })
+      .catch(() => {});
+  }, 250);
+}
 
 const columns = computed(() => [
   { title: t('securityCenter.appId'), dataIndex: 'appId', key: 'appId', width: 180 },
   { title: t('securityCenter.credentialName'), dataIndex: 'name', key: 'name' },
   { title: t('securityCenter.colRead'), dataIndex: 'enabled', key: 'enabled', width: 110 },
   { title: t('securityCenter.colTime'), dataIndex: 'lastUsedAt', key: 'lastUsedAt', width: 180, customRender: ({ text }: { text: string | null }) => formatDateTime(text) },
-  { title: t('workflow.colActions'), key: 'actions', width: 180, fixed: 'right' as const },
+  { title: t('common.actions'), key: 'actions', width: 180, fixed: 'right' as const },
 ]);
 
 function invalidate(): void {
@@ -148,12 +160,12 @@ function failure(error: unknown): void {
 
 const createMutation = useMutation({
   mutationFn: () =>
-    http.post<CreatedCredential>('/api/system/app-credentials', {
+    runWithStepUp(() => http.post<CreatedCredential>('/api/system/app-credentials', {
       appId: form.appId.trim(),
       name: form.name.trim(),
       userId: form.userId,
       scopes: form.scopes.split(',').map((s) => s.trim()).filter(Boolean),
-    }),
+    })),
   onSuccess: (resp) => {
     issuedToken.value = resp.token;
     createOpen.value = false;
@@ -170,7 +182,7 @@ function submitCreate(): void {
 
 async function rotate(id: string): Promise<void> {
   try {
-    const resp = await http.post<CreatedCredential>(`/api/system/app-credentials/${id}/rotate`);
+    const resp = await runWithStepUp(() => http.post<CreatedCredential>(`/api/system/app-credentials/${id}/rotate`));
     issuedToken.value = resp.token;
     invalidate();
   } catch (error) {

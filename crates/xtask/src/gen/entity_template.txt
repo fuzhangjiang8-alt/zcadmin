@@ -37,6 +37,12 @@ fn require(user: &CurrentUser, code: &str) -> Result<(), AppError> {{
     }}
 }}
 
+/// 数据权限片段（统一走内核实现，禁止在生成代码中复制条件块）。
+fn scope_sql(scope: &str, user: &str, dept: &str) -> String {{
+    {scope_helper_body}
+}}
+
+// __TYPES_SPLIT__
 /// {name}视图对象。
 #[derive(Debug, Serialize, FromRow, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -74,16 +80,7 @@ pub fn router() -> Router<AppState> {{
 }}
 
 /// 列表。
-#[utoipa::path(
-    get,
-    path = "{api_path}",
-    tag = "{schema}",
-    params(
-        ("page" = Option<u64>, Query, description = "页码"),
-        ("size" = Option<u64>, Query, description = "每页条数")
-    ),
-    responses((status = 200, description = "分页列表", body = ApiResponse<Page<{struct_name}Vo>>))
-)]
+#[utoipa::path(get, path = "{api_path}", tag = "{schema}", params( ("page" = Option<u64>, Query, description = "页码"), ("size" = Option<u64>, Query, description = "每页条数") ), responses((status = 200, description = "分页列表", body = ApiResponse<Page<{struct_name}Vo>>)))]
 pub async fn list(
     State(_state): State<AppState>,
     user: CurrentUser,
@@ -97,18 +94,18 @@ pub async fn list(
         .map(|s| format!("%{{}}%", s.trim()))
         .filter(|s| s != "%%");
 
-    let sql = r#"
+    let sql = format!(r#"
         SELECT {select_cols}
         FROM {schema}.{table} t
         WHERE t.deleted_at IS NULL
           AND t.tenant_id = $2
           AND ($1::text IS NULL OR {keyword_clause})
-          {scope_list}
+          {{}}
         ORDER BY t.created_at DESC, t.id
         LIMIT $3 OFFSET $4
-    "#;
+    "#, scope_sql("$5", "$6", "$7"));
 
-    let rows = sqlx::query_as::<_, {struct_name}Vo>(sql)
+    let rows = sqlx::query_as::<_, {struct_name}Vo>(&sql)
         .bind(keyword.as_deref())
         .bind(user.tenant_id)
         .bind(q.page.limit())
@@ -116,15 +113,14 @@ pub async fn list(
 {scope_binds}        .fetch_all(&mut *tx)
         .await?;
 
-    let total: i64 = sqlx::query_scalar(
+    let total: i64 = sqlx::query_scalar(&format!(
         r#"
         SELECT count(*) FROM {schema}.{table} t
         WHERE t.deleted_at IS NULL
           AND t.tenant_id = $2
           AND ($1::text IS NULL OR {keyword_clause})
-          {scope_count}
-        "#,
-    )
+          {{}}
+        "#, scope_sql("$3", "$4", "$5")))
     .bind(keyword.as_deref())
     .bind(user.tenant_id)
 {count_scope_binds}    .fetch_one(&mut *tx)
@@ -138,13 +134,7 @@ pub async fn list(
 }}
 
 /// 详情。
-#[utoipa::path(
-    get,
-    path = "{api_path}/{{id}}",
-    tag = "{schema}",
-    params(("id" = Uuid, Path, description = "主键")),
-    responses((status = 200, description = "详情", body = ApiResponse<{struct_name}Vo>))
-)]
+#[utoipa::path(get, path = "{api_path}/{{id}}", tag = "{schema}", params(("id" = Uuid, Path, description = "主键")), responses((status = 200, description = "详情", body = ApiResponse<{struct_name}Vo>)))]
 pub async fn detail(
     State(_state): State<AppState>,
     user: CurrentUser,
@@ -152,14 +142,14 @@ pub async fn detail(
     Path(id): Path<Uuid>,
 ) -> ApiResult<{struct_name}Vo> {{
     require(&user, perm::LIST)?;
-    let sql = r#"
+    let sql = format!(r#"
         SELECT {select_cols}
         FROM {schema}.{table} t
         WHERE t.id = $1 AND t.tenant_id = $2 AND t.deleted_at IS NULL
-        {scope_get}
-    "#;
+        {{}}
+    "#, scope_sql("$3", "$4", "$5"));
 
-    let vo = sqlx::query_as::<_, {struct_name}Vo>(sql)
+    let vo = sqlx::query_as::<_, {struct_name}Vo>(&sql)
         .bind(id)
         .bind(user.tenant_id)
 {scope_binds}        .fetch_optional(&mut *tx)
@@ -171,13 +161,7 @@ pub async fn detail(
 }}
 
 /// 创建。
-#[utoipa::path(
-    post,
-    path = "{api_path}",
-    tag = "{schema}",
-    request_body = Create{struct_name}Request,
-    responses((status = 200, description = "创建成功", body = ApiResponse<{struct_name}Vo>))
-)]
+#[utoipa::path(post, path = "{api_path}", tag = "{schema}", request_body = Create{struct_name}Request, responses((status = 200, description = "创建成功", body = ApiResponse<{struct_name}Vo>)))]
 pub async fn create(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -191,7 +175,7 @@ pub async fn create(
         RETURNING {return_cols}
     "#;
 
-    let vo = sqlx::query_as::<_, {struct_name}Vo>(sql)
+    let vo = sqlx::query_as::<_, {struct_name}Vo>(&sql)
         .bind(Uuid::now_v7())
         .bind(user.tenant_id)
 {insert_binds}        .fetch_one(&mut *tx)
@@ -211,14 +195,7 @@ pub async fn create(
 }}
 
 /// 更新。
-#[utoipa::path(
-    patch,
-    path = "{api_path}/{{id}}",
-    tag = "{schema}",
-    params(("id" = Uuid, Path, description = "主键")),
-    request_body = Update{struct_name}Request,
-    responses((status = 200, description = "更新后的记录", body = ApiResponse<{struct_name}Vo>))
-)]
+#[utoipa::path(patch, path = "{api_path}/{{id}}", tag = "{schema}", params(("id" = Uuid, Path, description = "主键")), request_body = Update{struct_name}Request, responses((status = 200, description = "更新后的记录", body = ApiResponse<{struct_name}Vo>)))]
 pub async fn update(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -227,24 +204,33 @@ pub async fn update(
     Json(req): Json<Update{struct_name}Request>,
 ) -> ApiResult<{struct_name}Vo> {{
     require(&user, perm::EDIT)?;
-    let sql = r#"
+    let before = kernel::audit::snapshot(&mut tx, "{schema}.{table}", id, user.tenant_id).await?;
+    let sql = format!(r#"
         UPDATE {schema}.{table} t SET
 {update_sets}            updated_at = now(),
             updated_by = $3,
             version = t.version + 1
         WHERE t.id = $1 AND t.tenant_id = $2 AND t.deleted_at IS NULL
-        {scope_update}
+        {{}}
+        {expected_clause}
         RETURNING {return_cols}
-    "#;
+    "#, {scope_update_call});
 
-    let vo = sqlx::query_as::<_, {struct_name}Vo>(sql)
+    let vo = sqlx::query_as::<_, {struct_name}Vo>(&sql)
         .bind(id)
         .bind(user.tenant_id)
         .bind(user.user_id)
-{update_binds}{scope_binds}        .fetch_optional(&mut *tx)
+{update_binds}{scope_binds}{expected_bind}        .fetch_optional(&mut *tx)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or_else(|| {{
+            if req.expected_version.is_some() && before.is_some() {{
+                AppError::Conflict("记录已变更，请刷新后重试".into())
+            }} else {{
+                AppError::NotFound
+            }}
+        }})?;
 
+    let after = kernel::audit::snapshot(&mut tx, "{schema}.{table}", id, user.tenant_id).await?;
     tx.commit().await?;
     kernel::audit::record_user(
         &state.db,
@@ -252,20 +238,14 @@ pub async fn update(
         "{schema}.{table}.update",
         "{table}",
         Some(&vo.id.to_string()),
-        None,
+        Some(serde_json::json!({{ "before": before, "after": after }})),
     )
     .await;
     Ok(ApiResponse::new(vo))
 }}
 
 /// 删除（软删）。
-#[utoipa::path(
-    delete,
-    path = "{api_path}/{{id}}",
-    tag = "{schema}",
-    params(("id" = Uuid, Path, description = "主键")),
-    responses((status = 200, description = "删除成功"))
-)]
+#[utoipa::path(delete, path = "{api_path}/{{id}}", tag = "{schema}", params(("id" = Uuid, Path, description = "主键")), responses((status = 200, description = "删除成功")))]
 pub async fn delete(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -273,14 +253,14 @@ pub async fn delete(
     Path(id): Path<Uuid>,
 ) -> ApiResult<()> {{
     require(&user, perm::DELETE)?;
-    let sql = r#"
+    let sql = format!(r#"
         UPDATE {schema}.{table} t
         SET deleted_at = now(), updated_by = $3, version = t.version + 1
         WHERE t.id = $1 AND t.tenant_id = $2 AND t.deleted_at IS NULL
-        {scope_delete}
-    "#;
+        {{}}
+    "#, scope_sql("$4", "$5", "$6"));
 
-    let affected = sqlx::query(sql)
+    let affected = sqlx::query(&sql)
         .bind(id)
         .bind(user.tenant_id)
         .bind(user.user_id)

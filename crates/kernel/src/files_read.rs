@@ -20,13 +20,10 @@ use crate::tenant::TenantTx;
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(
-            "/api/system/files/{id}",
+            "/files/{id}",
             axum::routing::get(get_meta).delete(delete_file),
         )
-        .route(
-            "/api/system/files/{id}/content",
-            axum::routing::get(download),
-        )
+        .route("/files/{id}/content", axum::routing::get(download))
 }
 
 /// 文件元数据。
@@ -142,9 +139,14 @@ async fn delete_file(
 
     // 数据库提交失败必须保留文件；反过来的顺序会让仍可见的元数据指向丢失内容。
     tx.commit().await?;
-    // 物理删除失败保留软删记录与 storage_key，供运维重试清理，不恢复对外可见性。
+    // 物理删除失败入持久化回收队列自动重试，不恢复对外可见性。
     if let Err(e) = state.storage.remove(&key).await {
-        tracing::warn!(error = %e, key = %key, "删除物理文件失败，等待清理任务处理");
+        tracing::warn!(error = %e, key = %key, "删除物理文件失败，已登记回收队列");
+        if let Err(enqueue_err) =
+            crate::storage_gc::enqueue_pool(&state.db, &key, false, "file_delete_failed").await
+        {
+            tracing::error!(error = %enqueue_err, key = %key, "登记存储回收队列失败");
+        }
     }
 
     crate::audit::record_user(

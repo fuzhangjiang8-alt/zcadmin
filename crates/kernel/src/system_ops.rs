@@ -243,7 +243,7 @@ pub(crate) async fn ops_detail(
             .fetch_one(&mut *tx)
             .await?;
             let exp_str = format!("{exp_pending} / {exp_ok} / {exp_fail}");
-            kvs(vec![
+            let mut items = kvs(vec![
                 ("Online Sessions", online_sessions.to_string(), "ok"),
                 (
                     "Export Tasks (Running / Success / Failed)",
@@ -265,7 +265,9 @@ pub(crate) async fn ops_detail(
                     "PostgreSQL pg_try_advisory_lock".into(),
                     "ok",
                 ),
-            ])
+            ]);
+            items.extend(crate::system_ops_jobs::schedule_items(&mut tx).await);
+            items
         }
         _ => return Err(AppError::NotFound),
     };

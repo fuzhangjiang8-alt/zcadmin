@@ -1378,6 +1378,7 @@ dependencies = [
  "base64 0.22.1",
  "calamine",
  "chrono",
+ "futures-util",
  "hmac",
  "inventory",
  "jsonwebtoken",

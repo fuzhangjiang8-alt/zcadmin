@@ -63,6 +63,22 @@ pub async fn connect(cfg: &DatabaseConfig) -> anyhow::Result<PgPool> {
     Ok(pool)
 }
 
+/// 启动期实测当前连接角色属性（ADR-0012）：强制模式下超管/BYPASSRLS 一律拒绝启动。
+///
+/// 仅查用户名（如 `postgres`）可被「改名的超级用户」绕过，必须查 `pg_roles` 实际属性。
+pub async fn verify_runtime_role(pool: &PgPool) -> anyhow::Result<()> {
+    let (is_super, bypass_rls): (bool, bool) =
+        sqlx::query_as("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
+            .fetch_one(pool)
+            .await
+            .context("读取当前数据库角色属性失败")?;
+    anyhow::ensure!(
+        !is_super && !bypass_rls,
+        "运行角色为超级用户或具备 BYPASSRLS，将绕过 FORCE RLS，已拒绝启动（ADR-0012），请改用 NOSUPERUSER NOBYPASSRLS 角色"
+    );
+    Ok(())
+}
+
 /// 校验 schema 名是否合法。
 ///
 /// schema 名会拼进 SQL（DDL 不支持参数绑定），因此必须严格限制字符集，

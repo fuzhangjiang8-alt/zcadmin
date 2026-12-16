@@ -204,6 +204,7 @@ jobs:
           DO $$
           DECLARE
             t record;
+            s text;
           BEGIN
             IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rls_probe') THEN
               CREATE ROLE rls_probe LOGIN PASSWORD 'rls_probe' NOSUPERUSER NOBYPASSRLS;
@@ -214,18 +215,21 @@ jobs:
 
             -- 模拟生产里的「建表角色」：rls_owner 必须真的拥有表，
             -- 否则 FORCE 与非 FORCE 行为一致，测试就失去意义。
-            -- ALTER SCHEMA OWNER 不会改变已有表，必须逐表转移。
-            FOR t IN
-              SELECT tablename FROM pg_tables WHERE schemaname = 'sys'
-            LOOP
-              EXECUTE format('ALTER TABLE sys.%I OWNER TO rls_owner', t.tablename);
+            -- P2-4：覆盖全部受管 schema（sys/crm/workflow/demo），动态全表 RLS 门禁需要探测角色可读。
+            FOR s IN ARRAY ARRAY['sys', 'crm', 'workflow', 'demo'] LOOP
+              IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = s) THEN
+                FOR t IN
+                  SELECT tablename FROM pg_tables WHERE schemaname = s
+                LOOP
+                  EXECUTE format('ALTER TABLE %I.%I OWNER TO rls_owner', s, t.tablename);
+                END LOOP;
+                EXECUTE format('ALTER SCHEMA %I OWNER TO rls_owner', s);
+                EXECUTE format('GRANT USAGE ON SCHEMA %I TO rls_probe', s);
+                EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO rls_probe', s);
+                -- 之后新建的分区（测试期间可能创建）也要可读
+                EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT ON TABLES TO rls_probe', s);
+              END IF;
             END LOOP;
-            ALTER SCHEMA sys OWNER TO rls_owner;
-
-            GRANT USAGE ON SCHEMA sys TO rls_probe;
-            GRANT SELECT ON ALL TABLES IN SCHEMA sys TO rls_probe;
-            -- 之后新建的分区（测试期间可能创建）也要可读
-            ALTER DEFAULT PRIVILEGES IN SCHEMA sys GRANT SELECT ON TABLES TO rls_probe;
           END $$;
           SQL
 
@@ -309,6 +313,18 @@ jobs:
 
       - name: Validate compose
         run: docker compose config > /dev/null
+
+      - name: Smoke boot compose and probe /readyz
+        run: |
+          docker compose up -d --build
+          trap 'docker compose logs || true; docker compose down -v || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/readyz > /dev/null; then
+              echo "readyz OK (try $i)"; exit 0;
+            fi
+            sleep 3;
+          done
+          echo "readyz never became ready"; docker compose ps; exit 1
 
 
   # Flutter 移动端与 Tauri 桌面端已拆为独立工作流（mobile.yml / desktop.yml），

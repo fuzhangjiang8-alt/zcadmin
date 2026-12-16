@@ -22,11 +22,8 @@ use uuid::Uuid;
 /// 路由。
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/system/posts", get(list_posts).post(create_post))
-        .route(
-            "/api/system/posts/{id}",
-            put(update_post).delete(delete_post),
-        )
+        .route("/posts", get(list_posts).post(create_post))
+        .route("/posts/{id}", put(update_post).delete(delete_post))
         .merge(crate::posts_user::router())
 }
 

@@ -47,7 +47,7 @@
 
 | 方向 | 事件 | 说明 | 代码状态 |
 |---|---|---|---|
-| 发布 | `demo.item.created` | 计划在接入 outbox 后生效 | **未实现**：仓库没有 outbox/事件总线 |
+| 发布 | `demo.item.created` | 计划中 | **未实现**：demo 插件未调用 `kernel::outbox::record`（事件总线本身已在内核落地） |
 | 订阅 | 无 | — | — |
 
 ## 6. 状态机

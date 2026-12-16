@@ -810,10 +810,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 列表。 */
+        /** 应用凭据列表。 */
         get: operations["list_credentials"];
         put?: never;
-        /** 创建凭据（返回完整令牌一次）。 */
+        /** 创建应用凭据（单事务原子落库，返回完整令牌一次）。 */
         post: operations["create_credential"];
         delete?: never;
         options?: never;
@@ -831,7 +831,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** 停用凭据（软：enabled=false，令牌立即失效）。 */
+        /** 停用凭据（软停用：enabled=false，令牌立即失效）。 */
         delete: operations["disable_credential"];
         options?: never;
         head?: never;
@@ -847,7 +847,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 轮换密钥（旧令牌立即失效）。 */
+        /** 轮换密钥（单事务原子替换，旧令牌立即失效）。 */
         post: operations["rotate_credential"];
         delete?: never;
         options?: never;
@@ -3530,7 +3530,7 @@ export interface components {
         };
         /** @description 成功响应包装器。 */
         ApiResponse_CreatedCredentialVo: {
-            /** @description 创建响应（token 只返回这一次）。 */
+            /** @description 创建或轮换响应（完整令牌只返回这一次）。 */
             data: components["schemas"]["AppCredentialVo"] & {
                 /** @description 完整令牌 `zcapp.{tenant}.{app_id}.{secret}`（只显示一次）。 */
                 token: string;
@@ -4160,6 +4160,10 @@ export interface components {
                  * @description JIT 默认角色。
                  */
                 defaultRoleId?: string | null;
+                /** @description 允许的邮箱域名白名单（空 = 不限）。 */
+                allowedEmailDomains: string[];
+                /** @description 是否允许已验证邮箱自动绑定普通账号。 */
+                autoBindEmail: boolean;
                 /**
                  * Format: date-time
                  * @description 创建时间。
@@ -5652,19 +5656,19 @@ export interface components {
             data: {
                 /**
                  * Format: uuid
-                 * @description id。
+                 * @description 凭据主键。
                  */
                 id: string;
-                /** @description 应用_id（租户内唯一）。 */
+                /** @description 应用标识（租户内唯一）。 */
                 appId: string;
-                /** @description 名称。 */
+                /** @description 显示名称。 */
                 name: string;
                 /**
                  * Format: uuid
-                 * @description 绑定服务账号。
+                 * @description 绑定服务账号用户 ID。
                  */
                 userId: string;
-                /** @description 允许的权限子集（空 = 账号全部权限）。 */
+                /** @description 允许的权限子集（非空）。 */
                 scopes: string[];
                 /** @description 是否启用。 */
                 enabled: boolean;
@@ -5675,7 +5679,7 @@ export interface components {
                 expiresAt?: string | null;
                 /**
                  * Format: date-time
-                 * @description 最近使用。
+                 * @description 最近使用时间（60 秒节流更新）。
                  */
                 lastUsedAt?: string | null;
                 /**
@@ -6084,6 +6088,10 @@ export interface components {
                  * @description JIT 默认角色。
                  */
                 defaultRoleId?: string | null;
+                /** @description 允许的邮箱域名白名单（空 = 不限）。 */
+                allowedEmailDomains: string[];
+                /** @description 是否允许已验证邮箱自动绑定普通账号。 */
+                autoBindEmail: boolean;
                 /**
                  * Format: date-time
                  * @description 创建时间。
@@ -6833,19 +6841,19 @@ export interface components {
         AppCredentialVo: {
             /**
              * Format: uuid
-             * @description id。
+             * @description 凭据主键。
              */
             id: string;
-            /** @description 应用_id（租户内唯一）。 */
+            /** @description 应用标识（租户内唯一）。 */
             appId: string;
-            /** @description 名称。 */
+            /** @description 显示名称。 */
             name: string;
             /**
              * Format: uuid
-             * @description 绑定服务账号。
+             * @description 绑定服务账号用户 ID。
              */
             userId: string;
-            /** @description 允许的权限子集（空 = 账号全部权限）。 */
+            /** @description 允许的权限子集（非空）。 */
             scopes: string[];
             /** @description 是否启用。 */
             enabled: boolean;
@@ -6856,7 +6864,7 @@ export interface components {
             expiresAt?: string | null;
             /**
              * Format: date-time
-             * @description 最近使用。
+             * @description 最近使用时间（60 秒节流更新）。
              */
             lastUsedAt?: string | null;
             /**
@@ -7460,19 +7468,19 @@ export interface components {
              */
             signedAt?: string | null;
         };
-        /** @description 创建请求。 */
+        /** @description 创建应用凭据请求。 */
         CreateCredentialRequest: {
-            /** @description 应用_id（字母数字与 _-，3~32）。 */
+            /** @description 应用标识（小写字母/数字/_/-，3~32 位）。 */
             appId: string;
-            /** @description 名称。 */
+            /** @description 名称（1~128 字符）。 */
             name: string;
             /**
              * Format: uuid
-             * @description 绑定服务账号用户 id。
+             * @description 绑定服务账号用户 ID（不得为超级管理员）。
              */
             userId: string;
-            /** @description 允许权限子集（为空表示账号全部权限）。 */
-            scopes?: string[];
+            /** @description 允许权限子集（必填非空，且调用者自身须持有对应权限）。 */
+            scopes: string[];
             /**
              * Format: int64
              * @description 有效期天数（可选，1~3650）。
@@ -7721,7 +7729,7 @@ export interface components {
              */
             flowId?: string | null;
         };
-        /** @description 创建响应（token 只返回这一次）。 */
+        /** @description 创建或轮换响应（完整令牌只返回这一次）。 */
         CreatedCredentialVo: components["schemas"]["AppCredentialVo"] & {
             /** @description 完整令牌 `zcapp.{tenant}.{app_id}.{secret}`（只显示一次）。 */
             token: string;
@@ -7791,6 +7799,8 @@ export interface components {
             source?: string | null;
             /** @description 所属行业字典编码。 */
             industry?: string | null;
+            /** @description 公海池视图：true 时仅返回公海客户（全租户可见）。 */
+            publicOnly?: boolean | null;
         };
         /** @description 客户视图对象。 */
         CustomerVo: {
@@ -8561,6 +8571,10 @@ export interface components {
              * @description JIT 默认角色。
              */
             defaultRoleId?: string | null;
+            /** @description 允许的邮箱域名白名单（空 = 不限）。 */
+            allowedEmailDomains: string[];
+            /** @description 是否允许已验证邮箱自动绑定普通账号。 */
+            autoBindEmail: boolean;
             /**
              * Format: date-time
              * @description 创建时间。
@@ -9192,6 +9206,10 @@ export interface components {
              * @description JIT 默认角色（可选）。
              */
             defaultRoleId?: string | null;
+            /** @description 允许的邮箱域名白名单（空 = 不限；条目如 `corp.example`）。 */
+            allowedEmailDomains?: string[];
+            /** @description 是否允许已验证邮箱自动绑定普通账号（默认 false；超管永不生效）。 */
+            autoBindEmail?: boolean;
         };
         /** @description 数据范围预览参数。 */
         ScopePreviewQuery: {
@@ -10060,6 +10078,11 @@ export interface components {
             email?: string | null;
             /** @description is_primary */
             isPrimary?: boolean | null;
+            /**
+             * Format: int64
+             * @description 乐观锁期望版本（可选，传入且失配返回 409）。
+             */
+            expectedVersion?: number | null;
         };
         /** @description 更新请求（全部可选）。 */
         UpdateContractRequest: {
@@ -10089,6 +10112,11 @@ export interface components {
              * @description signed_at
              */
             signedAt?: string | null;
+            /**
+             * Format: int64
+             * @description 乐观锁期望版本（可选，传入且失配返回 409）。
+             */
+            expectedVersion?: number | null;
         };
         /** @description 更新客户请求体（全部字段可选，传 null 表示不修改）。 */
         UpdateCustomerRequest: {
@@ -10108,6 +10136,11 @@ export interface components {
             email?: string | null;
             /** @description 备注。 */
             remark?: string | null;
+            /**
+             * Format: int64
+             * @description 乐观锁期望版本（可选，传入且失配返回 409）。
+             */
+            expectedVersion?: number | null;
         };
         /** @description 更新部门请求体。 */
         UpdateDeptRequest: {
@@ -10164,6 +10197,11 @@ export interface components {
              * @description expected_close
              */
             expectedClose?: string | null;
+            /**
+             * Format: int64
+             * @description 乐观锁期望版本（可选，传入且失配返回 409）。
+             */
+            expectedVersion?: number | null;
         };
         /** @description 更新请求（全部可选）。 */
         UpdatePaymentRequest: {
@@ -10186,6 +10224,11 @@ export interface components {
             paidAt?: string | null;
             /** @description method */
             method?: string | null;
+            /**
+             * Format: int64
+             * @description 乐观锁期望版本（可选，传入且失配返回 409）。
+             */
+            expectedVersion?: number | null;
         };
         /** @description 更新角色请求体。 */
         UpdateRoleRequest: {
@@ -11251,6 +11294,8 @@ export interface operations {
                 source?: string;
                 /** @description 所属行业 */
                 industry?: string;
+                /** @description true 时仅看公海池客户 */
+                publicOnly?: boolean;
             };
             header?: never;
             path?: never;
@@ -12048,6 +12093,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_CreatedCredentialVo"];
                 };
+            };
+            /** @description 无权限、需二次验证或越权授予 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 绑定用户不存在 */
             404: {
@@ -15727,6 +15779,8 @@ export interface operations {
                 bizType?: string;
                 /** @description 关键字 */
                 keyword?: string;
+                /** @description 视图: todo/initiated/handled/all */
+                view?: string;
             };
             header?: never;
             path?: never;

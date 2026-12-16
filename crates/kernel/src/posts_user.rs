@@ -18,10 +18,7 @@ use crate::tenant::TenantTx;
 
 /// 用户岗位路由（挂在根路径下）。
 pub(crate) fn router() -> Router<AppState> {
-    Router::new().route(
-        "/api/system/users/{id}/posts",
-        get(get_user_posts).put(set_user_posts),
-    )
+    Router::new().route("/users/{id}/posts", get(get_user_posts).put(set_user_posts))
 }
 
 /// 用户岗位绑定请求。

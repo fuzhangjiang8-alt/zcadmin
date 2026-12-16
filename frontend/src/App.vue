@@ -4,6 +4,7 @@
        与同排四字按钮视觉不一致，统一关闭。 -->
   <a-config-provider :locale="antdLocale" :theme="theme" :auto-insert-space-in-button="false">
     <router-view />
+    <StepUpModal />
   </a-config-provider>
 </template>
 
@@ -17,6 +18,7 @@ import zhCN from 'ant-design-vue/es/locale/zh_CN';
 import enUS from 'ant-design-vue/es/locale/en_US';
 import dayjs from 'dayjs';
 import { theme } from './theme';
+import StepUpModal from './features/security/StepUpModal.vue';
 
 // 主题令牌见 theme.ts：组件级配色统一在那里，避免只改按钮导致两种蓝紫混用。
 const { locale } = useI18n();

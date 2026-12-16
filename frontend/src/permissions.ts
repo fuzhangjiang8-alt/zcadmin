@@ -24,6 +24,7 @@ export const PERMS = {
   PAYMENT_DELETE: 'crm:payment:delete',
   PAYMENT_EDIT: 'crm:payment:edit',
   PAYMENT_LIST: 'crm:payment:list',
+  APP_CREDENTIAL_MANAGE: 'system:app_credential:manage',
   AUDIT_ALERT: 'system:audit:alert',
   AUDIT_LIST: 'system:audit:list',
   CONFIG_EDIT: 'system:config:edit',

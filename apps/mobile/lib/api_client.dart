@@ -5,6 +5,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 后端地址：真机调试时改成局域网 IP。
@@ -22,9 +23,65 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// Cookie 随应用进程退出而清除，不持久化凭据。
+/// 登录结果三态：直接登录成功 / 需要第二段 MFA / 需先完成 MFA 设置引导。
+sealed class LoginOutcome {}
+
+/// 已签发会话 Cookie（mustChangePassword 为真时须先改密才能进入主页）。
+class LoggedIn extends LoginOutcome {
+  LoggedIn({required this.mustChangePassword});
+  final bool mustChangePassword;
+}
+
+/// 需要 TOTP/恢复码第二段校验（尚未签发 Cookie）。
+class MfaRequired extends LoginOutcome {
+  MfaRequired({required this.challengeToken});
+  final String challengeToken;
+}
+
+/// 租户策略强制 MFA 但用户尚未设置：移动端暂不支持 enrollment，引导去网页端完成。
+class MfaSetupRequired extends LoginOutcome {}
+
+/// 会话 Cookie 经系统安全存储持久化（Keychain/Keystore），登出或 401 时清除。
 class ApiClient {
   String? _cookie;
+  final FlutterSecureStorage _secure = const FlutterSecureStorage();
+
+  /// 任一已登录请求收到 401 时回调（由登录页注册：清栈回登录页）。
+  void Function()? onUnauthorized;
+
+  /// 启动时恢复安全存储中的会话（无则保持未登录）。
+  Future<void> restoreSession() async {
+    _cookie = await _secure.read(key: 'zcadmin.cookie');
+  }
+
+  Future<void> _persistCookie() async {
+    if (_cookie != null) {
+      await _secure.write(key: 'zcadmin.cookie', value: _cookie!);
+    }
+  }
+
+  Future<void> _dropSession() async {
+    _cookie = null;
+    await _secure.delete(key: 'zcadmin.cookie');
+  }
+
+  /// 统一错误出口：401 且存在会话时全局退登，其余抛业务错误详情。
+  void _ensureOk(http.Response resp) {
+    if (resp.statusCode == 200) return;
+    if (resp.statusCode == 401 && _cookie != null) {
+      _cookie = null;
+      _secure.delete(key: 'zcadmin.cookie');
+      onUnauthorized?.call();
+    }
+    throw ApiException(_problemDetail(resp));
+  }
+
+  bool _captureCookie(http.Response resp) {
+    final setCookie = resp.headers['set-cookie'];
+    if (setCookie == null) return false;
+    _cookie = setCookie.split(';').first;
+    return true;
+  }
 
   /// 清理升级前遗留的持久化 Cookie，不将它恢复到当前会话。
   Future<void> clearLegacySession() async {
@@ -43,7 +100,7 @@ class ApiClient {
     if (resp.statusCode != 200 && resp.statusCode != 204 && resp.statusCode != 401) {
       throw ApiException(_problemDetail(resp));
     }
-    _cookie = null;
+    await _dropSession();
   }
 
   Map<String, String> get _headers => {
@@ -51,7 +108,8 @@ class ApiClient {
         if (_cookie != null) 'cookie': _cookie!,
       };
 
-  Future<void> login(String username, String password, String? tenant) async {
+  /// 第一段登录：成功签发 Cookie 直接进入主页；需要 MFA 时返回挑战令牌走第二段。
+  Future<LoginOutcome> login(String username, String password, String? tenant) async {
     final resp = await http.post(
       Uri.parse('$apiBase/api/auth/login'),
       headers: {'content-type': 'application/json'},
@@ -61,17 +119,57 @@ class ApiClient {
         'tenant': (tenant == null || tenant.isEmpty) ? null : tenant,
       }),
     ).timeout(const Duration(seconds: 30));
-
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
+    _ensureOk(resp);
+    final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+    final data = body['data'] as Map<String, dynamic>? ?? <String, dynamic>{};
+    if (data['mfaSetupRequired'] == true) {
+      return MfaSetupRequired();
     }
-
-    final setCookie = resp.headers['set-cookie'];
-    if (setCookie == null) {
+    if (data['requiresMfa'] == true) {
+      final token = data['mfaChallengeToken'] as String?;
+      if (token == null || token.isEmpty) {
+        throw ApiException('服务端未返回 MFA 挑战令牌');
+      }
+      return MfaRequired(challengeToken: token);
+    }
+    if (!_captureCookie(resp)) {
       throw ApiException('服务端未返回会话 Cookie');
     }
-    _cookie = setCookie.split(';').first;
+    await _persistCookie();
+    final user = data['user'] as Map<String, dynamic>? ?? <String, dynamic>{};
+    return LoggedIn(mustChangePassword: user['mustChangePassword'] == true);
+  }
 
+  /// 第二段 MFA 校验（TOTP 或恢复码）：成功后签发正式会话 Cookie。
+  Future<LoggedIn> verifyMfa(String challengeToken, String code) async {
+    final resp = await http.post(
+      Uri.parse('$apiBase/api/auth/mfa/verify'),
+      headers: {'content-type': 'application/json'},
+      body: jsonEncode({'challengeToken': challengeToken, 'code': code.trim()}),
+    ).timeout(const Duration(seconds: 30));
+    _ensureOk(resp);
+    if (!_captureCookie(resp)) {
+      throw ApiException('服务端未返回会话 Cookie');
+    }
+    await _persistCookie();
+    final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+    final data = body['data'] as Map<String, dynamic>? ?? <String, dynamic>{};
+    final user = data['user'] as Map<String, dynamic>? ?? <String, dynamic>{};
+    return LoggedIn(mustChangePassword: user['mustChangePassword'] == true);
+  }
+
+  /// 修改密码（首登强制改密拦截页使用）。
+  Future<void> changePassword(String oldPassword, String newPassword) async {
+    final resp = await http.post(
+      Uri.parse('$apiBase/api/auth/change-password'),
+      headers: _headers,
+      body: jsonEncode({
+        'oldPassword': oldPassword,
+        'newPassword': newPassword,
+        'revokeTokens': false,
+      }),
+    ).timeout(const Duration(seconds: 30));
+    _ensureOk(resp);
   }
 
   Future<List<Map<String, dynamic>>> customers() async {
@@ -79,9 +177,7 @@ class ApiClient {
       Uri.parse('$apiBase/api/crm/customers?page=1&size=50'),
       headers: _headers,
     );
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     final data = (body['data'] as Map<String, dynamic>)['data'] as List<dynamic>;
     return data.cast<Map<String, dynamic>>();
@@ -89,18 +185,14 @@ class ApiClient {
 
   Future<Map<String, dynamic>> _getObject(String path) async {
     final resp = await http.get(Uri.parse('$apiBase$path'), headers: _headers);
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     return body['data'] as Map<String, dynamic>;
   }
 
   Future<List<Map<String, dynamic>>> _getList(String path) async {
     final resp = await http.get(Uri.parse('$apiBase$path'), headers: _headers);
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     return (body['data'] as List<dynamic>).cast<Map<String, dynamic>>();
   }
@@ -122,9 +214,7 @@ class ApiClient {
       Uri.parse('$apiBase/api/crm/opportunities?page=1&size=50'),
       headers: _headers,
     );
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     final page = body['data'] as Map<String, dynamic>;
     return (page['data'] as List<dynamic>).cast<Map<String, dynamic>>();
@@ -144,9 +234,7 @@ class ApiClient {
 
   Future<List<Map<String, dynamic>>> _alertPage(String path) async {
     final resp = await http.get(Uri.parse('$apiBase$path'), headers: _headers);
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     final page = body['data'] as Map<String, dynamic>;
     return (page['data'] as List<dynamic>).cast<Map<String, dynamic>>();
@@ -163,9 +251,7 @@ class ApiClient {
       Uri.parse('$apiBase/api/system/audit-alert-subscriptions'),
       headers: _headers,
     );
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     return (body['data'] as List<dynamic>)
         .map((e) => (e as Map<String, dynamic>)['actionPattern'].toString())
@@ -178,9 +264,7 @@ class ApiClient {
       headers: {..._headers, 'content-type': 'application/json'},
       body: jsonEncode({'patterns': patterns}),
     );
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
   }
 
   Future<List<Map<String, dynamic>>> alertRules() async {
@@ -188,9 +272,7 @@ class ApiClient {
       Uri.parse('$apiBase/api/system/audit-alert-rules'),
       headers: _headers,
     );
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     return (body['data'] as List<dynamic>).cast<Map<String, dynamic>>();
   }
@@ -201,9 +283,7 @@ class ApiClient {
       headers: {..._headers, 'content-type': 'application/json'},
       body: jsonEncode({'rules': rules}),
     );
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
   }
 
   Future<void> ackAuditAlert(String id) async {
@@ -211,9 +291,7 @@ class ApiClient {
       Uri.parse('$apiBase/api/system/audit-alerts/$id/ack'),
       headers: _headers,
     );
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
   }
 
   Future<List<Map<String, dynamic>>> contractList() async {
@@ -221,9 +299,7 @@ class ApiClient {
       Uri.parse('$apiBase/api/crm/contracts?page=1&size=50'),
       headers: _headers,
     );
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     final page = body['data'] as Map<String, dynamic>;
     return (page['data'] as List<dynamic>).cast<Map<String, dynamic>>();
@@ -252,9 +328,7 @@ class ApiClient {
       Uri.parse('$apiBase/api/crm/payments?${params.join('&')}'),
       headers: _headers,
     );
-    if (resp.statusCode != 200) {
-      throw ApiException(_problemDetail(resp));
-    }
+    _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     final page = body['data'] as Map<String, dynamic>;
     return (page['data'] as List<dynamic>).cast<Map<String, dynamic>>();

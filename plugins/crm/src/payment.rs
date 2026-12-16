@@ -17,6 +17,7 @@ use utoipa::ToSchema;
 
 pub use crate::payment_read::{__path_detail, __path_list, detail, list};
 pub use crate::payment_types::*;
+use crate::payment_validate::lock_payable_contract;
 
 /// 路由。
 pub fn router() -> Router<AppState> {
@@ -41,6 +42,27 @@ pub async fn create(
 ) -> ApiResult<PaymentVo> {
     crate::perm::require(&user, crate::perm::PAYMENT_ADD)?;
     crate::api::ensure_contract_visible(&mut tx, &user, req.contract_id).await?;
+    if req.amount_cents <= 0 {
+        return Err(AppError::Validation("回款金额必须大于 0".into()));
+    }
+    let duplicate: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM crm.payment WHERE tenant_id = $1 AND payment_no = $2 AND deleted_at IS NULL)",
+    )
+    .bind(user.tenant_id)
+    .bind(&req.payment_no)
+    .fetch_one(&mut *tx)
+    .await?;
+    if duplicate {
+        return Err(AppError::Conflict("回款单号已存在".into()));
+    }
+    lock_payable_contract(
+        &mut tx,
+        user.tenant_id,
+        req.contract_id,
+        i64::from(req.amount_cents),
+        0,
+    )
+    .await?;
     let sql = r#"
         INSERT INTO crm.payment (id, tenant_id, contract_id, payment_no, amount_cents, paid_at, method, owner_id, dept_id, created_by)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -95,6 +117,36 @@ pub async fn update(
     if let Some(contract_id) = req.contract_id {
         crate::api::ensure_contract_visible(&mut tx, &user, contract_id).await?;
     }
+    if req.amount_cents.is_some_and(|a| a <= 0) {
+        return Err(AppError::Validation("回款金额必须大于 0".into()));
+    }
+    // 改金额/改合同时锁定目标合同校验（P1-5）：累计回款不得超过合同总额。
+    let current: Option<(Uuid, i32)> = sqlx::query_as(
+        "SELECT contract_id, amount_cents FROM crm.payment WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .bind(user.tenant_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((cur_contract, cur_amount)) = current {
+        let new_contract = req.contract_id.unwrap_or(cur_contract);
+        let new_amount = req.amount_cents.unwrap_or(cur_amount);
+        if new_contract != cur_contract || new_amount != cur_amount {
+            let subtract = if new_contract == cur_contract {
+                i64::from(cur_amount)
+            } else {
+                0
+            };
+            lock_payable_contract(
+                &mut tx,
+                user.tenant_id,
+                new_contract,
+                i64::from(new_amount),
+                subtract,
+            )
+            .await?;
+        }
+    }
     let before = kernel::audit::snapshot(&mut tx, "crm.payment", id, user.tenant_id).await?;
     let sql = r#"
         UPDATE crm.payment t SET
@@ -129,6 +181,7 @@ OR ($9 LIKE '%child%' AND t.dept_id IN (
                 ))
           )
 
+          AND ($12::bigint IS NULL OR t.version = $12)
         RETURNING id, contract_id, payment_no, amount_cents, paid_at, method, owner_id, dept_id, created_at, updated_at
     "#;
 
@@ -144,9 +197,16 @@ OR ($9 LIKE '%child%' AND t.dept_id IN (
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)
+        .bind(req.expected_version)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or_else(|| {
+            if req.expected_version.is_some() && before.is_some() {
+                AppError::Conflict("记录已变更，请刷新后重试".into())
+            } else {
+                AppError::NotFound
+            }
+        })?;
 
     let after = kernel::audit::snapshot(&mut tx, "crm.payment", id, user.tenant_id).await?;
 

@@ -5,7 +5,9 @@
 import 'package:flutter/material.dart';
 
 import '../api_client.dart';
+import 'change_password_page.dart';
 import 'home_page.dart';
+import 'mfa_verify_page.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -25,7 +27,26 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
+    _api.onUnauthorized = _backToLogin;
+    _restoreSession();
     _clearLegacySession();
+  }
+
+  /// 401 全局退登：清栈回登录页（会话已在 ApiClient 侧清除）。
+  void _backToLogin() {
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginPage()),
+      (route) => false,
+    );
+  }
+
+  Future<void> _restoreSession() async {
+    try {
+      await _api.restoreSession();
+    } catch (_) {
+      // 安全存储不可用时保持未登录态，由用户正常登录。
+    }
   }
 
   /// 应用启动即清理旧凭据，失败时保留提示，登录前还会重试。
@@ -52,9 +73,28 @@ class _LoginPageState extends State<LoginPage> {
     });
     try {
       await _api.clearLegacySession();
-      await _api.login(_username.text.trim(), _password.text, _tenant.text.trim());
+      final outcome = await _api.login(_username.text.trim(), _password.text, _tenant.text.trim());
       if (!mounted) return;
       _password.clear();
+      if (outcome is MfaSetupRequired) {
+        setState(() => _error = '该账号需要先在网页端完成两步验证设置');
+        return;
+      }
+      var loggedIn = outcome is LoggedIn ? outcome : null;
+      if (outcome is MfaRequired) {
+        final verified = await Navigator.of(context).push<LoggedIn>(
+          MaterialPageRoute(builder: (_) => MfaVerifyPage(api: _api, challengeToken: outcome.challengeToken)),
+        );
+        if (!mounted || verified == null) return;
+        loggedIn = verified;
+      }
+      if (loggedIn != null && loggedIn.mustChangePassword) {
+        final changed = await Navigator.of(context).push<bool>(
+          MaterialPageRoute(builder: (_) => ChangePasswordPage(api: _api)),
+        );
+        if (!mounted || changed != true) return;
+      }
+      if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => HomePage(api: _api)),
       );

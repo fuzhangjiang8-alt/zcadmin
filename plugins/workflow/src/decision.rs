@@ -1,6 +1,6 @@
 //! 审批决议接口，数据范围、版本和当前状态需同时满足。
 
-use crate::api::scope_sql;
+use crate::api::{scope_sql, visible_sql};
 use crate::model::{resolve_target_status, DecideWorkflowRequest, WorkflowRequestVo};
 use crate::perm;
 use kernel::prelude::*;
@@ -42,7 +42,7 @@ pub(crate) async fn decide_request(
                     w.created_by, w.created_at, w.version, w.flow_id, w.current_step_no, w.total_steps \
              FROM workflow.workflow_request w \
              WHERE w.id = $1 AND w.tenant_id = $2 AND w.deleted_at IS NULL {} FOR UPDATE",
-            scope_sql("$3", "$4", "$5")
+            visible_sql("$3", "$4", "$5")
         );
         let current: Option<WorkflowRequestVo> = sqlx::query_as(&current_sql)
             .bind(id)
@@ -75,6 +75,7 @@ pub(crate) async fn decide_request(
                     })),
                 )
                 .await;
+                notify_initiator(&state, &user, &item.data).await;
                 return Ok(item);
             }
         }
@@ -115,6 +116,25 @@ pub(crate) async fn decide_request(
     };
 
     record_decision(&mut tx, &user, &item).await?;
+    // 单级终态决议同样发布 Outbox 事件，供 CRM 合同激活等订阅者消费（与多级路径对齐）。
+    let topic = match item.status.as_str() {
+        "approved" => "workflow.request.approved",
+        "rejected" => "workflow.request.rejected",
+        _ => "workflow.request.cancelled",
+    };
+    kernel::outbox::record(
+        &mut tx,
+        user.tenant_id,
+        user.user_id,
+        topic,
+        Some("workflow_request"),
+        Some(&item.id.to_string()),
+        serde_json::json!({
+            "code": item.code, "bizType": item.biz_type, "bizId": item.biz_id,
+            "amountCents": item.amount_cents, "status": item.status, "decidedBy": user.user_id,
+        }),
+    )
+    .await?;
     tx.commit().await?;
     kernel::audit::record_user(
         &state.db,
@@ -125,7 +145,37 @@ pub(crate) async fn decide_request(
         Some(serde_json::json!({ "action": req.action, "status": item.status, "version": item.version })),
     )
     .await;
+    notify_initiator(&state, &user, &item).await;
     Ok(ApiResponse::new(item))
+}
+
+/// 终态决议后通知发起人（提交后 best-effort 入队；入队失败只告警不回滚审批）。
+async fn notify_initiator(state: &AppState, user: &CurrentUser, item: &WorkflowRequestVo) {
+    if item.created_by == user.user_id
+        || !matches!(item.status.as_str(), "approved" | "rejected" | "cancelled")
+    {
+        return;
+    }
+    let outcome = match item.status.as_str() {
+        "approved" => "已通过",
+        "rejected" => "已被驳回",
+        _ => "已撤回",
+    };
+    if let Err(e) = kernel::notify::enqueue(
+        &state.db,
+        user.tenant_id,
+        item.created_by,
+        "workflow.decided",
+        &format!("审批{}: {}", outcome, item.title),
+        &format!("您的审批单《{}》{}。", item.title, outcome),
+        serde_json::json!({ "requestId": item.id, "code": item.code, "status": item.status }),
+        user.user_id,
+    )
+    .await
+    {
+        // best-effort：入队失败不回滚已提交审批（站内通知为增强项，审计已留痕）。
+        let _ = e;
+    }
 }
 
 /// 在状态更新事务内记录决议，历史写入失败时回滚审批状态。
@@ -162,7 +212,7 @@ async fn unapplied_decision(
     let sql = format!(
         "SELECT w.version FROM workflow.workflow_request w
          WHERE w.id = $1 AND w.tenant_id = $2 AND w.deleted_at IS NULL {}",
-        scope_sql("$3", "$4", "$5")
+        visible_sql("$3", "$4", "$5")
     );
     let version = sqlx::query_scalar::<_, i32>(&sql)
         .bind(id)

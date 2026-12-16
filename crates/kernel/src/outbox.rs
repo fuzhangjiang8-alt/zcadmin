@@ -1,28 +1,34 @@
-//! 事务 Outbox 事件总线（F1）：同事务写入、后台至少一次投递。
+//! 事务 Outbox 事件总线（F1 + P1-1）：同事务写入、至少一次投递、**多订阅者扇出**。
 //!
 //! # 语义
+//! - [`record`] 在业务事务内调用，提交后唤醒本实例投递协程；
+//! - 同一 `topic` 可有多个订阅者（`subscriber` 唯一标识域）：按订阅者独立投递登记
+//!   （`sys_outbox_delivery`），任一订阅者失败不重跑已成功订阅者；
+//! - 幂等：投递成功同事务写 `sys_outbox_inbox` 去重账本（`(tenant, subscriber, event)`）；
+//!   handler 仍须幂等（崩溃窗口内至少一次），可用 [`already_processed`] 自行短路；
+//! - 全部订阅者成功 → 事件 `published`；任一死信 → 事件 `dead`；其余退避重试。
+//! - 到期租户发现走 `sys.fn_due_tenant_ids`（SECURITY DEFINER）∪ wakeup 提示表，免全租户空扫。
 //!
-//! - [`record`] 必须在业务事务内调用：业务回滚则事件不落库，业务提交则事件必达 outbox；
-//! - 后台 [`dispatch_pending`] 按 `topic` 分发给插件用 `inventory::submit!` 注册的 handler；
-//! - **至少一次**：handler 成功后才标记 published，进程在标记前崩溃会重投——handler 必须幂等
-//!   （可用事件 id 作为幂等键）；
-//! - 失败指数退避（60s 起，封顶 3600s），`MAX_ATTEMPTS` 次后进入死信（`dead`），
-//!   可通过 `POST /api/system/outbox/events/{id}/retry` 人工重试。
-//!
-//! # 边界
-//!
-//! 内核不认识任何 topic；插件通过注册表接入，不直接互相调用（见 ADR-0009）。
+//! 内核不认识任何 topic；插件通过注册表接入，不直接互相调用（见 ADR-0009/0013）。
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::{Arc, OnceLock};
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sqlx::{FromRow, PgPool};
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 /// 最大投递尝试次数，超过进入死信。
 pub const MAX_ATTEMPTS: i32 = 5;
+
+/// 进程内即时唤醒（提交后本实例立即投递，兜底轮询 30s；多实例靠到期发现函数并行消费）。
+pub fn wakeup() -> Arc<Notify> {
+    static W: OnceLock<Arc<Notify>> = OnceLock::new();
+    W.get_or_init(|| Arc::new(Notify::new())).clone()
+}
 
 /// 一条待投递事件（handler 入参）。
 #[derive(Debug, Clone, FromRow)]
@@ -43,8 +49,13 @@ pub struct OutboxEvent {
     pub attempts: i32,
     /// 创建时间。
     pub created_at: DateTime<Utc>,
+    /// 创建人（inbox 账本 created_by）。
+    pub created_by: Uuid,
     /// 当前领取租约令牌，完成回写时必须匹配。
     pub lease_token: Option<Uuid>,
+    /// 当前订阅者标识（分发时按 handler 填充）。
+    #[sqlx(skip)]
+    pub subscriber: String,
 }
 
 /// handler future 类型。
@@ -54,17 +65,50 @@ pub type OutboxFuture<'a> = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Se
 pub struct OutboxHandlerRegistration {
     /// 订阅主题（精确匹配）。
     pub topic: &'static str,
+    /// 订阅者唯一标识，如 `crm.contract_activation`（同 topic 多订阅者以此区分）。
+    pub subscriber: &'static str,
     /// 执行函数。
     pub run: for<'a> fn(&'a PgPool, &'a OutboxEvent) -> OutboxFuture<'a>,
 }
 
 inventory::collect!(OutboxHandlerRegistration);
 
-/// 查找 topic 的 handler。
-pub fn find_handler(topic: &str) -> Option<&'static OutboxHandlerRegistration> {
+/// 查找 topic 的全部 handler。
+pub fn find_handlers(topic: &str) -> Vec<&'static OutboxHandlerRegistration> {
     inventory::iter::<OutboxHandlerRegistration>
         .into_iter()
-        .find(|r| r.topic == topic)
+        .filter(|r| r.topic == topic)
+        .collect()
+}
+
+/// 兼容旧调用：取首个 handler（新代码请用 [`find_handlers`]）。
+pub fn find_handler(topic: &str) -> Option<&'static OutboxHandlerRegistration> {
+    find_handlers(topic).into_iter().next()
+}
+
+/// handler 内幂等短路：该订阅者是否已处理过该事件。
+pub async fn already_processed(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    subscriber: &str,
+    event_id: Uuid,
+) -> anyhow::Result<bool> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sys.sys_outbox_inbox \
+         WHERE tenant_id = $1 AND subscriber = $2 AND event_id = $3 AND deleted_at IS NULL)",
+    )
+    .bind(tenant_id)
+    .bind(subscriber)
+    .bind(event_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(exists)
 }
 
 /// 在调用方事务内写入一条 pending 事件（业务同事务）。
@@ -92,6 +136,8 @@ pub async fn record(
     .bind(created_by)
     .execute(&mut *conn)
     .await?;
+    // 事务尚未提交时唤醒仅是无害空转（查不到未提交行），提交方的轮询兜底仍保证最终投递。
+    wakeup().notify_one();
     Ok(id)
 }
 
@@ -102,7 +148,7 @@ pub fn backoff_secs(attempts: i32) -> i64 {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn mark(
+pub(crate) async fn mark(
     pool: &PgPool,
     tenant_id: Uuid,
     event_id: Uuid,
@@ -137,124 +183,45 @@ async fn mark(
     tx.commit().await
 }
 
-/// 投递一个租户的一批 pending 事件（先抢占租约再逐个调用 handler）。
-async fn dispatch_tenant(pool: &PgPool, tenant_id: Uuid, lease_token: Uuid) -> anyhow::Result<u64> {
-    let claimed: Vec<OutboxEvent> = {
-        let mut tx = pool.begin().await?;
-        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-            .bind(tenant_id.to_string())
-            .execute(&mut *tx)
-            .await?;
-        let rows = sqlx::query_as::<_, OutboxEvent>(
-            r#"
-            WITH claimed AS (
-                SELECT id FROM sys.sys_outbox_event
-                WHERE tenant_id = $1 AND deleted_at IS NULL
-                  AND ((status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= now()))
-                    OR (status = 'processing' AND next_attempt_at <= now()))
-                ORDER BY created_at LIMIT 20 FOR UPDATE SKIP LOCKED
-            )
-            UPDATE sys.sys_outbox_event e SET status = 'processing', lease_token = $2,
-                   next_attempt_at = now() + interval '60 seconds',
-                   updated_at = now(), version = e.version + 1
-            FROM claimed c WHERE e.id = c.id
-            RETURNING e.id, e.tenant_id, e.topic, e.aggregate_type, e.aggregate_id,
-                      e.payload, e.attempts, e.created_at, e.lease_token
-            "#,
-        )
-        .bind(tenant_id)
-        .bind(lease_token)
-        .fetch_all(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        rows
-    };
-
-    let mut published = 0u64;
-    for event in &claimed {
-        let Some(handler) = find_handler(&event.topic) else {
-            mark(
-                pool,
-                tenant_id,
-                event.id,
-                "dead",
-                event.attempts + 1,
-                event.lease_token.unwrap_or(lease_token),
-                None,
-                Some("no handler registered for topic"),
-                false,
-            )
-            .await?;
-            tracing::warn!(topic = %event.topic, event = %event.id, "Outbox 事件无 handler，已入死信");
-            continue;
-        };
-        match (handler.run)(pool, event).await {
-            Ok(()) => {
-                mark(
-                    pool,
-                    tenant_id,
-                    event.id,
-                    "published",
-                    event.attempts + 1,
-                    event.lease_token.unwrap_or(lease_token),
-                    None,
-                    None,
-                    true,
-                )
-                .await?;
-                published += 1;
-            }
-            Err(error) => {
-                let attempts = event.attempts + 1;
-                let message: String = error.to_string().chars().take(500).collect();
-                if attempts >= MAX_ATTEMPTS {
-                    mark(
-                        pool,
-                        tenant_id,
-                        event.id,
-                        "dead",
-                        attempts,
-                        event.lease_token.unwrap_or(lease_token),
-                        None,
-                        Some(&message),
-                        false,
-                    )
-                    .await?;
-                    tracing::error!(topic = %event.topic, event = %event.id, %error, "Outbox 事件进入死信");
-                } else {
-                    let next = Utc::now() + Duration::seconds(backoff_secs(attempts));
-                    mark(
-                        pool,
-                        tenant_id,
-                        event.id,
-                        "pending",
-                        attempts,
-                        event.lease_token.unwrap_or(lease_token),
-                        Some(next),
-                        Some(&message),
-                        false,
-                    )
-                    .await?;
-                    tracing::warn!(topic = %event.topic, event = %event.id, attempts, %error, "Outbox 事件投递失败，将退避重试");
-                }
-            }
-        }
-    }
-    Ok(published)
+/// 到期租户发现：wakeup 提示表 ∪ SECURITY DEFINER 函数（免全租户空扫，见 0085）。
+pub(crate) async fn due_tenants(pool: &PgPool, kind: &str) -> anyhow::Result<Vec<Uuid>> {
+    let mut tenants: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT target_tenant_id FROM sys.sys_worker_wakeup WHERE kind = $1 AND next_run_at <= now()",
+    )
+    .bind(kind)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+    let from_fn: Vec<Uuid> = sqlx::query_scalar("SELECT tenant_id FROM sys.fn_due_tenant_ids($1)")
+        .bind(kind)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+    tenants.extend(from_fn);
+    tenants.sort_unstable();
+    tenants.dedup();
+    Ok(tenants)
 }
 
-/// 投递全部租户的 pending 事件；返回成功发布数。后台任务周期调用。
+/// 投递到期事件；返回成功发布数。后台任务周期调用（无全局单实例锁，多实例 SKIP LOCKED 并行）。
 pub async fn dispatch_pending(pool: &PgPool) -> anyhow::Result<u64> {
-    let tenants: Vec<Uuid> =
-        sqlx::query_scalar("SELECT id FROM sys.sys_tenant WHERE deleted_at IS NULL")
-            .fetch_all(pool)
-            .await?;
+    let tenants = due_tenants(pool, "outbox").await?;
     let mut total = 0u64;
     for tenant in tenants {
-        match dispatch_tenant(pool, tenant, Uuid::now_v7()).await {
+        match crate::outbox_dispatch::dispatch_tenant(pool, tenant, Uuid::now_v7()).await {
             Ok(n) => total += n,
             Err(error) => tracing::warn!(%tenant, %error, "Outbox 租户投递失败"),
         }
+        // 已无到期事件则清 wakeup 提示，避免空转（触发器会在新事件写入时重建）。
+        let _ = sqlx::query(
+            "DELETE FROM sys.sys_worker_wakeup w WHERE w.kind = 'outbox' AND w.target_tenant_id = $1 \
+             AND NOT EXISTS (SELECT 1 FROM sys.sys_outbox_event e WHERE e.tenant_id = $1 AND e.deleted_at IS NULL \
+               AND ((e.status = 'pending' AND (e.next_attempt_at IS NULL OR e.next_attempt_at <= now())) \
+                 OR (e.status = 'processing' AND e.next_attempt_at <= now())))",
+        )
+        .bind(tenant)
+        .execute(pool)
+        .await;
     }
     Ok(total)
 }

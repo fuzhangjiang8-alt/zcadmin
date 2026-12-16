@@ -149,6 +149,11 @@ impl Config {
         }
     }
 
+    /// 当前是否处于生产安全强制模式（供连接期角色实测复用同一判定）。
+    pub fn is_security_enforced(&self) -> bool {
+        Self::security_enforced(&|k| Ok(std::env::var(k).ok())).unwrap_or(false)
+    }
+
     /// 执行基线校验：强制模式下有违规即拒绝启动，否则只告警。
     pub(super) fn enforce_security(
         &self,

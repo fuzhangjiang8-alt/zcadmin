@@ -18,10 +18,10 @@
 
 import { createRouter, createWebHistory } from 'vue-router';
 import type { RouteRecordRaw } from 'vue-router';
-import { loadSession, hasPerm } from './stores/session';
+import { loadSession, hasPerm, clearSession } from './stores/session';
 import { frontendPlugins } from './plugins';
 import { queryClient } from './api/query-client';
-import { http } from './api/client';
+import { ApiError, http, setUnauthorizedHandler } from './api/client';
 import type { components } from './types/api';
 
 /** 带权限点的路由记录。 */
@@ -39,6 +39,7 @@ const systemRoutes: PermRoute[] = [
     path: 'system/depts',
     name: 'system-depts',
     component: () => import('./views/DeptView.vue'),
+    // 无 system:dept:list 权限点（后端 GET /depts 为登录级参考数据）；增删改另有 DEPT_ADD/EDIT/DELETE 守卫。
   },
   {
     path: 'system/audit',
@@ -129,6 +130,12 @@ export const router = createRouter({
       meta: { public: true },
     },
     {
+      path: '/service-unavailable',
+      name: 'service-unavailable',
+      component: () => import('./views/ServiceUnavailableView.vue'),
+      meta: { public: true },
+    },
+    {
       path: '/403',
       name: 'forbidden',
       component: () => import('./views/ForbiddenView.vue'),
@@ -157,6 +164,14 @@ export const router = createRouter({
  * 前端根本读不到，只能问后端「我是谁」。
  * 权限不通过跳 /403：直接输入 URL 也看不到页面壳（后端仍会 403 兜底）。
  */
+setUnauthorizedHandler(() => {
+  clearSession();
+  const current = router.currentRoute.value;
+  if (current.name !== 'login' && current.meta.public !== true) {
+    void router.push({ name: 'login', query: { redirect: current.fullPath } });
+  }
+});
+
 router.beforeEach(async (to) => {
   if (to.meta.public === true) {
     return true;
@@ -164,7 +179,12 @@ router.beforeEach(async (to) => {
 
   try {
     await loadSession();
-  } catch {
+  } catch (error) {
+    // 5xx/网络异常不等于未登录：进服务不可用页而非误踢回登录页（P1-6）。
+    const status = error instanceof ApiError ? error.status : 0;
+    if (status >= 500 || status === 0) {
+      return { name: 'service-unavailable' };
+    }
     return { name: 'login', query: { redirect: to.fullPath } };
   }
 

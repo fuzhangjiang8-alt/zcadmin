@@ -24,26 +24,23 @@ use crate::tenant::TenantTx;
 pub(crate) fn router() -> Router<AppState> {
     let heavy = axum::middleware::from_fn(crate::ratelimit::heavy);
     Router::new()
-        .route("/api/auth/mfa/status", get(status))
+        .route("/mfa/status", get(status))
+        .route("/mfa/enroll/start", post(start_enroll).layer(heavy.clone()))
         .route(
-            "/api/auth/mfa/enroll/start",
-            post(start_enroll).layer(heavy.clone()),
-        )
-        .route(
-            "/api/auth/mfa/enroll/start-setup",
+            "/mfa/enroll/start-setup",
             post(start_enroll_setup).layer(heavy.clone()),
         )
         .route(
-            "/api/auth/mfa/enroll/confirm",
+            "/mfa/enroll/confirm",
             post(confirm_enroll).layer(heavy.clone()),
         )
         .route(
-            "/api/auth/mfa/enroll/confirm-setup",
+            "/mfa/enroll/confirm-setup",
             post(confirm_enroll_setup).layer(heavy.clone()),
         )
-        .route("/api/auth/mfa/disable", post(disable).layer(heavy.clone()))
+        .route("/mfa/disable", post(disable).layer(heavy.clone()))
         .route(
-            "/api/auth/mfa/recovery/regenerate",
+            "/mfa/recovery/regenerate",
             post(regenerate_recovery).layer(heavy),
         )
 }

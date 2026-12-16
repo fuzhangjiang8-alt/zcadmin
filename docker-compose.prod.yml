@@ -1,0 +1,58 @@
+# =============================================================================
+# 生产硬化部署模板（ADR-0012）：迁移服务（DDL 角色）与运行服务（DML 角色）分离。
+#
+# 必填环境变量（由部署系统/Secret 注入，禁止写死在文件内）：
+#   MIGRATION_DATABASE_URL  迁移角色连接串（owner/D DL；sslmode=verify-full）
+#   DATABASE_URL            运行角色连接串（NOSUPERUSER NOBYPASSRLS；sslmode=verify-full）
+#   ZCADMIN_MASTER_KEYS     1:<openssl rand -base64 32>
+#   AUTH_DEV_PASSWORD       强口令（仅首启种子）
+#
+# 使用：docker compose -f docker-compose.prod.yml up -d
+#       migrate 服务先行完成迁移后退出，app 以 RUN_MIGRATIONS_ON_BOOT=false 启动。
+#       PostgreSQL 本体请使用托管实例或独立主机，不在此模板内拉起超级用户容器。
+# =============================================================================
+
+services:
+  migrate:
+    build: .
+    image: zcadmin:0.1.0
+    command: ["--migrate-only"]
+    environment:
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?MIGRATION_DATABASE_URL 必填}
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?迁移角色需可达同一数据库}
+      SECURITY_ENFORCE: "false"
+      ZCADMIN_MASTER_KEYS: ${ZCADMIN_MASTER_KEYS:?ZCADMIN_MASTER_KEYS 必填}
+      AUTH_DEV_PASSWORD: ${AUTH_DEV_PASSWORD:?AUTH_DEV_PASSWORD 必填}
+      DISABLED_PLUGINS: demo
+    restart: "no"
+
+  app:
+    build: .
+    image: zcadmin:0.1.0
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL 必填}
+      RUN_MIGRATIONS_ON_BOOT: "false"
+      SECURITY_ENFORCE: "true"
+      ZCADMIN_MASTER_KEYS: ${ZCADMIN_MASTER_KEYS:?ZCADMIN_MASTER_KEYS 必填}
+      DISABLED_PLUGINS: demo
+      BIND_ADDR: 0.0.0.0:8080
+      WEB_DIST: /app/web
+      LOG_FORMAT: json
+      RUST_LOG: info
+    ports:
+      - "8080:8080"
+    volumes:
+      - filedata:/app/data
+    healthcheck:
+      test: ["CMD", "/app/server", "--healthcheck"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 40s
+
+volumes:
+  filedata:

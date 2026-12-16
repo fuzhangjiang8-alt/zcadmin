@@ -288,8 +288,8 @@ pub(crate) async fn decide_multi_step(
         Some(&updated.id.to_string()),
         serde_json::json!({
             "code": updated.code,
-            "stepNo": step_no,
-            "stepName": step.name,
+            "bizType": updated.biz_type, "bizId": updated.biz_id, "amountCents": updated.amount_cents,
+            "stepNo": step_no, "stepName": step.name,
             "signMode": step.sign_mode,
             "status": updated.status,
             "decidedBy": user.user_id,

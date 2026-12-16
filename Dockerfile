@@ -25,7 +25,9 @@ COPY apps/server/Cargo.toml apps/server/Cargo.toml
 COPY crates ./crates
 COPY plugins ./plugins
 COPY apps ./apps
-RUN cargo build --release --locked -p server
+# 默认生产特征集剔除 demo 插件；本地体验可在构建时传 --build-arg CARGO_FEATURES=plugin-crm,plugin-workflow,plugin-demo
+ARG CARGO_FEATURES="plugin-crm,plugin-workflow"
+RUN cargo build --release --locked -p server --no-default-features --features "$CARGO_FEATURES"
 
 # ---------- 2. 编译前端 ----------
 FROM node:22-alpine AS frontend

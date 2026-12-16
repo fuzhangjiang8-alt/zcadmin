@@ -21,7 +21,90 @@ use crate::tenant::TenantTx;
 
 /// 安全中心路由（挂在 `/api/system` 下）。
 pub(crate) fn router() -> Router<AppState> {
-    Router::new().route("/security-center", get(security_center))
+    Router::new()
+        .route("/security-center", get(security_center))
+        .route("/security-center/key-versions", get(key_versions))
+}
+
+/// 单列的密文版本分布（KEK 轮换态势）。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyVersionVo {
+    /// 表名（内部常量）。
+    pub table: String,
+    /// 列名（内部常量）。
+    pub column: String,
+    /// 密文版本前缀（如 `v1`）；`plain` 表示遗留明文。
+    pub version: String,
+    /// 当前租户下的行数。
+    pub count: i64,
+}
+
+/// 密钥版本态势总览。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyVersionsVo {
+    /// 当前主密钥版本。
+    pub current_version: u32,
+    /// 各列版本分布；全部迁移到当前版本（且无明文）前禁止下线旧 KEK。
+    pub versions: Vec<KeyVersionVo>,
+    /// 是否所有已登记列均已收敛到当前版本。
+    pub converged: bool,
+}
+
+/// 内置机密列（表/列均为内部常量，无外部输入拼接）。
+const SECRET_COLUMNS: &[(&str, &str)] = &[
+    ("sys.sys_audit_webhook", "secret"),
+    ("sys.sys_audit_alert_subscription_config", "secret"),
+    ("sys.sys_user", "mfa_secret_enc"),
+    ("sys.sys_app_credential", "secret_enc"),
+    ("sys.sys_oidc_provider", "client_secret_enc"),
+    ("sys.sys_notify_channel", "config_enc"),
+];
+
+/// 密钥版本态势盘点（P0-2）：旧版本计数未清零前禁止下线旧 KEK。
+#[utoipa::path(
+    get,
+    path = "/api/system/security-center/key-versions",
+    tag = "system",
+    responses((status = 200, description = "密钥版本态势", body = ApiResponse<KeyVersionsVo>))
+)]
+async fn key_versions(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    mut tx: TenantTx,
+) -> Result<ApiResponse<KeyVersionsVo>, AppError> {
+    require_perm(&user, crate::perms::AUDIT_LIST)?;
+    let current = state.crypto.current_version();
+    let mut versions = Vec::new();
+    for (table, column) in SECRET_COLUMNS {
+        let sql = format!(
+            "SELECT CASE WHEN {c} LIKE 'v%:%' THEN split_part({c}, ':', 1) ELSE 'plain' END AS version, count(*) \
+             FROM {t} WHERE tenant_id = $1 AND {c} IS NOT NULL AND {c} <> '' GROUP BY 1 ORDER BY 1",
+            c = column,
+            t = table
+        );
+        let rows: Vec<(String, i64)> = sqlx::query_as(&sql)
+            .bind(user.tenant_id)
+            .fetch_all(&mut *tx)
+            .await?;
+        for (version, count) in rows {
+            versions.push(KeyVersionVo {
+                table: (*table).into(),
+                column: (*column).into(),
+                version,
+                count,
+            });
+        }
+    }
+    tx.commit().await?;
+    let expect = format!("v{current}");
+    let converged = versions.iter().all(|v| v.version == expect);
+    Ok(ApiResponse::new(KeyVersionsVo {
+        current_version: current,
+        versions,
+        converged,
+    }))
 }
 
 /// 未启用 MFA 的超级管理员。
@@ -170,8 +253,8 @@ async fn security_center(
     .await?;
     tx.commit().await?;
 
-    // 哈希链校验在独立事务里做（会取租户 advisory lock），不占用上面的读事务。
-    let audit_chain = crate::audit_chain::verify_tenant(&state.db, tenant).await?;
+    // 哈希链采用无写锁增量巡检（10 分钟内复用锚点增量追平），不阻塞并发业务写入也不做全表内存加载。
+    let audit_chain = crate::audit_chain::verify_tenant_cached(&state.db, tenant).await?;
     Ok(ApiResponse::new(SecurityCenterVo {
         generated_at: Utc::now(),
         failed_logins_24h: counts.failed_logins_24h,

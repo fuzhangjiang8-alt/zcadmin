@@ -36,7 +36,7 @@ pub struct AppState {
     /// 生产实现为 PostgreSQL 表 `sys.sys_session`，多实例共享；令牌仅存 SHA-256 摘要。
     pub sessions: SessionStore,
     /// 对象存储（M3 为本地磁盘实现）。
-    pub storage: crate::storage::LocalStorage,
+    pub storage: std::sync::Arc<dyn crate::storage::StorageBackend>,
     /// 应用层加密（ADR-0010）：字段加密、文件 DEK 包裹、盲索引。
     pub crypto: crate::crypto::Crypto,
     /// 可信反向代理网段；决定是否采信 `X-Forwarded-For`。
@@ -45,6 +45,10 @@ pub struct AppState {
     pub boot_time: DateTime<Utc>,
     /// 是否正在优雅停机（置位后 `/readyz` 返回 503）。
     shutting_down: Arc<AtomicBool>,
+    /// 停机通知：`begin_shutdown` 时唤醒全部后台任务的选择等待（P1-2 停机托管）。
+    pub shutdown_notify: Arc<tokio::sync::Notify>,
+    /// 后台任务句柄注册表：停机时在关池前有界等待收尾。
+    job_handles: Arc<std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
 
 impl AppState {
@@ -63,8 +67,10 @@ impl AppState {
         }
         crate::crypto::install_global(&crypto);
         // 文件静态加密（ADR-0010）：新写入的文件加密落盘，历史明文文件继续可读。
-        let storage = crate::storage::LocalStorage::new(&config.storage.local_dir)
-            .with_crypto(crypto.clone());
+        let storage: std::sync::Arc<dyn crate::storage::StorageBackend> = std::sync::Arc::new(
+            crate::storage::LocalStorage::new(&config.storage.local_dir)
+                .with_crypto(crypto.clone()),
+        );
         let sessions =
             SessionStore::with_idle_timeout(db.clone(), config.auth.session_idle_timeout_secs);
         let trusted_proxies =
@@ -79,6 +85,8 @@ impl AppState {
             trusted_proxies,
             boot_time: Utc::now(),
             shutting_down: Arc::new(AtomicBool::new(false)),
+            shutdown_notify: Arc::new(tokio::sync::Notify::new()),
+            job_handles: Arc::new(std::sync::Mutex::new(Vec::new())),
         })
     }
 
@@ -90,6 +98,32 @@ impl AppState {
     /// 进入停机流程：`/readyz` 立即返回 503，新流量应被负载均衡摘除。
     pub fn begin_shutdown(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);
+        self.shutdown_notify.notify_waiters();
+    }
+
+    /// 登记一个后台任务句柄（`jobs::spawn` 统一注册，停机时统一收尾）。
+    pub fn register_job(&self, handle: tokio::task::JoinHandle<()>) {
+        if let Ok(mut handles) = self.job_handles.lock() {
+            handles.push(handle);
+        }
+    }
+
+    /// 关池前有界等待在途后台任务收尾（超时放弃，任务下次启动可恢复）。
+    pub async fn shutdown_jobs(&self, timeout: std::time::Duration) {
+        let handles: Vec<_> = self
+            .job_handles
+            .lock()
+            .map(|mut h| std::mem::take(&mut *h))
+            .unwrap_or_default();
+        let deadline = tokio::time::Instant::now() + timeout;
+        for handle in handles {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                handle.abort();
+                continue;
+            }
+            let _ = tokio::time::timeout(remaining, handle).await;
+        }
     }
 
     /// 是否正在停机。

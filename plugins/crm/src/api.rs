@@ -5,9 +5,8 @@
 
 use kernel::prelude::*;
 
-pub use crate::api_customer_write::{
-    __path_create, __path_delete, __path_update, create, delete, update,
-};
+pub use crate::api_customer_delete::{__path_delete, delete};
+pub use crate::api_customer_write::{__path_create, __path_update, create, update};
 pub use crate::api_customers::{__path_get, __path_list, get, list};
 pub use crate::api_dashboard::{
     __path_dashboard_summary, dashboard_summary, DashboardSummary, MonthStat,

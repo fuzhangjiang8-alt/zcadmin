@@ -141,7 +141,7 @@ impl LocalStorage {
             http::{header, HeaderValue, StatusCode},
             response::Response,
         };
-        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+        use tokio::io::AsyncReadExt;
 
         let mut file = match tokio::fs::File::open(path).await {
             Ok(f) => f,
@@ -190,24 +190,20 @@ impl LocalStorage {
             let first = start / fc::CHUNK as u64;
             let last = end / fc::CHUNK as u64;
             let total_chunks = plain_len.div_ceil(fc::CHUNK as u64).max(1);
-            let full = (fc::CHUNK + 16) as u64;
-            let mut plain = Vec::with_capacity(out_len as usize + fc::CHUNK);
-            for index in first..=last {
-                let offset = header.len as u64 + index * full;
-                file.seek(std::io::SeekFrom::Start(offset)).await?;
-                let ct_len = if index + 1 == total_chunks {
-                    file_len - offset
-                } else {
-                    full
-                };
-                let mut ct = vec![0u8; ct_len as usize];
-                file.read_exact(&mut ct).await?;
-                let chunk = fc::decrypt_chunk(&header, key, index, index + 1 == total_chunks, &ct)
-                    .map_err(|e| anyhow::anyhow!("{e}"))?;
-                plain.extend_from_slice(&chunk);
-            }
             let skip = (start - first * fc::CHUNK as u64) as usize;
-            Response::new(Body::from(plain[skip..skip + out_len as usize].to_vec()))
+            // 分批流式解密（每批 8 块在阻塞池执行）：单连接内存恒定，不再整文件缓冲。
+            let sync_file = std::fs::File::open(path).context("打开下载文件失败")?;
+            Response::new(stream::decrypt_range_body(
+                sync_file,
+                &header,
+                key,
+                file_len,
+                total_chunks,
+                first,
+                last,
+                out_len,
+                skip,
+            ))
         };
         *response.status_mut() = status;
         let h = response.headers_mut();
@@ -241,6 +237,33 @@ impl LocalStorage {
             .map_err(|e| anyhow::anyhow!("文件解密失败: {e}"))
     }
 
+    /// 仅重包裹 `ZCE1` 头部 DEK 到当前 KEK 版本（KEK 轮换，ADR-0015）。
+    /// 明文或已是当前版本返回 `Ok(false)`；完成重包裹返回 `Ok(true)`。
+    /// 实现为“新临时文件 = 新头 + 原正文流式拷贝 → 原子 rename”，失败保留原文件。
+    pub async fn rewrap_key(&self, key: &str) -> anyhow::Result<bool> {
+        let path = self.resolve(key)?;
+        let crypto = match &self.crypto {
+            Some(c) => c.clone(),
+            None => return Ok(false),
+        };
+        let key_owned = key.to_owned();
+        crate::blocking::run(move || rewrap::rewrap_file(&crypto, &key_owned, &path))
+            .await
+            .map_err(|e| anyhow::anyhow!("文件头重包裹调度失败: {e}"))?
+    }
+
+    /// 删除前缀下全部内容（退租目录清理，ADR-0015）；不存在视为成功。
+    pub async fn remove_prefix(&self, prefix: &str) -> anyhow::Result<()> {
+        let root = self.resolve(prefix)?;
+        match tokio::fs::metadata(&root).await {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(anyhow::Error::from(e)),
+            Ok(m) if m.is_dir() => tokio::fs::remove_dir_all(&root).await?,
+            Ok(_) => tokio::fs::remove_file(&root).await?,
+        }
+        Ok(())
+    }
+
     /// 删除文件（不存在视为成功，保证幂等）。
     pub async fn remove(&self, key: &str) -> anyhow::Result<()> {
         let path = self.resolve(key)?;
@@ -252,7 +275,12 @@ impl LocalStorage {
     }
 }
 
+mod backend;
 mod range;
+mod rewrap;
+mod stream;
+
+pub use backend::StorageBackend;
 
 #[cfg(test)]
 mod tests;

@@ -19,9 +19,9 @@ use crate::state::AppState;
 /// OIDC 公开路由（挂在根路径下）。
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/auth/oidc/providers", get(list_providers))
-        .route("/api/auth/oidc/login-url", get(login_url))
-        .route("/api/auth/oidc/callback", get(callback))
+        .route("/oidc/providers", get(list_providers))
+        .route("/oidc/login-url", get(login_url))
+        .route("/oidc/callback", get(callback))
 }
 
 /// 提供方概要（登录页按钮）。

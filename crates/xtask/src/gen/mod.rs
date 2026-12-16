@@ -14,6 +14,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+mod hints;
 mod render;
 
 use render::render_rust;
@@ -89,7 +90,7 @@ pub fn generate(schema_path: &str, root: &Path) -> Result<(), String> {
     }
 
     let migration = render_migration(&schema);
-    let code = render_rust(&schema)?;
+    let (code, types_code) = render_rust(&schema)?;
 
     let seq = next_migration_seq(&plugin_dir)?;
     let sql_path = plugin_dir
@@ -107,32 +108,23 @@ pub fn generate(schema_path: &str, root: &Path) -> Result<(), String> {
             return Err(format!("实体 `{}` 已有建表迁移", schema.entity.table));
         }
     }
+    let types_path = plugin_dir
+        .join("src")
+        .join(format!("{}_types.rs", schema.entity.table));
     write_new(&rs_path, &code)?;
+    if let Err(error) = write_new(&types_path, &types_code) {
+        let _ = fs::remove_file(&rs_path);
+        return Err(error);
+    }
     if let Err(error) = write_new(&sql_path, &migration) {
-        fs::remove_file(&rs_path)
-            .map_err(|cleanup| format!("{error}，清理新建代码失败: {cleanup}"))?;
+        let _ = fs::remove_file(&rs_path);
+        let _ = fs::remove_file(&types_path);
         return Err(error);
     }
 
     println!("✅ 迁移: {}", sql_path.display());
     println!("✅ 代码: {}", rs_path.display());
-    println!(
-        "\n还需要两步（在 plugins/{}/src/lib.rs）：",
-        schema.entity.plugin
-    );
-    println!("  1) 顶部加: mod {};", schema.entity.table);
-    println!(
-        "  2) router() 里加: .merge({}::router())",
-        schema.entity.table
-    );
-    println!(
-        "  3) 把 {}::list/detail/create/update/delete 加进插件的 OpenAPI paths",
-        schema.entity.table
-    );
-    println!(
-        "  4) 在插件 permissions() 里声明：{}:{}:list / add / edit / delete",
-        schema.entity.plugin, schema.entity.table
-    );
+    hints::print_mount_hints(&schema.entity.plugin, &schema.entity.table);
     Ok(())
 }
 

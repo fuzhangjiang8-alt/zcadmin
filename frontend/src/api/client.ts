@@ -73,6 +73,19 @@ function toApiError(response: Response, payload: unknown): ApiError {
   );
 }
 
+/** 全局 401 处理器（由 router 注册：清会话并跳登录）；避免 client 反向依赖 session/router 形成循环。 */
+let unauthorizedHandler: (() => void) | null = null;
+export function setUnauthorizedHandler(handler: () => void): void {
+  unauthorizedHandler = handler;
+}
+
+/** 登录/me 接口的 401 由调用方（守卫/登录页）处理，不走全局跳转，避免重复导航。 */
+function notifyUnauthorized(path: string, status: number): void {
+  if (status !== 401) return;
+  if (path.includes('/api/auth/login') || path.includes('/api/auth/me')) return;
+  unauthorizedHandler?.();
+}
+
 /** 发起 Cookie 请求；代理错误和异常响应均保留 HTTP 状态，不向页面泄漏 HTML。 */
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   // HeadersInit 还可能是 Headers 或元组数组，直接展开会丢失调用方请求头。
@@ -100,6 +113,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   }
 
   if (!response.ok) {
+    notifyUnauthorized(path, response.status);
     throw toApiError(response, payload);
   }
 
@@ -127,6 +141,7 @@ async function downloadBlob(path: string, body?: unknown, signal?: AbortSignal):
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
+    notifyUnauthorized(path, response.status);
     const payload: unknown = await response.json().catch(() => null);
     throw toApiError(response, payload);
   }

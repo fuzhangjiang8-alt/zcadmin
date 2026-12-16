@@ -32,6 +32,9 @@ pub struct Config {
     /// 插件启停配置（可插拔控制）。
     #[serde(default)]
     pub plugins: PluginsConfig,
+    /// 接口限流配置（P1-4；启动期解析，热路径零环境变量读取）。
+    #[serde(default)]
+    pub rate_limit: RateLimitConfig,
 }
 
 /// 插件启停配置（运行期可插拔）。
@@ -102,10 +105,7 @@ impl Default for AuditConfig {
 pub struct ObservabilityConfig {
     /// OTLP 端点（如 http://127.0.0.1:4317）。为空则只输出本地日志。
     pub otlp_endpoint: Option<String>,
-    /// 链路采样比例（0.0~1.0）。默认 0.1。
-    ///
-    /// 全量采样在 1000 QPS 下会自己把 exporter 压垮，还会把追踪后端打满。
-    /// 排障时可以临时用 `OTEL_TRACES_SAMPLER_ARG` 调到 1.0。
+    /// 链路采样比例（0.0~1.0，默认 0.1；可用 OTEL_TRACES_SAMPLER_ARG 调高）。
     #[serde(default = "default_sample_ratio")]
     pub sample_ratio: f64,
 }
@@ -179,13 +179,10 @@ pub struct DatabaseConfig {
     pub max_connections: u32,
     /// 从池中获取连接的超时（秒）。超时返回 503 而不是无限排队。
     pub acquire_timeout_secs: u64,
-    /// 单条 SQL 的服务端超时（秒），默认 5。
-    ///
-    /// 通过连接级 `statement_timeout` 下发：客户端断开后 PostgreSQL 仍会继续
-    /// 执行查询，只有服务端超时才能真正释放资源。必须小于请求总超时。
+    /// 单条 SQL 服务端超时（秒，默认 5；经连接级 statement_timeout 下发，须小于请求总超时）。
     #[serde(default = "default_statement_timeout_secs")]
     pub statement_timeout_secs: u64,
-    /// 连接最大存活时长（秒），默认 1800。避免长期连接让故障切换/证书轮换失效。
+    /// 连接最大存活时长（秒，默认 1800）。
     #[serde(default = "default_max_lifetime_secs")]
     pub max_lifetime_secs: u64,
     /// 预热的空闲连接数，默认 5。启动后立即建连，避免首个请求撞上 TLS/网络握手。
@@ -291,8 +288,10 @@ impl Default for AuthConfig {
     }
 }
 
+pub use rate_limit::RateLimitConfig;
 mod env;
 mod loading;
+mod rate_limit;
 mod security;
 #[cfg(test)]
 mod tests;

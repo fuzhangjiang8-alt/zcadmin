@@ -15,6 +15,7 @@
 //! - 逻辑是 Rust，出错时能给出可读的上下文。
 
 mod arch_check;
+mod arch_check_rules;
 mod gen;
 mod openapi_cmd;
 mod plugin_cmds;

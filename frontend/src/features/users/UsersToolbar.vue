@@ -102,7 +102,7 @@ async function onExport(): Promise<void> {
       const pageData = await http.get<{ data: ExportTaskVo[] }>(
         '/api/system/export-tasks?page=1&size=10',
       );
-      const current = pageData.data.find((t) => t.id === task.id);
+      const current = pageData.data.find((row) => row.id === task.id);
       if (current?.status === 'success') {
         window.open(`/api/system/export-tasks/${task.id}/download`, '_blank');
         message.success(t('users.exportDone'));

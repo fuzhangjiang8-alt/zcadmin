@@ -53,7 +53,7 @@ async fn update_provider(
     let affected = sqlx::query(
         "UPDATE sys.sys_oidc_provider SET name = $3, issuer = $4, client_id = $5, \
          client_secret_enc = COALESCE($6, client_secret_enc), enabled = $7, \
-         jit_provision = $8, default_role_id = $9, updated_at = now(), version = version + 1 \
+         jit_provision = $8, default_role_id = $9, allowed_email_domains = $10, auto_bind_email = $11,          updated_at = now(), version = version + 1 \
          WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL",
     )
     .bind(user.tenant_id)
@@ -65,6 +65,8 @@ async fn update_provider(
     .bind(req.enabled)
     .bind(req.jit_provision)
     .bind(req.default_role_id)
+    .bind(&req.allowed_email_domains)
+    .bind(req.auto_bind_email)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -73,7 +75,7 @@ async fn update_provider(
     }
     let row: OidcProviderAdminVo = sqlx::query_as(
         "SELECT id, name, issuer, client_id, (client_secret_enc <> '') AS has_secret, \
-                enabled, jit_provision, default_role_id, created_at \
+                enabled, jit_provision, default_role_id, allowed_email_domains, auto_bind_email, created_at \
          FROM sys.sys_oidc_provider WHERE tenant_id = $1 AND id = $2",
     )
     .bind(user.tenant_id)

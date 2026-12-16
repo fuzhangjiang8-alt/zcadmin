@@ -136,6 +136,7 @@ OR ($9 LIKE '%child%' AND t.dept_id IN (
                 ))
           )
 
+          AND ($12::bigint IS NULL OR t.version = $12)
         RETURNING id, customer_id, name, amount_cents, stage, expected_close, owner_id, dept_id, created_at, updated_at
     "#;
 
@@ -151,9 +152,16 @@ OR ($9 LIKE '%child%' AND t.dept_id IN (
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)
+        .bind(req.expected_version)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(AppError::NotFound)?;
+        .ok_or_else(|| {
+            if req.expected_version.is_some() && before.is_some() {
+                AppError::Conflict("记录已变更，请刷新后重试".into())
+            } else {
+                AppError::NotFound
+            }
+        })?;
 
     let after = kernel::audit::snapshot(&mut tx, "crm.opportunity", id, user.tenant_id).await?;
 

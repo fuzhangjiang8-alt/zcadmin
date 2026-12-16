@@ -17,9 +17,11 @@ pub fn arch_check() -> Result<(), String> {
     check_kernel_deps(&root, &mut errors)?;
     check_plugin_isolation(&root, &mut errors)?;
     check_line_limits(&root, &mut errors);
+    crate::arch_check_rules::check_unsafe_and_unwrap(&root, &mut errors);
+    crate::arch_check_rules::check_function_lengths(&root);
 
     if errors.is_empty() {
-        println!("  架构规则检查通过（依赖方向 / 跨插件隔离 / 单文件 ≤ 300 行）");
+        println!("  架构规则检查通过（依赖方向 / 跨插件隔离 / 单文件 ≤ 300 行 / unsafe 零容忍 / 生产代码无 unwrap-expect）");
         Ok(())
     } else {
         Err(errors.join("\n"))
@@ -145,7 +147,7 @@ fn check_line_limits(root: &Path, errors: &mut Vec<String>) {
 }
 
 /// 递归收集目录下的 `.rs` 文件。
-fn collect_rs_files(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn collect_rs_files(dir: &Path) -> Vec<PathBuf> {
     collect_files_by_ext(dir, &["rs"])
 }
 

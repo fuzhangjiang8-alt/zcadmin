@@ -73,7 +73,10 @@ async fn logout_does_not_claim_success_when_session_revocation_fails() {
         .expect("lazy pool");
     pool.close().await;
     let state = kernel::AppState::new(pool, config).expect("state");
-    let router = kernel::auth::routes().with_state(state);
+    // 路由已收敛为相对路径，与 app.rs 一致经 `/api/auth` 嵌套挂载（P1-4）。
+    let router = Router::new()
+        .nest("/api/auth", kernel::auth::routes())
+        .with_state(state);
     let request = Request::builder()
         .method("POST")
         .uri("/api/auth/logout")
@@ -94,12 +97,10 @@ async fn login_rate_limit_uses_problem_contract() {
     let router = Router::new()
         .route("/login", get(|| async { StatusCode::OK }))
         .layer(axum::middleware::from_fn(kernel::ratelimit::login));
-    // 遵守部署覆盖的阈值，测试不修改共享进程环境。
-    let limit = std::env::var("LOGIN_RATE_LIMIT_PER_MIN")
-        .ok()
-        .and_then(|value| value.parse::<u32>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(60);
+    // 阈值来自启动期安装的配置快照（P1-4：热路径不再逐请求读环境变量）。
+    let limits = kernel::config::Config::default().rate_limit;
+    kernel::ratelimit::install(&limits);
+    let limit = limits.login_per_min;
     for _ in 0..limit {
         let request = Request::builder()
             .uri("/login")

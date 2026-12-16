@@ -19,6 +19,8 @@ use plugin_demo as _;
 #[cfg(feature = "plugin-workflow")]
 use plugin_workflow as _;
 
+mod cli;
+
 const DEFAULT_CONFIG_PATH: &str = "config/default.toml";
 const DEFAULT_LOG_FILTER: &str = "info";
 const DRAIN_GRACE: Duration = Duration::from_secs(3);
@@ -26,10 +28,10 @@ const DRAIN_GRACE: Duration = Duration::from_secs(3);
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     if std::env::args().any(|arg| arg == "--healthcheck") {
-        return healthcheck().await;
+        return cli::healthcheck().await;
     }
     if std::env::args().any(|arg| arg == "--dump-openapi") {
-        return dump_openapi();
+        return cli::dump_openapi();
     }
 
     let config_path =
@@ -49,6 +51,13 @@ async fn main() -> anyhow::Result<()> {
         otel = otel_guard.is_some(),
         "配置加载完成，日志与链路追踪已初始化"
     );
+
+    if std::env::args().any(|arg| arg == "--migrate-only") {
+        kernel::app::migrate_only(config)
+            .await
+            .context("迁移模式失败")?;
+        return Ok(());
+    }
 
     let app = kernel::app::build(config.clone())
         .await
@@ -94,6 +103,8 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
+    // 关池前有界等待后台任务收尾（P1-2），超时由 shutdown_jobs 内部放弃。
+    app.state.shutdown_jobs(grace).await;
     if tokio::time::timeout(grace, app.state.db.close())
         .await
         .is_err()
@@ -256,40 +267,4 @@ async fn shutdown_signal() {
         _ = ctrl_c => tracing::info!("收到 Ctrl+C，开始优雅停机"),
         _ = terminate => tracing::info!("收到 SIGTERM，开始优雅停机"),
     }
-}
-
-/// 容器健康检查模式：只做 TCP 连通性探测。
-///
-/// 为什么不用 `/readyz`：容器内没有 curl，而且探针不应依赖数据库——
-/// 数据库故障时容器被反复重启只会让问题更糟。就绪判断交给负载均衡。
-async fn healthcheck() -> anyhow::Result<()> {
-    let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
-    // 监听地址可能是 `[::]:8080` 或 `0.0.0.0:8080`，探测时统一改成回环地址。
-    let target = addr
-        .replace("[::]", "127.0.0.1")
-        .replace("0.0.0.0", "127.0.0.1");
-    match tokio::time::timeout(
-        Duration::from_secs(2),
-        tokio::net::TcpStream::connect(&target),
-    )
-    .await
-    {
-        Ok(Ok(_)) => Ok(()),
-        Ok(Err(error)) => {
-            eprintln!("healthcheck failed: {error}");
-            std::process::exit(1);
-        }
-        Err(_) => {
-            eprintln!("healthcheck failed: 连接 {target} 超时");
-            std::process::exit(1);
-        }
-    }
-}
-
-/// 导出 OpenAPI 契约到 stdout（不连库、不启服务）。
-fn dump_openapi() -> anyhow::Result<()> {
-    let plugins = kernel::plugin::load_plugins()?;
-    let doc = kernel::openapi::build_with(&plugins);
-    println!("{}", serde_json::to_string_pretty(&doc)?);
-    Ok(())
 }

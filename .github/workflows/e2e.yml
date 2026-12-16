@@ -1,0 +1,39 @@
+name: E2E (Playwright, manual/nightly)
+
+# 手动或夜间触发：先用 compose 拉起整栈（PG + app），等 /readyz 后跑浏览器冒烟。
+# 不进 PR 门禁——真实登录旅程（首登改密/MFA/跨部门审批/CRM 全链路）需专用测试库夹具，
+# 夹具就绪前本工作流只做登录页可达性冒烟（见 ADR-0016）。
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 18 * * *"
+
+jobs:
+  e2e:
+    name: Playwright smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Boot stack
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8080/readyz > /dev/null; then exit 0; fi
+            sleep 3
+          done
+          docker compose logs
+          exit 1
+      - name: Install Playwright chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run e2e smoke
+        working-directory: frontend
+        run: npx playwright test
+      - name: Teardown
+        if: always()
+        run: docker compose down -v

@@ -23,27 +23,31 @@ pub use crate::excel_import::{__path_import, import, ImportError, ImportResult};
 /// Excel 表头（顺序即列顺序，导入时按表头名匹配）。
 ///
 /// 列顺序必须与 [`export`] 的写入顺序严格一致：
-/// 编码 / 名称 / 等级 / 状态 / 电话 / 邮箱。
+/// 编码 / 名称 / 等级 / 状态 / 电话 / 邮箱 / 来源 / 行业（后两列为追加，旧模板缺列时按空处理）。
 /// 历史上这里少了「状态」而写入多了状态列，导致电话被写进邮箱列——
 /// 修改本常量时必须同步 `export` 的 `write_string(r, i, ..)` 与单测样例。
-const HEADERS: [&str; 6] = [
+const HEADERS: [&str; 8] = [
     "客户编码",
     "客户名称",
     "客户等级",
     "状态",
     "联系电话",
     "邮箱",
+    "客户来源",
+    "所属行业",
 ];
 
 /// 单次导入上限。
 pub(crate) const MAX_IMPORT_ROWS: usize = 5000;
 
-/// 导出行：(编码, 名称, 等级, 状态, 电话, 邮箱)。
+/// 导出行：(编码, 名称, 等级, 状态, 电话, 邮箱, 来源, 行业)。
 type ExportRow = (
     String,
     String,
     String,
     String,
+    Option<String>,
+    Option<String>,
     Option<String>,
     Option<String>,
 );
@@ -55,6 +59,8 @@ type EncRow = (
     String,
     String,
     String,
+    Option<String>,
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -77,7 +83,7 @@ pub async fn export(
 
     let sql = format!(
         r#"
-        SELECT c.id, c.code, c.name, c.level, c.status, c.phone, c.phone_enc, c.email, c.email_enc
+        SELECT c.id, c.code, c.name, c.level, c.status, c.phone, c.phone_enc, c.email, c.email_enc, c.source, c.industry
         FROM crm.customer c
         WHERE c.deleted_at IS NULL AND c.tenant_id = $1
           {}
@@ -101,7 +107,19 @@ pub async fn export(
     let rows: Vec<ExportRow> = rows
         .into_iter()
         .map(
-            |(id, code, name, level, status, phone, phone_enc, email, email_enc)| {
+            |(
+                id,
+                code,
+                name,
+                level,
+                status,
+                phone,
+                phone_enc,
+                email,
+                email_enc,
+                source,
+                industry,
+            )| {
                 let (phone, email) = crate::sensitive::open_pair_global(
                     user.tenant_id,
                     "customer",
@@ -111,7 +129,7 @@ pub async fn export(
                     phone.as_deref(),
                     email.as_deref(),
                 )?;
-                Ok((code, name, level, status, phone, email))
+                Ok((code, name, level, status, phone, email, source, industry))
             },
         )
         .collect::<Result<_, AppError>>()?;
@@ -122,16 +140,20 @@ pub async fn export(
         rows
     } else {
         rows.into_iter()
-            .map(|(code, name, level, status, phone, email)| {
-                (
-                    code,
-                    name,
-                    level,
-                    status,
-                    phone.as_deref().map(kernel::mask::phone),
-                    email.as_deref().map(kernel::mask::email),
-                )
-            })
+            .map(
+                |(code, name, level, status, phone, email, source, industry)| {
+                    (
+                        code,
+                        name,
+                        level,
+                        status,
+                        phone.as_deref().map(kernel::mask::phone),
+                        email.as_deref().map(kernel::mask::email),
+                        source,
+                        industry,
+                    )
+                },
+            )
             .collect()
     };
     // 生成 xlsx 属同步 CPU/内存密集操作，先释放数据库事务再走受控阻塞池（AGENTS 铁律 16）
@@ -144,7 +166,9 @@ pub async fn export(
             sheet.write_string(0, col as u16, *title)?;
         }
 
-        for (i, (code, name, level, status, phone, email)) in rows.iter().enumerate() {
+        for (i, (code, name, level, status, phone, email, source, industry)) in
+            rows.iter().enumerate()
+        {
             let r = (i + 1) as u32;
             // 与 HEADERS 同一顺序构造，避免「表头 5 列、数据 6 列」再次错位。
             let cells: [Option<&str>; HEADERS.len()] = [
@@ -154,6 +178,8 @@ pub async fn export(
                 Some(status.as_str()),
                 phone.as_deref(),
                 email.as_deref(),
+                source.as_deref(),
+                industry.as_deref(),
             ];
             for (col, value) in cells.iter().enumerate() {
                 if let Some(v) = value {
@@ -232,7 +258,7 @@ mod tests {
     /// 表头必须覆盖导出写入的每一列；漏列会让「电话」落进「邮箱」列（历史缺陷）。
     #[test]
     fn headers_match_export_columns() {
-        assert_eq!(HEADERS.len(), 6, "导出写入 6 列，表头必须同为 6 列");
+        assert_eq!(HEADERS.len(), 8, "导出写入 8 列，表头必须同为 8 列");
         assert!(HEADERS.contains(&"状态"), "缺少状态列会导致后续列整体左移");
         let unique: std::collections::HashSet<_> = HEADERS.iter().collect();
         assert_eq!(unique.len(), HEADERS.len(), "表头不允许重复");

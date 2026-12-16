@@ -69,6 +69,10 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      # 本地快速体验定位（非生产）：显式放宽安全基线并注入开发主密钥，生产请用 docker-compose.prod.yml。
+      SECURITY_ENFORCE: "false"
+      ZCADMIN_MASTER_KEYS: ${ZCADMIN_MASTER_KEYS:-1:QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=}
+      DISABLED_PLUGINS: demo
       # 应用使用 NOBYPASSRLS 角色连接；zcadmin（超级用户）只用于初始化/运维。
       DATABASE_URL: postgres://zcadmin_app:zcadmin_app@postgres:5432/zcadmin
       BIND_ADDR: 0.0.0.0:8080

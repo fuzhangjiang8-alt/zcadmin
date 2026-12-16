@@ -81,6 +81,8 @@ pub struct WorkflowQuery {
     pub biz_type: Option<String>,
     /// 关键字（匹配编码或标题）。
     pub keyword: Option<String>,
+    /// 视图：`todo` 待我审批 / `initiated` 我发起的 / `handled` 我已处理的 / `all` 可见全集。
+    pub view: Option<String>,
 }
 
 /// 发起审批单请求体。

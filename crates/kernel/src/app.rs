@@ -10,25 +10,22 @@ use crate::state::AppState;
 use crate::{
     auth, configs, db, exports, files, health, notices, plugin, posts, system, user_import,
 };
-use anyhow::Context;
-use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode};
+use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Router;
-use sqlx::migrate::Migrator;
 use std::time::Duration;
 use tower::limit::ConcurrencyLimitLayer;
 use tower::load_shed::LoadShedLayer;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::predicate::{NotForContentType, Predicate, SizeAbove};
 use tower_http::compression::CompressionLayer;
-use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
-/// 内核自身的迁移（`sys` schema）。
-static KERNEL_MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+pub use crate::app_migrate::migrate_only;
+use crate::app_migrate::KERNEL_MIGRATOR;
 
 /// 装配结果：可运行的路由 + 应用状态（状态可用于优雅停机）。
 pub struct App {
@@ -45,15 +42,50 @@ pub struct App {
 pub async fn build(config: Config) -> anyhow::Result<App> {
     // 指标记录器必须在使用前安装（幂等）
     crate::metrics::install();
+    crate::ratelimit::install(&config.rate_limit);
     let plugins = plugin::load_enabled_plugins(&config.plugins.disabled)?;
     plugin::validate(&plugins)?;
-    // 1) 数据库
+    // 1) 数据库（ADR-0012：强制模式下实测角色属性，超管/BYPASSRLS 拒绝承载流量）
     let pool = db::connect(&config.database).await?;
+    if config.is_security_enforced() {
+        db::verify_runtime_role(&pool).await?;
+    }
     let state = AppState::new(pool, config.clone())?;
 
-    // 2) 内核 schema 与迁移
-    db::ensure_schema(&state.db, "sys").await?;
-    db::run_migrations(&state.db, "sys", &KERNEL_MIGRATOR).await?;
+    // 2) 迁移：默认在启动时执行；RUN_MIGRATIONS_ON_BOOT=false 时由 initContainer/流水线先行
+    //    以 DDL 角色（--migrate-only）执行，运行进程只持 DML 权限。
+    let run_migrations = !matches!(
+        std::env::var("RUN_MIGRATIONS_ON_BOOT").as_deref(),
+        Ok("false") | Ok("0")
+    );
+    if run_migrations {
+        let mut migration_cfg = config.database.clone();
+        let mut own_pool = None;
+        if let Ok(url) = std::env::var("MIGRATION_DATABASE_URL") {
+            if !url.trim().is_empty() {
+                migration_cfg.url = url;
+                own_pool = Some(db::connect(&migration_cfg).await?);
+            }
+        }
+        let mpool = own_pool.as_ref().unwrap_or(&state.db);
+        db::ensure_schema(mpool, "sys").await?;
+        db::run_migrations(mpool, "sys", &KERNEL_MIGRATOR).await?;
+        for p in &plugins {
+            let meta = p.meta();
+            db::ensure_schema(mpool, meta.id).await?;
+            if let Some(migrator) = p.migrations() {
+                db::run_migrations(mpool, meta.id, migrator).await?;
+            }
+            tracing::info!(plugin = meta.id, version = meta.version, "插件迁移完成");
+        }
+        if let Some(p) = own_pool {
+            p.close().await;
+        }
+    } else {
+        tracing::warn!(
+            "RUN_MIGRATIONS_ON_BOOT=false：跳过启动迁移，要求已由 --migrate-only 先行执行"
+        );
+    }
 
     tracing::info!(
         enabled = plugins.len(),
@@ -61,16 +93,10 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
         "发现并启用插件"
     );
 
-    // 4) 插件迁移
+    // 4) 权限点由插件声明，内核负责落库（幂等；DML，运行角色可执行）
     for p in &plugins {
         let meta = p.meta();
-        db::ensure_schema(&state.db, meta.id).await?;
-        if let Some(migrator) = p.migrations() {
-            db::run_migrations(&state.db, meta.id, migrator).await?;
-        }
-        // 权限点由插件声明，内核负责落库（幂等）
         system::sync_plugin_permissions(&state.db, meta.id, &p.permissions()).await?;
-        tracing::info!(plugin = meta.id, version = meta.version, "插件迁移完成");
     }
 
     // 4.5) 身份域种子数据：首次启动时创建默认租户与管理员
@@ -86,19 +112,20 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
     // 导出维护：清理过期文件（先删文件再删记录），并把崩溃/重启遗留的超时任务置失败
     exports::startup_maintenance(&state).await;
 
-    // 5) 路由拼装：内核 + 插件（F4：/api/v1 镜像 system 与插件路由）
-    let system_router = system::routes();
-    let router = Router::new()
-        .merge(health::routes())
-        .merge(auth::routes())
-        .nest("/api/system", system_router.clone())
-        .nest("/api/v1/system", system_router)
+    // 5) 路由拼装：内核 + 插件（P1-4：/api/v1 镜像全部业务与系统接口，含 auth）
+    let system_router = system::routes()
         .merge(files::routes())
         .merge(notices::routes())
         .merge(configs::routes())
         .merge(exports::routes())
         .merge(user_import::routes())
-        .merge(posts::routes())
+        .merge(posts::routes());
+    let router = Router::new()
+        .merge(health::routes())
+        .nest("/api/auth", auth::routes())
+        .nest("/api/v1/auth", auth::routes())
+        .nest("/api/system", system_router.clone())
+        .nest("/api/v1/system", system_router)
         .route(
             "/metrics",
             axum::routing::get(crate::metrics::metrics_handler),
@@ -125,9 +152,15 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
         tracing::info!(plugin = meta.id, "插件路由已挂载: /api/{}", meta.id);
     }
 
+    // 未知 /api/* 显式 404（problem+json），不被 SPA fallback 吞成 200 HTML（P1-4）。
+    router = router
+        .route("/api", axum::routing::any(api_not_found))
+        .route("/api/{*unmatched}", axum::routing::any(api_not_found));
+
     // 6) 中间件
-    let cors = build_cors(&config)?;
-    let max_concurrency = effective_concurrency(config.server.max_concurrency);
+    let cors = crate::app_middleware::build_cors(&config)?;
+    let max_concurrency =
+        crate::app_middleware::effective_concurrency(config.server.max_concurrency);
 
     let router = router
         // 最内层：请求超时（超时预算应小于网关层）
@@ -192,6 +225,10 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
         .layer(cors)
         // CSRF：不安全方法校验来源（在认证前，省一次会话查询）
         .layer(axum::middleware::from_fn(crate::csrf::guard))
+        // AppCredential v2 签名：对真实请求体算 SHA-256 注入扩展（仅带 v2/nonce 头时生效）
+        .layer(axum::middleware::from_fn(
+            crate::auth_pat_hmac::inject_body_sha,
+        ))
         // 解析客户端 IP（可信代理由配置决定）；必须在限流/审计之前
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -231,6 +268,11 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
     Ok(App { router, state })
 }
 
+/// 未知 API 路由兜底：统一 404 problem+json。
+async fn api_not_found() -> axum::response::Response {
+    crate::error::AppError::NotFound.into_response()
+}
+
 /// panic → 500 的转换器。
 ///
 /// 只把 panic 消息写日志（含路由，便于定位），**不**回传给客户端：
@@ -247,54 +289,4 @@ fn handle_panic(err: Box<dyn std::any::Any + Send + 'static>) -> axum::response:
     };
     tracing::error!(panic = %detail, "处理器发生 panic，已转换为 500");
     crate::error::AppError::Internal(anyhow::anyhow!("请求处理发生未预期错误")).into_response()
-}
-
-/// 计算实际生效的并发上限。
-///
-/// 配置为 0（未设置）时按 CPU 核数推导：每核 8 个并发，下限 32、上限 1024。
-/// 这个值的意义是「保护进程」，不是「追求吞吐」——真正的吞吐上限由连接池决定。
-fn effective_concurrency(configured: usize) -> usize {
-    if configured > 0 {
-        return configured;
-    }
-    let cores = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4);
-    (cores * 8).clamp(32, 1024)
-}
-
-/// 构造 CORS 策略。
-///
-/// 必须 `allow_credentials(true)`，否则浏览器不会带上会话 Cookie。
-/// 注意：开启凭证后**不能**使用 `*` 通配源，必须是显式白名单。
-fn build_cors(config: &Config) -> anyhow::Result<CorsLayer> {
-    let mut origins = Vec::with_capacity(config.server.cors_origins.len());
-    for origin in &config.server.cors_origins {
-        let value = origin
-            .parse::<HeaderValue>()
-            .with_context(|| format!("非法的 CORS 源: {origin}"))?;
-        origins.push(value);
-    }
-    anyhow::ensure!(!origins.is_empty(), "server.cors_origins 不能为空");
-
-    Ok(CorsLayer::new()
-        .allow_origin(AllowOrigin::list(origins))
-        .allow_credentials(true)
-        .allow_methods([
-            Method::GET,
-            Method::POST,
-            Method::PUT,
-            Method::PATCH,
-            Method::DELETE,
-            Method::OPTIONS,
-        ])
-        .allow_headers([
-            header::CONTENT_TYPE,
-            header::AUTHORIZATION,
-            header::ACCEPT,
-            // 预留：若将来启用双提交 CSRF token（当前用 Origin/Sec-Fetch-Site 校验），
-            // 前端必须能带这个头，否则预检会失败。
-            HeaderName::from_static("x-csrf-token"),
-            HeaderName::from_static("x-request-id"),
-        ]))
 }

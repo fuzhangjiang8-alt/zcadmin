@@ -18,6 +18,12 @@
     "en-US": "Forbidden",
     "action": "联系管理员分配权限"
   },
+  "sys.auth.step_up_required": {
+    "http": 403,
+    "zh-CN": "敏感操作需要重新验证身份",
+    "en-US": "Step-up authentication required",
+    "action": "调用 /api/auth/step-up 完成二次验证后重试"
+  },
   "sys.resource.not_found": {
     "http": 404,
     "zh-CN": "资源不存在",

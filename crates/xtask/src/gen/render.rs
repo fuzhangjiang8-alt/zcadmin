@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 
 use super::{pascal, rust_type, Field, SchemaFile};
-pub(super) fn render_rust(s: &SchemaFile) -> Result<String, String> {
+pub(super) fn render_rust(s: &SchemaFile) -> Result<(String, String), String> {
     let e = &s.entity;
     let struct_name = pascal(&e.table);
     let business: Vec<&Field> = s.field.iter().filter(|f| !f.auto).collect();
@@ -62,6 +62,13 @@ pub(super) fn render_rust(s: &SchemaFile) -> Result<String, String> {
         )
         .unwrap();
     }
+
+    writeln!(
+        update_fields,
+        "    /// 乐观锁期望版本（可选，传入且失配返回 409）。
+    pub expected_version: Option<i64>,"
+    )
+    .unwrap();
 
     let search_fields: Vec<&Field> = s
         .field
@@ -126,62 +133,48 @@ pub(super) fn render_rust(s: &SchemaFile) -> Result<String, String> {
         uidx += 1;
     }
 
-    // ---- 数据权限 ----
+    // ---- 数据权限（P2-2：生成代码统一调用内核 scope 实现，不再复制条件块） ----
     let has_scope = e.owner_field.is_some() && e.dept_field.is_some();
-    let scope_sql = |a: usize, b: usize, c: usize| -> String {
-        if !has_scope {
-            return String::new();
-        }
+    let scope_helper_body = if has_scope {
         format!(
-            r#"
-          AND (
-                ${a} LIKE '%all%'
-             OR (${a} LIKE '%self%' AND t.{owner} = ${b})
-             OR (${a} LIKE '%dept%' AND t.{dept} = ${c})
-             OR (${a} LIKE '%custom%' AND t.{dept} IN (
-                    SELECT rd.dept_id
-                    FROM sys.sys_role_dept rd
-                    JOIN sys.sys_user_role ur ON ur.role_id = rd.role_id
-                    WHERE ur.user_id = ${b}
-                      AND rd.tenant_id = current_setting('app.tenant_id')::uuid
-                ))
-             OR (${a} LIKE '%child%' AND t.{dept} IN (
-                    WITH RECURSIVE sub AS (
-                        SELECT id FROM sys.sys_dept WHERE id = ${c}
-                        UNION ALL
-                        SELECT d.id FROM sys.sys_dept d JOIN sub ON d.parent_id = sub.id
-                    )
-                    SELECT id FROM sub
-                ))
-          )
-"#,
-            a = a,
-            b = b,
-            c = c,
-            owner = e.owner_field.as_deref().unwrap_or("owner_id"),
-            dept = e.dept_field.as_deref().unwrap_or("dept_id"),
+            "kernel::scope::condition_with_owner(\"t.{}\", \"t.{}\", scope, user, dept)",
+            e.owner_field.as_deref().unwrap_or("owner_id"),
+            e.dept_field.as_deref().unwrap_or("dept_id")
         )
+    } else {
+        "String::new()".to_string()
     };
     let scope_binds = if has_scope {
-        "        .bind(&user.data_scope)\n        .bind(user.user_id)\n        .bind(user.dept_id)\n"
+        "        .bind(&user.data_scope)
+        .bind(user.user_id)
+        .bind(user.dept_id)
+"
     } else {
         ""
     };
-
-    let scope_list = scope_sql(5, 6, 7);
-    let scope_count = scope_sql(3, 4, 5);
-    let scope_get = scope_sql(3, 4, 5);
-    let scope_update = scope_sql(uidx, uidx + 1, uidx + 2);
-    let scope_delete = scope_sql(4, 5, 6);
+    let scope_update_call = format!(
+        "scope_sql(\"${}\", \"${}\", \"${}\")",
+        uidx,
+        uidx + 1,
+        uidx + 2
+    );
+    let expected_idx = if has_scope { uidx + 3 } else { uidx };
+    let expected_clause =
+        format!("AND (${expected_idx}::bigint IS NULL OR t.version = ${expected_idx})");
+    let expected_bind = "        .bind(req.expected_version)
+";
 
     // 列表 count 需要额外的 scope 绑定（$3..$5）
     let count_scope_binds = if has_scope {
-        "    .bind(&user.data_scope)\n    .bind(user.user_id)\n    .bind(user.dept_id)\n"
+        "    .bind(&user.data_scope)
+    .bind(user.user_id)
+    .bind(user.dept_id)
+"
     } else {
         ""
     };
 
-    Ok(format!(
+    let full = format!(
         include_str!("entity_template.txt"),
         name = e.name,
         table = e.table,
@@ -194,11 +187,10 @@ pub(super) fn render_rust(s: &SchemaFile) -> Result<String, String> {
         update_fields = update_fields,
         select_cols = select_alias_cols,
         keyword_clause = keyword_clause,
-        scope_list = scope_list,
-        scope_count = scope_count,
-        scope_get = scope_get,
-        scope_update = scope_update,
-        scope_delete = scope_delete,
+        scope_helper_body = scope_helper_body,
+        scope_update_call = scope_update_call,
+        expected_clause = expected_clause,
+        expected_bind = expected_bind,
         scope_binds = scope_binds,
         scope_binds_4 = scope_binds,
         count_scope_binds = count_scope_binds,
@@ -208,5 +200,46 @@ pub(super) fn render_rust(s: &SchemaFile) -> Result<String, String> {
         update_sets = update_sets,
         update_binds = update_binds,
         return_cols = return_cols,
-    ))
+    );
+    // P2-2 双文件拆分：模板以 __TYPES_SPLIT__ 分为「头部(权限/作用域)」与「类型+处理器」，
+    // 类型部分再按首个 handler 文档切出单独成文件，保证两文件均可控制在 300 行内。
+    let full = full.replace("\r\n", "\n");
+    let types_module = format!("{}_types", e.table);
+    let (head, rest) = full
+        .split_once(
+            "// __TYPES_SPLIT__
+",
+        )
+        .ok_or_else(|| "模板缺少 __TYPES_SPLIT__ 标记".to_string())?;
+    let split_at = rest
+        .find(
+            "
+/// 路由。",
+        )
+        .ok_or_else(|| "模板缺少列表 handler 标记".to_string())?;
+    let (types_part, handlers_part) = rest.split_at(split_at + 1);
+    let types_header = format!(
+        "//! {} 请求/视图类型（由 `cargo xtask gen` 生成）。
+
+#![allow(unused_imports)]
+
+use chrono::{{DateTime, Utc}};
+use kernel::prelude::*;
+use kernel::response::PageQuery;
+use serde::{{Deserialize, Serialize}};
+use sqlx::FromRow;
+use utoipa::ToSchema;
+
+",
+        e.name
+    );
+
+    let types_code = format!("{types_header}{types_part}");
+    let main_code = format!(
+        "{head}use crate::{types_module}::*;
+pub use crate::{types_module}::*;
+
+{handlers_part}"
+    );
+    Ok((main_code, types_code))
 }

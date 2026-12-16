@@ -9,7 +9,7 @@ export async function settleBatch<T>(
   concurrency = 4,
 ): Promise<PromiseSettledResult<unknown>[]> {
   const limit = Math.max(1, Math.floor(concurrency));
-  const results: PromiseSettledResult<unknown>[] = new Array(items.length);
+  const results: PromiseSettledResult<unknown>[] = Array.from({ length: items.length });
   let cursor = 0;
 
   async function worker(): Promise<void> {

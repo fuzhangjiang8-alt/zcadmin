@@ -22,7 +22,8 @@ use crate::model::{CustomerQuery, CustomerVo};
         ("level" = Option<String>, Query, description = "客户等级"),
         ("status" = Option<String>, Query, description = "生命周期状态"),
         ("source" = Option<String>, Query, description = "客户来源"),
-        ("industry" = Option<String>, Query, description = "所属行业")
+        ("industry" = Option<String>, Query, description = "所属行业"),
+        ("publicOnly" = Option<bool>, Query, description = "true 时仅看公海池客户")
     ),
     responses((status = 200, description = "客户分页列表", body = ApiResponse<Page<CustomerVo>>))
 )]
@@ -40,20 +41,27 @@ pub async fn list(
         .filter(|s| s != "%%");
 
     // 列表与计数共享租户、可见范围和业务筛选条件，避免分页总数漂移。
+    // 公海视图（P1-5）：publicOnly=true 时范围放宽为全租户公海客户（仍需 CUSTOMER_LIST 权限）。
+    let scope_part = if q.public_only == Some(true) {
+        "AND (c.is_public)".to_string()
+    } else {
+        scope_filter("$7", "$8", "$9")
+    };
     let where_clause = format!(
         "WHERE c.deleted_at IS NULL AND c.tenant_id = $1
           AND ($2::text IS NULL OR c.code ILIKE $2 OR c.name ILIKE $2)
           AND ($3::text IS NULL OR c.level = $3)
           AND ($4::text IS NULL OR c.status = $4)
           AND ($5::text IS NULL OR c.source = $5)
-          AND ($6::text IS NULL OR c.industry = $6) {}",
-        scope_filter("$7", "$8", "$9")
+          AND ($6::text IS NULL OR c.industry = $6)
+          AND ($10::boolean IS NULL OR NOT $10 OR c.is_public) {}",
+        scope_part
     );
     let sql = format!(
         "SELECT c.id, c.code, c.name, c.level, c.status, c.source, c.industry,
                 c.owner_id, c.dept_id, c.phone, c.phone_enc, c.phone_blind, c.email, c.email_enc, c.email_blind, c.remark, c.created_at, c.updated_at
          FROM crm.customer c {where_clause}
-         ORDER BY c.created_at DESC, c.id LIMIT $10 OFFSET $11"
+         ORDER BY c.created_at DESC, c.id LIMIT $11 OFFSET $12"
     );
     let count_sql = format!("SELECT count(*) FROM crm.customer c {where_clause}");
     let rows = sqlx::query_as::<_, crate::sensitive::CustomerRow>(&sql)
@@ -66,6 +74,7 @@ pub async fn list(
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)
+        .bind(q.public_only)
         .bind(q.page.limit())
         .bind(q.page.offset())
         .fetch_all(&mut *tx)
@@ -80,6 +89,7 @@ pub async fn list(
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)
+        .bind(q.public_only)
         .fetch_one(&mut *tx)
         .await?;
 

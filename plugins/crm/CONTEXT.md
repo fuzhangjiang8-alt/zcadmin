@@ -148,13 +148,15 @@ child          dept_id ∈ 当前部门子树（递归 CTE；角色值 dept_and_
 
 ## 6. 事件
 
-代码里**没有**任何事件发布/订阅实现（CRM 源码中无 event / outbox / publish 命中），下表为规划内容，均待确认：
+CRM 已接入内核事务 Outbox（`src/outbox_handlers.rs`，ADR-0009/0013）：
 
 | 方向 | 事件 | 说明 | 代码状态 |
 |---|---|---|---|
-| 发布 | `crm.customer.created` | M2 接入 outbox 后生效 | 未实现（无 outbox / 事件总线） |
-| 发布 | `crm.customer.transferred` | 客户转移负责人时触发 | 未实现：没有转移接口，`UpdateCustomerRequest` 也没有 `owner_id`（src/model.rs:88-105） |
-| 订阅 | `iam.user.disabled` | 负责人离职 → 客户回公海（待实现） | 未实现（待确认） |
+| 发布 | `crm.customer.created` / `updated` / `deleted` | 客户写接口同事务记录 | 已实现（`api_customer_write.rs` / `api_customer_delete.rs`） |
+| 发布 | `crm.customer.transferred` / `released` / `claimed` | 负责人转移、释放公海、认领 | 已实现（`customer_transfer.rs`） |
+| 订阅 | `workflow.request.approved` / `rejected` | `bizType=contract` 时把 `draft/approving` 合同推进为 `active` 或回落 `draft` | 已实现（`subscriber = "crm.contract_activation"`） |
+| 订阅 | `crm.customer.*` 自消费 | 落审计事件日志（`subscriber = "crm.audit_log"`） | 已实现 |
+| 订阅 | `iam.user.disabled` | 负责人离职 → 客户回公海 | 未实现（待确认） |
 
 ## 7. 状态机
 
@@ -172,7 +174,8 @@ following（跟进中）
 
 - 取值受 CHECK 约束 `status IN ('potential','following','signed','lost')`（migrations/0001_init.sql:29-30），更新时再校验一次（src/api_customer_write.rs:107-111、src/model.rs:107-108）。
 - 新建固定写 `potential`，请求体没有 `status` 字段（src/api_customer_write.rs:45、src/model.rs:64-83）。
-- **代码没有转移矩阵校验**：任意两个合法值之间都能直接 PATCH。原文档「`signed` 不允许直接改为 `potential`」在代码中找不到实现 —— 待确认（业务约定，尚未落地）。
+- 状态转移矩阵已落地（`business_values::validate_customer_transition`）：`signed` 仅可流向 `lost`，`lost` 仅可回到 `potential`，非法流转返回 422。`Update*Request` 支持可选 `expectedVersion`（失配 409）。
+- 软删客户前校验名下无未删除商机/合同（409）；软删合同前校验名下无未删除回款（409）。
 - 状态变更审计：更新接口在修改前后各取一次快照，记录 `crm.customer.update` 的 before/after（src/api_customer_write.rs:106,154,158-166）。
 
 其余域的状态：

@@ -48,6 +48,8 @@ tower-http = { version = "0.6", features = [
     "compression-gzip",
 ] }
 tokio = { version = "1.0", features = ["full"] }
+# 已是 reqwest 等的传递依赖（0.3.34 已在 Cargo.lock），仅提升为直接依赖供 Body 流式下载使用（ADR-0015）。
+futures-util = "0.3"
 
 # ---- 数据访问 ----
 # 说明：这里使用运行时查询（sqlx::query / query_as），编译时不要求连接数据库。

@@ -80,15 +80,12 @@ pub struct UpdateNoticeStatusRequest {
 /// 通知路由。
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/system/notices", get(list_notices).post(create_notice))
-        .route("/api/system/notices/unread-count", get(unread_count))
-        .route("/api/system/notices/read-all", post(mark_all_read))
-        .route("/api/system/notices/{id}/read", post(mark_read))
-        .route(
-            "/api/system/notices/{id}/status",
-            patch(update_notice_status),
-        )
-        .route("/api/system/notices/{id}", delete(delete_notice))
+        .route("/notices", get(list_notices).post(create_notice))
+        .route("/notices/unread-count", get(unread_count))
+        .route("/notices/read-all", post(mark_all_read))
+        .route("/notices/{id}/read", post(mark_read))
+        .route("/notices/{id}/status", patch(update_notice_status))
+        .route("/notices/{id}", delete(delete_notice))
 }
 
 /// 通知列表（含当前用户已读状态）。

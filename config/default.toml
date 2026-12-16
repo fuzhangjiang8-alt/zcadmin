@@ -99,6 +99,14 @@ retention_days = 30
 # 账单逾期宽限天数
 bill_overdue_days = 30
 
+[rate_limit]
+# 登录接口每 IP 每分钟上限（企业 NAT 共用出口，放宽；可用 LOGIN_RATE_LIMIT_PER_MIN 覆盖）
+login_per_min = 120
+# 登录接口每 (租户,用户名) 每分钟上限（可用 LOGIN_ACCOUNT_RATE_LIMIT_PER_MIN 覆盖）
+login_account_per_min = 10
+# 高成本接口每主体（会话/令牌指纹）每分钟上限；IP 维度为其 10 倍兜底（可用 HEAVY_RATE_LIMIT_PER_MIN 覆盖）
+heavy_per_min = 30
+
 [plugins]
 # 按需禁用已编译进二进制的插件（可插拔控制，可用 DISABLED_PLUGINS=workflow,demo 覆盖）。
 # 被禁用的插件将跳过 schema 初始化、数据库迁移、权限与菜单同步以及路由挂载。

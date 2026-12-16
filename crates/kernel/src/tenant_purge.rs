@@ -101,6 +101,9 @@ pub(crate) async fn purge_selected_tenants(
             sqlx::query("SELECT set_config('app.audit_maintenance', 'on', true)")
                 .execute(&mut *tx)
                 .await?;
+            // 同事务登记整租户目录擦除：提交后由存储 GC 幂等删除物理文件与空目录。
+            crate::storage_gc::enqueue(&mut tx, &tenant_id.to_string(), true, "tenant_purge")
+                .await?;
             for table in &order {
                 let sql = format!("DELETE FROM {table} WHERE tenant_id = $1");
                 sqlx::query(&sql).bind(tenant_id).execute(&mut *tx).await?;

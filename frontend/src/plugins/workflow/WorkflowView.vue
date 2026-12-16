@@ -36,8 +36,8 @@
           @search="onFilterChange"
         />
       </template>
-
       <template #actions>
+        <a-button v-perm="PERMS.FLOW_MANAGE" @click="designerOpen = true">{{ t('flowDesigner.newFlow') }}</a-button>
         <a-button v-perm="PERMS.REQUEST_ADD" type="primary" @click="createOpen = true">
           {{ t('workflow.createBtn') }}
         </a-button>
@@ -82,7 +82,6 @@
         </template>
       </a-table>
     </PageCard>
-
     <a-modal v-model:open="createOpen" :title="t('workflow.modalCreateTitle')" :confirm-loading="creating" @ok="submitCreate">
       <a-form layout="vertical">
         <a-form-item :label="t('workflow.fieldCode')" required><a-input v-model:value="form.code" /></a-form-item>
@@ -110,13 +109,13 @@
 
     <a-modal v-model:open="decideOpen" :title="t('workflow.modalDecideTitle')" :confirm-loading="deciding" @ok="submitDecide">
       <WorkflowStepsBar :request-id="decideForm.id" :open="decideOpen" @changed="onStepsChanged" />
+      <WorkflowFlowDesignerDrawer v-model:open="designerOpen" @saved="onStepsChanged" />
       <a-form layout="vertical">
         <a-form-item :label="t('workflow.fieldDecisionNote')"><a-input v-model:value="decideForm.note" /></a-form-item>
       </a-form>
     </a-modal>
   </div>
 </template>
-
 <script setup lang="ts">
 /*
  * 审批中心页面组件（插件 workflow）
@@ -139,6 +138,7 @@ type WorkflowStatsVo = components['schemas']['WorkflowStatsVo'];
 import type { PageResult } from '../../types/page';
 import { formatDateTime } from '../../utils/datetime';
 import WorkflowStepsBar from './WorkflowStepsBar.vue';
+import WorkflowFlowDesignerDrawer from './WorkflowFlowDesignerDrawer.vue';
 
 interface FlowOption {
   id: string;
@@ -156,6 +156,7 @@ const statusFilter = ref<string | undefined>(undefined);
 const bizTypeFilter = ref<string | undefined>(undefined);
 const keyword = ref('');
 const createOpen = ref(false);
+const designerOpen = ref(false);
 const decideOpen = ref(false);
 
 const form = reactive({ code: '', title: '', bizType: 'contract', bizId: '', amountYuan: 0, remark: '', flowId: undefined as string | undefined });

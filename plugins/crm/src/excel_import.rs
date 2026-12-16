@@ -128,6 +128,8 @@ pub(crate) struct ImportRow {
     pub(crate) level: String,
     pub(crate) phone: Option<String>,
     pub(crate) email: Option<String>,
+    pub(crate) source: Option<String>,
+    pub(crate) industry: Option<String>,
 }
 
 /// 解析 xlsx 为业务行。
@@ -180,6 +182,8 @@ pub(crate) fn parse_rows(bytes: &[u8]) -> Result<Vec<ImportRow>, AppError> {
             level: cell(row, "客户等级").unwrap_or_else(|| "normal".to_string()),
             phone: cell(row, "联系电话"),
             email: cell(row, "邮箱"),
+            source: cell(row, "客户来源"),
+            industry: cell(row, "所属行业"),
         });
         if out.len() > MAX_IMPORT_ROWS {
             return Err(AppError::Validation(format!(
@@ -216,8 +220,8 @@ async fn insert_row(
         r#"
         INSERT INTO crm.customer
             (id, tenant_id, code, name, level, status, owner_id, dept_id,
-             phone_enc, email_enc, phone_blind, email_blind, created_by)
-        VALUES ($1, $2, $3, $4, $5, 'potential', $6, $7, $8, $9, $10, $11, $6)
+             phone_enc, email_enc, phone_blind, email_blind, created_by, source, industry)
+        VALUES ($1, $2, $3, $4, $5, 'potential', $6, $7, $8, $9, $10, $11, $6, $12, $13)
         "#,
     )
     .bind(id)
@@ -231,6 +235,8 @@ async fn insert_row(
     .bind(&sealed.email_enc)
     .bind(&sealed.phone_blind)
     .bind(&sealed.email_blind)
+    .bind(&row.source)
+    .bind(&row.industry)
     .execute(&mut *tx)
     .await;
 
