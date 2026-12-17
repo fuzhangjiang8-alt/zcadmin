@@ -160,46 +160,50 @@ pub(crate) async fn ops_detail(
             )
             .fetch_one(&mut *tx)
             .await?;
-            let ver = pg_ver.split(',').next().unwrap_or(&pg_ver).to_string();
+            let ver = pg_ver
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or(&pg_ver)
+                .to_string();
             let size_mb = format!("{:.2} MB", db_bytes as f64 / 1048576.0);
             let pool_str = format!(
-                "{} / {} (idle {})",
+                "{} / {}（空闲 {}）",
                 state.db.size(),
                 state.config.database.max_connections,
                 state.db.num_idle()
             );
-            let timeout_str = format!("{} s", state.config.database.statement_timeout_secs);
+            let timeout_str = format!("{} 秒", state.config.database.statement_timeout_secs);
             kvs(vec![
-                ("PostgreSQL", ver, "info"),
-                ("Database Size", size_mb, "ok"),
-                ("Active Queries", active_conns.to_string(), "ok"),
-                ("Pool Connections", pool_str, "ok"),
-                ("Statement Timeout", timeout_str, "info"),
-                ("FORCE RLS Tables", rls_tables.to_string(), "ok"),
+                ("PostgreSQL 版本", ver, "info"),
+                ("数据库大小", size_mb, "ok"),
+                ("活跃查询数", active_conns.to_string(), "ok"),
+                ("连接池连接数", pool_str, "ok"),
+                ("语句超时", timeout_str, "info"),
+                ("强制 RLS 表数量", rls_tables.to_string(), "ok"),
             ])
         }
         "requests" => {
-            let err_str = format!("{} ({}%)", traffic.status5xx, traffic.error_rate_percent);
+            let err_str = format!("{}（{}%）", traffic.status5xx, traffic.error_rate_percent);
             let lat_str = format!(
                 "{} ms / {} ms",
                 traffic.avg_latency_ms, traffic.max_latency_ms
             );
             let err_lvl = if traffic.status5xx > 0 { "warn" } else { "ok" };
             kvs(vec![
-                ("Total Requests", traffic.total_requests.to_string(), "info"),
-                ("In-Flight Concurrency", traffic.in_flight.to_string(), "ok"),
-                ("2xx Success", traffic.status2xx.to_string(), "ok"),
-                ("4xx Client Error", traffic.status4xx.to_string(), "info"),
-                ("5xx Server Error", err_str, err_lvl),
-                ("Latency (Avg / Max)", lat_str, "info"),
-                ("Tracked Routes", routes.len().to_string(), "info"),
+                ("总请求数", traffic.total_requests.to_string(), "info"),
+                ("当前并发请求数", traffic.in_flight.to_string(), "ok"),
+                ("2xx 成功数", traffic.status2xx.to_string(), "ok"),
+                ("4xx 客户端错误", traffic.status4xx.to_string(), "info"),
+                ("5xx 服务端错误", err_str, err_lvl),
+                ("耗时（平均 / 最大）", lat_str, "info"),
+                ("已统计路由数", routes.len().to_string(), "info"),
             ])
         }
         "runtime" => {
             let plugins = enabled_plugin_infos(&state.config.plugins.disabled);
             let names: Vec<String> = plugins
                 .into_iter()
-                .map(|p| format!("{}@{}", p.id, p.version))
+                .map(|p| format!("{}@{}", p.name, p.version))
                 .collect();
             let os_str = format!(
                 "{} / {} / {}",
@@ -208,26 +212,26 @@ pub(crate) async fn ops_detail(
                 std::process::id()
             );
             let up_str = format!(
-                "{} s (boot {})",
+                "{} 秒（启动于 {}）",
                 state.uptime_secs(),
                 state.boot_time.format("%Y-%m-%d %H:%M:%S UTC")
             );
             let bind_str = format!(
-                "{} / {} s",
+                "{} / {} 秒",
                 state.config.server.bind, state.config.server.request_timeout_secs
             );
             let dir_str = format!(
-                "{} ({} MB)",
+                "{}（上限 {} MB）",
                 state.config.storage.local_dir,
                 state.config.storage.max_file_bytes / 1048576
             );
             kvs(vec![
-                ("Service Version", env!("CARGO_PKG_VERSION").into(), "ok"),
-                ("OS / Arch / PID", os_str, "info"),
-                ("Uptime", up_str, "ok"),
-                ("Bind / Request Timeout", bind_str, "info"),
-                ("Storage Dir / Limit", dir_str, "ok"),
-                ("Enabled Plugins", names.join(", "), "ok"),
+                ("服务版本", env!("CARGO_PKG_VERSION").into(), "ok"),
+                ("系统 / 架构 / 进程号", os_str, "info"),
+                ("运行时长", up_str, "ok"),
+                ("监听地址 / 请求超时", bind_str, "info"),
+                ("存储目录 / 单文件上限", dir_str, "ok"),
+                ("已启用插件", names.join("、"), "ok"),
             ])
         }
         "jobs" => {
@@ -244,27 +248,23 @@ pub(crate) async fn ops_detail(
             .await?;
             let exp_str = format!("{exp_pending} / {exp_ok} / {exp_fail}");
             let mut items = kvs(vec![
-                ("Online Sessions", online_sessions.to_string(), "ok"),
+                ("在线会话数", online_sessions.to_string(), "ok"),
                 (
-                    "Export Tasks (Running / Success / Failed)",
+                    "导出任务（进行中 / 成功 / 失败）",
                     exp_str,
                     if exp_fail > 0 { "warn" } else { "ok" },
                 ),
                 (
-                    "Unacknowledged Audit Alerts",
+                    "未确认审计告警",
                     unacked_alerts.to_string(),
                     if unacked_alerts > 0 { "warn" } else { "ok" },
                 ),
                 (
-                    "Dead Webhook Deliveries",
+                    "死信投递数",
                     dead_deliveries.to_string(),
                     if dead_deliveries > 0 { "warn" } else { "ok" },
                 ),
-                (
-                    "Leader Election",
-                    "PostgreSQL pg_try_advisory_lock".into(),
-                    "ok",
-                ),
+                ("主节点选举", "PostgreSQL 咨询锁".into(), "ok"),
             ]);
             items.extend(crate::system_ops_jobs::schedule_items(&mut tx).await);
             items

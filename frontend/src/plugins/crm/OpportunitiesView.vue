@@ -40,7 +40,9 @@
               {{ record.name }}
             </router-link>
           </template>
-          <template v-else-if="column.key === 'customer'">{{ customerName(record.customerId) }}</template>
+          <template v-else-if="column.key === 'customer'">
+            <CrmEntityLink kind="customer" :id="record.customerId" />
+          </template>
           <template v-else-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
           <template v-else-if="column.key === 'stage'">
             <a-tag :color="stageColor(record.stage)">{{ stageText(record.stage) }}</a-tag>
@@ -74,7 +76,7 @@ import { PERMS } from '../../permissions';
 // 商机必须挂在客户下；编辑时不允许更换客户。
 // =============================================================================
 
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
@@ -82,6 +84,7 @@ import { Modal, message } from 'ant-design-vue';
 import type { TablePaginationConfig } from 'ant-design-vue';
 import { ApiError, http } from '../../api/client';
 import { useImport } from './useImport';
+import CrmEntityLink from './CrmEntityLink.vue';
 import OpportunityEditModal from './OpportunityEditModal.vue';
 import { useExport } from './useExport';
 import PageCard from '../../components/layout/PageCard.vue';
@@ -93,11 +96,6 @@ interface OpportunityVo {
   name: string;
   amountCents: number | null;
   stage: string;
-}
-
-interface CustomerVo {
-  id: string;
-  name: string;
 }
 
 import type { PageResult } from '../../types/page';
@@ -117,7 +115,6 @@ const searchText = ref('');
 const keyword = ref('');
 const page = ref(1);
 const size = ref(20);
-const customers = ref<CustomerVo[]>([]);
 
 const query = useQuery({
   queryKey: computed(() => ['crm-opportunities', page.value, size.value, keyword.value] as const),
@@ -167,19 +164,9 @@ const stageColor = (stage: string): string =>
     stage
   ] ?? 'default';
 
-function customerName(id: string): string {
-  return customers.value.find((c) => c.id === id)?.name ?? id.slice(0, 8);
-}
-
 function formatAmount(cents: number | null): string {
   if (cents == null) return '-';
   return `¥${(cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;
-}
-
-async function loadCustomers(): Promise<void> {
-  if (customers.value.length > 0) return;
-  const result = await http.get<PageResult<CustomerVo>>('/api/crm/customers?page=1&size=200');
-  customers.value = result.data;
 }
 
 function onTableChange(pagination: TablePaginationConfig): void {
@@ -230,9 +217,5 @@ const deleteMutation = useMutation({
 function onDelete(record: OpportunityVo): void {
   deleteMutation.mutate(record.id);
 }
-
-onMounted(() => {
-  void loadCustomers().catch(() => undefined);
-});
 </script>
 

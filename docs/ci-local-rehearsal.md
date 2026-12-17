@@ -104,3 +104,9 @@ Docker/compose交付、Flutter/设备、Tauri安装包、Linux SIGTERM/滚动发
 | 未执行 | 任何 `--ignored` 真库测试（P0-1~P0-6、P1-1~P1-5、P2-3/P2-4 真库验收）；Docker/compose 启动与 `/readyz` 探活；Flutter 构建与 `pubspec.lock` 生成；真实 IdP/网关联调；k6 压测与 PITR 恢复演练 |
 
 结论边界：静态门禁与单测通过不等于真库角色隔离、容器可启动、移动端可用或容量验收通过；上述未执行项须在具备 PostgreSQL/Docker/Flutter 的环境按方案 §5 命令清单补跑。
+
+### 2026-12-16 复审修正复验
+
+- `cargo xtask verify` 1–7 步复跑通过（格式/Clippy/单测 108 项内核单测/架构/RLS 静态 55 表/权限与错误码/OpenAPI 无漂移）；第 8 步仍因本机无 `cargo-deny` 未执行。
+- 新增 `tenant_export_stream` 空租户流 JSON 合法性单测通过；新增迁移 `0086_worker_wakeup_recompute.sql` 仅经静态 RLS/迁移一致性检查，**未在真库执行**。
+- 上述 6 项修复均为未提交工作区改动；真库回归（Outbox 延后重试、导出流全量数据、CRM 公海列表、应用凭据越权用例）仍待具备 PostgreSQL 的环境补跑。

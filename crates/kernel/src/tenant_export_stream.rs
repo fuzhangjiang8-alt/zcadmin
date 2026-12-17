@@ -65,9 +65,10 @@ impl ExportStream {
                 table_open,
             } => {
                 if idx >= self.tables.len() {
+                    // 每个表数组已在空批分支用 `]` 关闭；此处只需关闭 tables 对象并衔接 files 数组
+                    // （空表与非空表一致，旧实现的 `],` 会多出一个 `]` 且缺少 `}`）。
                     self.phase = Phase::Files { idx: 0 };
-                    let prefix = if self.tables.is_empty() { "}" } else { "]," };
-                    return Some(Ok(Bytes::from(format!("{prefix}\"files\":["))));
+                    return Some(Ok(Bytes::from_static(b"},\"files\":[")));
                 }
                 if !table_open {
                     self.phase = Phase::Tables {
@@ -82,7 +83,7 @@ impl ExportStream {
                 }
                 let table = self.tables[idx].clone();
                 let sql = format!(
-                    "SELECT to_jsonb(t) AS j FROM {table} t WHERE t.tenant_id = $1                          ORDER BY t.ctid LIMIT $2 OFFSET $3"
+                    "SELECT to_jsonb(t) AS j FROM {table} t WHERE t.tenant_id = $1 \\\n                     ORDER BY t.ctid LIMIT $2 OFFSET $3"
                 );
                 let rows = match self.query_batch(&sql, offset).await {
                     Ok(r) => r,
@@ -215,4 +216,41 @@ pub(crate) fn build_stream(
         let item = st.next_chunk().await;
         item.map(|r| (r, st))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::StreamExt;
+
+    /// 无表无文件时也应输出完整合法 JSON（验证 tables/files 衔接与括号闭合）。
+    #[tokio::test]
+    async fn empty_export_stream_is_valid_json() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://user:pass@127.0.0.1:1/none")
+            .expect("lazy pool");
+        let storage: std::sync::Arc<dyn crate::storage::StorageBackend> = std::sync::Arc::new(
+            crate::storage::LocalStorage::new(std::env::temp_dir().join("zcadmin-export-test")),
+        );
+        let crypto = crate::crypto::Crypto::from_config(None).expect("crypto");
+        let counts = std::collections::BTreeMap::new();
+        let mut stream = Box::pin(build_stream(
+            pool,
+            crypto,
+            storage,
+            Uuid::now_v7(),
+            serde_json::json!({"id":"t"}),
+            &counts,
+            Vec::new(),
+            "\"2026-12-16T00:00:00Z\"".to_string(),
+        ));
+        let mut out = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            out.extend_from_slice(&chunk.expect("chunk"));
+        }
+        let parsed: Value = serde_json::from_slice(&out).expect("导出流必须是合法 JSON");
+        assert_eq!(parsed["format"], "zcadmin-tenant-export-v1");
+        assert!(parsed["tables"].as_object().expect("tables").is_empty());
+        assert!(parsed["files"].as_array().expect("files").is_empty());
+    }
 }

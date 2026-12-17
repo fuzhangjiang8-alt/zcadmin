@@ -69,6 +69,11 @@ interface RequestStep {
   signMode: string;
   approvalDone: number;
   approvalTotal: number;
+  approverKind: string;
+  approverName?: string | null;
+  assigneeName?: string | null;
+  decidedByName?: string | null;
+  approvers?: { userId: string; name: string; status: string }[];
 }
 interface UserOption {
   id: string;
@@ -94,19 +99,19 @@ const currentIndex = computed(() => {
 });
 const currentStep = computed(() => steps.value[currentIndex.value] ?? null);
 
-const usersQuery = useQuery({
-  queryKey: ['workflow-step-users'],
-  queryFn: ({ signal }) => http.get<PageResult<UserOption>>('/api/system/users?page=1&size=200', signal),
-  enabled: computed(() => actionOpen.value),
-});
-const userOptions = computed(() => usersQuery.data.value?.data ?? []);
-
 const actionOpen = ref(false);
 const actionMode = ref<'transfer' | 'addsign'>('transfer');
 const actionForm = reactive({ userId: undefined as string | undefined, position: 'after_current' });
 const actionTitle = computed(() =>
   actionMode.value === 'transfer' ? t('workflow.transferBtn') : t('workflow.addSignBtn'),
 );
+
+const usersQuery = useQuery({
+  queryKey: ['workflow-step-users'],
+  queryFn: ({ signal }) => http.get<PageResult<UserOption>>('/api/system/users?page=1&size=200', signal),
+  enabled: computed(() => actionOpen.value),
+});
+const userOptions = computed(() => usersQuery.data.value?.data ?? []);
 
 function openTransfer(): void {
   actionMode.value = 'transfer';
@@ -167,11 +172,19 @@ function signLabel(step: RequestStep): string {
 }
 function stepDescription(step: RequestStep): string {
   const parts = [stepLabel(step.status)];
+  const name = step.approverName || step.assigneeName || '-';
+  parts.push(step.approverKind === 'role'
+    ? t('workflow.flowApproverRole', { name })
+    : t('workflow.flowApproverUser', { name }));
   const sign = signLabel(step);
   if (sign) parts.push(sign);
   if (step.approvalTotal > 0) {
     parts.push(t('workflow.stepProgress', { done: step.approvalDone, total: step.approvalTotal }));
   }
+  if (step.approvers && step.approvers.length > 0) {
+    parts.push(step.approvers.map((a) => `${a.name}(${stepLabel(a.status)})`).join(' / '));
+  }
+  if (step.decidedByName) parts.push(t('workflow.flowDecidedBy', { name: step.decidedByName }));
   if (step.decidedAt) parts.push(formatDateTime(step.decidedAt));
   else if (step.dueAt) parts.push(formatDateTime(step.dueAt));
   if (step.note) parts.push(step.note);

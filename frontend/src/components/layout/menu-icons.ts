@@ -122,6 +122,7 @@ const ICON_BY_PATH: Record<string, Component> = {
   '/crm/customers': TeamOutlined,
   '/crm/contacts': ContactsOutlined,
   '/crm/opportunities': FunnelPlotOutlined,
+  '/crm/board': ProjectOutlined,
   '/crm/pipeline': ProjectOutlined,
   '/crm/contracts': FileTextOutlined,
   '/crm/payments': PayCircleOutlined,
@@ -145,4 +146,12 @@ export function resolveMenuIcon(iconKey: string | null | undefined, path: string
     return ICON_BY_KEY[key];
   }
   return ICON_BY_PATH[path] ?? DEFAULT_MENU_ICON;
+}
+
+/** 图标 key 列表（菜单管理图标选择器候选）。 */
+export const MENU_ICON_KEYS: string[] = Object.keys(ICON_BY_KEY);
+
+/** 按 key 取图标组件；未知 key 返回 undefined，供选择器选项预览。 */
+export function menuIconComponent(key: string): Component | undefined {
+  return ICON_BY_KEY[key];
 }

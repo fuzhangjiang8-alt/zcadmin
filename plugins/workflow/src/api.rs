@@ -58,7 +58,9 @@ pub async fn list_requests(
     let list_sql = format!(
         "SELECT w.id, w.code, w.title, w.biz_type, w.biz_id, w.status, w.amount_cents,
                 w.remark, w.decision_note, w.decided_by, w.decided_at,
-                w.created_by, w.created_at, w.version, w.flow_id, w.current_step_no, w.total_steps
+                w.created_by, w.created_at, w.version, w.flow_id, w.current_step_no, w.total_steps,
+                (SELECT COALESCE(u.display_name, u.username) FROM sys.sys_user u WHERE u.id = w.created_by) AS created_by_name,
+                (SELECT COALESCE(u.display_name, u.username) FROM sys.sys_user u WHERE u.id = w.decided_by) AS decided_by_name
          FROM workflow.workflow_request w {where_clause}
          ORDER BY w.created_at DESC, w.id LIMIT $8 OFFSET $9"
     );
@@ -113,7 +115,9 @@ pub async fn get_request(
         r#"
         SELECT w.id, w.code, w.title, w.biz_type, w.biz_id, w.status, w.amount_cents,
                w.remark, w.decision_note, w.decided_by, w.decided_at,
-               w.created_by, w.created_at, w.version, w.flow_id, w.current_step_no, w.total_steps
+               w.created_by, w.created_at, w.version, w.flow_id, w.current_step_no, w.total_steps,
+               (SELECT COALESCE(u.display_name, u.username) FROM sys.sys_user u WHERE u.id = w.created_by) AS created_by_name,
+               (SELECT COALESCE(u.display_name, u.username) FROM sys.sys_user u WHERE u.id = w.decided_by) AS decided_by_name
         FROM workflow.workflow_request w
         WHERE w.id = $1 AND w.tenant_id = $2 AND w.deleted_at IS NULL
           {}

@@ -48,7 +48,7 @@ pub async fn create(
     let sql = r#"
         INSERT INTO crm.opportunity (id, tenant_id, customer_id, name, amount_cents, stage, expected_close, owner_id, dept_id, created_by)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-        RETURNING id, customer_id, name, amount_cents, stage, expected_close, owner_id, dept_id, created_at, updated_at
+        RETURNING id, customer_id, name, amount_cents, stage, expected_close, owner_id, dept_id, created_at, updated_at, version
     "#;
 
     let vo = sqlx::query_as::<_, OpportunityVo>(sql)
@@ -137,7 +137,7 @@ OR ($9 LIKE '%child%' AND t.dept_id IN (
           )
 
           AND ($12::bigint IS NULL OR t.version = $12)
-        RETURNING id, customer_id, name, amount_cents, stage, expected_close, owner_id, dept_id, created_at, updated_at
+        RETURNING id, customer_id, name, amount_cents, stage, expected_close, owner_id, dept_id, created_at, updated_at, version
     "#;
 
     let vo = sqlx::query_as::<_, OpportunityVo>(sql)

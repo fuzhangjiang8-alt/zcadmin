@@ -27,6 +27,10 @@ pub async fn sync_plugin_menus(
 }
 
 /// 向目标租户插入尚不存在的菜单，调用方需提供该租户的事务上下文。
+///
+/// 已存在的菜单不覆盖标题/图标/排序（保留租户自定义）；唯一例外是「归组」：
+/// 若存量菜单仍在根级、而插件现在声明了父分组，则把它挂到该分组下，
+/// 保证插件升级引入一级分组后老租户菜单结构一致。已被管理员挂到其他父菜单的不动。
 pub(crate) async fn insert_plugin_menus(
     conn: &mut sqlx::PgConnection,
     tenant_id: Uuid,
@@ -39,7 +43,11 @@ pub(crate) async fn insert_plugin_menus(
                 VALUES ($8, $1,
                        (SELECT p.id FROM sys.sys_menu p WHERE p.tenant_id = $1 AND p.path = $6),
                        $2, $3, $4, $5, $7)
-                ON CONFLICT (tenant_id, path) DO NOTHING
+                ON CONFLICT (tenant_id, path) DO UPDATE
+                    SET parent_id = EXCLUDED.parent_id
+                    WHERE sys.sys_menu.parent_id IS NULL
+                      AND EXCLUDED.parent_id IS NOT NULL
+                      AND EXCLUDED.parent_id <> sys.sys_menu.id
                 "#,
         )
         .bind(tenant_id)

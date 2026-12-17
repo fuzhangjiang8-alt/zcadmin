@@ -29,14 +29,23 @@ pub fn validate(plugins: &[Box<dyn Plugin>]) -> anyhow::Result<()> {
             );
         }
         let prefix = format!("/{id}/");
+        let group = format!("/{id}");
         for menu in plugin.menus() {
+            // 允许插件声明自己的一级分组 `/{id}`（如 CRM 与「系统管理」同级的独立菜单），
+            // 其余菜单必须位于 `/{id}/` 之下；父菜单只能引用本插件路径。
+            let in_domain = menu.path == group
+                || (menu.path.starts_with(&prefix) && menu.path.len() > prefix.len());
             anyhow::ensure!(
-                menu.path.starts_with(&prefix)
-                    && menu.path.len() > prefix.len()
-                    && paths.insert(menu.path),
+                in_domain && paths.insert(menu.path),
                 "插件 {id} 菜单路径无效或重复: {}",
                 menu.path
             );
+            if let Some(parent) = menu.parent {
+                anyhow::ensure!(
+                    parent == group || parent.starts_with(&prefix),
+                    "插件 {id} 菜单父节点越界: {parent}"
+                );
+            }
             if let Some(permission) = menu.perm {
                 anyhow::ensure!(
                     permissions.contains(permission),
@@ -46,4 +55,65 @@ pub fn validate(plugins: &[Box<dyn Plugin>]) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin::{MenuDef, PermissionDef, PluginMeta};
+
+    struct MenuPlugin(Vec<MenuDef>);
+
+    impl Plugin for MenuPlugin {
+        fn meta(&self) -> PluginMeta {
+            PluginMeta {
+                id: "crm",
+                name: "crm",
+                version: "0",
+                depends_on: &[],
+                order: 0,
+            }
+        }
+        fn permissions(&self) -> Vec<PermissionDef> {
+            vec![PermissionDef {
+                code: "crm:customer:list",
+                name: "list",
+            }]
+        }
+        fn menus(&self) -> Vec<MenuDef> {
+            self.0.clone()
+        }
+    }
+
+    fn menu(path: &'static str, parent: Option<&'static str>) -> MenuDef {
+        MenuDef {
+            title: "t",
+            path,
+            icon: "i",
+            perm: None,
+            parent,
+            sort: 0,
+        }
+    }
+
+    fn check(menus: Vec<MenuDef>) -> anyhow::Result<()> {
+        validate(&[Box::new(MenuPlugin(menus)) as Box<dyn Plugin>])
+    }
+
+    #[test]
+    fn plugin_may_declare_own_group_and_children() {
+        assert!(check(vec![
+            menu("/crm", None),
+            menu("/crm/customers", Some("/crm"))
+        ])
+        .is_ok());
+    }
+
+    #[test]
+    fn rejects_foreign_paths_and_parents() {
+        assert!(check(vec![menu("/crmx", None)]).is_err());
+        assert!(check(vec![menu("/system/users", None)]).is_err());
+        assert!(check(vec![menu("/crm/a", Some("/system"))]).is_err());
+        assert!(check(vec![menu("/crm", None), menu("/crm", None)]).is_err());
+    }
 }

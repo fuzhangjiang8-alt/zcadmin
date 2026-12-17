@@ -91,14 +91,26 @@ impl kernel::plugin::Plugin for CrmPlugin {
     }
 
     /// 侧边栏菜单：内核会按租户幂等落库。
+    ///
+    /// 与「系统管理」同级的独立一级分组 `/crm`，业务页面挂在其下（ADR-0017 附注）。
+    /// 分组必须排在首位：子菜单按路径解析父节点，父节点须先落库。
     fn menus(&self) -> Vec<kernel::plugin::MenuDef> {
+        const GROUP: Option<&str> = Some("/crm");
         vec![
+            kernel::plugin::MenuDef {
+                title: "客户关系",
+                path: "/crm",
+                icon: "crm",
+                perm: None,
+                parent: None,
+                sort: 20,
+            },
             kernel::plugin::MenuDef {
                 title: "经营看板",
                 path: "/crm/dashboard",
                 icon: "dashboard",
                 perm: Some("crm:customer:list"),
-                parent: None,
+                parent: GROUP,
                 sort: 19,
             },
             kernel::plugin::MenuDef {
@@ -106,7 +118,7 @@ impl kernel::plugin::Plugin for CrmPlugin {
                 path: "/crm/customers",
                 icon: "team",
                 perm: Some("crm:customer:list"),
-                parent: None,
+                parent: GROUP,
                 sort: 20,
             },
             kernel::plugin::MenuDef {
@@ -114,7 +126,7 @@ impl kernel::plugin::Plugin for CrmPlugin {
                 path: "/crm/contacts",
                 icon: "contacts",
                 perm: Some("crm:contact:list"),
-                parent: None,
+                parent: GROUP,
                 sort: 21,
             },
             kernel::plugin::MenuDef {
@@ -122,7 +134,16 @@ impl kernel::plugin::Plugin for CrmPlugin {
                 path: "/crm/opportunities",
                 icon: "rise",
                 perm: Some("crm:opportunity:list"),
-                parent: None,
+                parent: GROUP,
+                sort: 22,
+            },
+            // 商机看板：与商机列表同排序号，按菜单 id（UUIDv7，后插入者靠后）排在「商机」之后。
+            kernel::plugin::MenuDef {
+                title: "商机看板",
+                path: "/crm/board",
+                icon: "pipeline",
+                perm: Some("crm:opportunity:list"),
+                parent: GROUP,
                 sort: 22,
             },
             kernel::plugin::MenuDef {
@@ -130,7 +151,7 @@ impl kernel::plugin::Plugin for CrmPlugin {
                 path: "/crm/pipeline",
                 icon: "chart",
                 perm: Some("crm:opportunity:list"),
-                parent: None,
+                parent: GROUP,
                 sort: 23,
             },
             kernel::plugin::MenuDef {
@@ -138,7 +159,7 @@ impl kernel::plugin::Plugin for CrmPlugin {
                 path: "/crm/contracts",
                 icon: "file",
                 perm: Some("crm:contract:list"),
-                parent: None,
+                parent: GROUP,
                 sort: 24,
             },
             kernel::plugin::MenuDef {
@@ -146,7 +167,7 @@ impl kernel::plugin::Plugin for CrmPlugin {
                 path: "/crm/payments",
                 icon: "money",
                 perm: Some("crm:payment:list"),
-                parent: None,
+                parent: GROUP,
                 sort: 25,
             },
         ]

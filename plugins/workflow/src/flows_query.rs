@@ -194,7 +194,15 @@ pub async fn list_request_steps(
                 (SELECT count(*) FROM workflow.workflow_request_step_approval a \
                  WHERE a.step_id = s.id AND a.deleted_at IS NULL AND a.status = 'approved') AS approval_done, \
                 (SELECT count(*) FROM workflow.workflow_request_step_approval a \
-                 WHERE a.step_id = s.id AND a.deleted_at IS NULL) AS approval_total \
+                 WHERE a.step_id = s.id AND a.deleted_at IS NULL) AS approval_total, \
+                CASE WHEN s.approver_kind = 'user' THEN \
+                    (SELECT COALESCE(u.display_name, u.username) FROM sys.sys_user u \
+                     WHERE u.id = s.approver_ref) \
+                ELSE \
+                    (SELECT r.name FROM sys.sys_role r WHERE r.id = s.approver_ref) \
+                END AS approver_name, \
+                (SELECT COALESCE(u.display_name, u.username) FROM sys.sys_user u WHERE u.id = s.assignee_id) AS assignee_name, \
+                (SELECT COALESCE(u.display_name, u.username) FROM sys.sys_user u WHERE u.id = s.decided_by) AS decided_by_name \
          FROM workflow.workflow_request_step s \
          WHERE s.tenant_id = $1 AND s.request_id = $2 AND s.deleted_at IS NULL ORDER BY s.step_no",
     )
@@ -202,6 +210,43 @@ pub async fn list_request_steps(
     .bind(id)
     .fetch_all(&mut *tx)
     .await?;
+    // 会签/或签：补全每位审批人姓名与表态状态（single 步骤不落表态行，保持空集合）。
+    #[derive(FromRow)]
+    struct ApprovalRow {
+        step_id: Uuid,
+        user_id: Uuid,
+        name: String,
+        status: String,
+    }
+    let approvals: Vec<ApprovalRow> = sqlx::query_as(
+        "SELECT a.step_id, a.user_id, COALESCE(u.display_name, u.username) AS name, a.status \
+         FROM workflow.workflow_request_step_approval a \
+         JOIN sys.sys_user u ON u.id = a.user_id \
+         WHERE a.tenant_id = $1 AND a.request_id = $2 AND a.deleted_at IS NULL \
+         ORDER BY a.step_no, a.user_id",
+    )
+    .bind(user.tenant_id)
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut by_step: std::collections::HashMap<Uuid, Vec<crate::model::StepApproverVo>> =
+        std::collections::HashMap::new();
+    for a in approvals {
+        by_step
+            .entry(a.step_id)
+            .or_default()
+            .push(crate::model::StepApproverVo {
+                user_id: a.user_id,
+                name: a.name,
+                status: a.status,
+            });
+    }
+    let mut rows = rows;
+    for row in &mut rows {
+        if let Some(list) = by_step.remove(&row.id) {
+            row.approvers = list;
+        }
+    }
     tx.commit().await?;
     Ok(ApiResponse::new(rows))
 }

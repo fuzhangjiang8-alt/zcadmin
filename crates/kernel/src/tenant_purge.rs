@@ -2,13 +2,11 @@
 //!
 //! 只清理 `deleted_at` 超过保留期的租户；按外键依赖从叶子表向父表删除，
 //! 最后删除 `sys_tenant`。所有操作在租户上下文事务中执行，兼容 RLS FORCE。
+//! 清理范围由 [`crate::tenant_tables`] 从系统目录动态发现，与租户导出同口径。
 
 use sqlx::{PgConnection, PgPool};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
-
-// 已安装或曾安装的业务 schema，覆盖运行期禁用及编译裁剪后仍保留的表。
-const TENANT_SCHEMAS: &[&str] = &["sys", "crm", "demo", "workflow"];
 
 /// 单个租户的清理明细。
 #[derive(Debug, Clone)]
@@ -73,8 +71,9 @@ pub(crate) async fn purge_selected_tenants(
             details: Vec::new(),
         });
     }
-    let tables = tenant_tables(pool).await?;
-    let edges = fk_edges(pool, &tables).await?;
+    // 受管 schema 由系统目录动态发现（含已禁用/已裁剪但仍在库的插件），新插件无需登记。
+    let (schemas, tables) = crate::tenant_tables::tenant_tables(pool).await?;
+    let edges = fk_edges(pool, &schemas, &tables).await?;
     let order = delete_order(&tables, &edges)?;
 
     let mut purged = 0;
@@ -165,35 +164,11 @@ async fn inspect_tenant(
     })
 }
 
-/// 从受管 schema 中查找带租户字段的表，标识符由 PostgreSQL 安全引用。
-async fn tenant_tables(pool: &PgPool) -> anyhow::Result<Vec<String>> {
-    let rows = sqlx::query_scalar(
-        r#"
-        SELECT format('%I.%I', n.nspname, c.relname)
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname::text = ANY($1)
-          AND c.relkind IN ('r', 'p')
-          AND NOT c.relispartition
-          AND NOT (n.nspname = 'sys' AND c.relname = 'sys_tenant')
-          AND EXISTS (
-              SELECT 1 FROM information_schema.columns col
-              WHERE col.table_schema = n.nspname
-                AND col.table_name = c.relname
-                AND col.column_name = 'tenant_id'
-          )
-        ORDER BY n.nspname, c.relname
-        "#,
-    )
-    .bind(TENANT_SCHEMAS)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows)
-}
-
 /// 查询清理范围内的外键依赖，供叶子表优先排序。
+/// `schemas` 须与 `tables` 同一次发现结果，保证口径一致。
 async fn fk_edges(
     pool: &PgPool,
+    schemas: &[String],
     tables: &[String],
 ) -> anyhow::Result<HashMap<String, HashSet<String>>> {
     let known: HashSet<&str> = tables.iter().map(String::as_str).collect();
@@ -211,7 +186,7 @@ async fn fk_edges(
           AND parent_ns.nspname::text = ANY($1)
         "#,
     )
-    .bind(TENANT_SCHEMAS)
+    .bind(schemas)
     .fetch_all(pool)
     .await?;
     let mut edges: HashMap<String, HashSet<String>> = HashMap::new();

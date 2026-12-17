@@ -5,6 +5,7 @@
 //! - 敏感摘要列脱除（password_hash / token_hash / secret_enc 等）；
 //! - CRM 手机号/邮箱解密后以明文 `phone`/`email` 导出（密文列剔除）；
 //! - 文件内容以 base64 内嵌（单文件 > 50 MiB 跳过内容并标记）；
+//! - 导出范围由 [`crate::tenant_tables`] 动态发现（含 `_sqlx_migrations` 的 schema 中带 `tenant_id` 的表）；
 //! - 总行数上限 20 万，超限拒绝（应走 DBA 逻辑备份）。
 //!   这是数据可携带/审计导出，不承诺可直接回灌恢复（顺序与密钥环境相关）。
 
@@ -22,37 +23,11 @@ use crate::state::AppState;
 use crate::system::{require_perm, require_platform};
 use crate::tenant::TenantTx;
 
-const TENANT_SCHEMAS: &[&str] = &["sys", "crm", "demo", "workflow"];
 const MAX_TOTAL_ROWS: i64 = 200_000;
 
 /// 导出路由（挂在 `/api/system` 下）。
 pub(crate) fn router() -> Router<AppState> {
     Router::new().route("/tenants/{id}/export-data", post(export_tenant_data))
-}
-
-/// 发现带 tenant_id 的受管表（与 tenant_purge 同口径，分区父表含审计日志）。
-async fn tenant_tables(pool: &sqlx::PgPool) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar(
-        r#"
-        SELECT format('%I.%I', n.nspname, c.relname)
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname::text = ANY($1)
-          AND c.relkind IN ('r', 'p')
-          AND NOT c.relispartition
-          AND NOT (n.nspname = 'sys' AND c.relname = 'sys_tenant')
-          AND EXISTS (
-              SELECT 1 FROM information_schema.columns col
-              WHERE col.table_schema = n.nspname
-                AND col.table_name = c.relname
-                AND col.column_name = 'tenant_id'
-          )
-        ORDER BY n.nspname, c.relname
-        "#,
-    )
-    .bind(TENANT_SCHEMAS)
-    .fetch_all(pool)
-    .await
 }
 
 /// 导出指定租户的全部数据（JSON 附件下载）。
@@ -84,7 +59,8 @@ async fn export_tenant_data(
     let tenant_code = tenant_json["code"].as_str().unwrap_or("tenant").to_string();
     tx.commit().await?;
 
-    let tables = tenant_tables(&state.db).await?;
+    // 受管 schema 由系统目录动态发现（与 tenant_purge 同口径），新插件无需登记。
+    let (_, tables) = crate::tenant_tables::tenant_tables(&state.db).await?;
     // 行数上限预检（避免一次性吃内存）。
     let mut total: i64 = 0;
     let mut counts: std::collections::BTreeMap<String, i64> = Default::default();

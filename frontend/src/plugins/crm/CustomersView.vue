@@ -133,6 +133,7 @@ interface CustomerVo {
 
 import type { PageResult } from '../../types/page';
 import { formatDateTime } from '../../utils/datetime';
+import { useQueryAction } from '../../composables/useQueryAction';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
@@ -253,6 +254,7 @@ async function onImport(options: UploadRequestOption): Promise<void> {
 
 // ---- 新建 ----
 const createOpen = ref(false);
+useQueryAction('create', () => (createOpen.value = true));
 
 const deleteMutation = useMutation({
   mutationFn: (id: string) => http.delete(`/api/crm/customers/${id}`),

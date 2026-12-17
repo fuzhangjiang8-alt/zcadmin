@@ -38,7 +38,7 @@ pub async fn list(
         .filter(|s| s != "%%");
 
     let sql = r#"
-        SELECT t.id, t.customer_id, t.name, t.amount_cents, t.stage, t.expected_close, t.owner_id, t.dept_id, t.created_at, t.updated_at
+        SELECT t.id, t.customer_id, t.name, t.amount_cents, t.stage, t.expected_close, t.owner_id, t.dept_id, t.created_at, t.updated_at, t.version
         FROM crm.opportunity t
         WHERE t.deleted_at IS NULL
           AND t.tenant_id = $2
@@ -145,7 +145,7 @@ pub async fn detail(
 ) -> ApiResult<OpportunityVo> {
     crate::perm::require(&user, crate::perm::OPPORTUNITY_LIST)?;
     let sql = r#"
-        SELECT t.id, t.customer_id, t.name, t.amount_cents, t.stage, t.expected_close, t.owner_id, t.dept_id, t.created_at, t.updated_at
+        SELECT t.id, t.customer_id, t.name, t.amount_cents, t.stage, t.expected_close, t.owner_id, t.dept_id, t.created_at, t.updated_at, t.version
         FROM crm.opportunity t
         WHERE t.id = $1 AND t.tenant_id = $2 AND t.deleted_at IS NULL
         

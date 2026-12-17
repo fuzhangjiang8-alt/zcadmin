@@ -65,19 +65,18 @@
           <template v-else-if="column.key === 'decisionNote'">
             <span>{{ record.decisionNote || '—' }}</span>
           </template>
+          <template v-else-if="column.key === 'title'">
+            <a style="color: var(--ad-color-primary)" @click="flowRow = record">{{ record.title }}</a>
+          </template>
           <template v-else-if="column.key === 'actions'">
-            <a-space v-if="record.status === 'pending'">
-              <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" size="small" @click="openDecide(record, 'approve')">
-                {{ t('workflow.approveBtn') }}
-              </a-button>
-              <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" danger size="small" @click="openDecide(record, 'reject')">
-                {{ t('workflow.rejectBtn') }}
-              </a-button>
-              <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" size="small" @click="openDecide(record, 'cancel')">
-                {{ t('workflow.cancelBtn') }}
-              </a-button>
+            <a-space>
+              <a-button type="link" size="small" @click="flowRow = record">{{ t('workflow.viewFlowBtn') }}</a-button>
+              <template v-if="record.status === 'pending'">
+                <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" size="small" @click="openDecide(record, 'approve')">{{ t('workflow.approveBtn') }}</a-button>
+                <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" danger size="small" @click="openDecide(record, 'reject')">{{ t('workflow.rejectBtn') }}</a-button>
+                <a-button v-perm="PERMS.REQUEST_APPROVE" type="link" size="small" @click="openDecide(record, 'cancel')">{{ t('workflow.cancelBtn') }}</a-button>
+              </template>
             </a-space>
-            <span v-else class="muted">—</span>
           </template>
         </template>
       </a-table>
@@ -109,11 +108,12 @@
 
     <a-modal v-model:open="decideOpen" :title="t('workflow.modalDecideTitle')" :confirm-loading="deciding" @ok="submitDecide">
       <WorkflowStepsBar :request-id="decideForm.id" :open="decideOpen" @changed="onStepsChanged" />
-      <WorkflowFlowDesignerDrawer v-model:open="designerOpen" @saved="onStepsChanged" />
       <a-form layout="vertical">
         <a-form-item :label="t('workflow.fieldDecisionNote')"><a-input v-model:value="decideForm.note" /></a-form-item>
       </a-form>
     </a-modal>
+    <WorkflowFlowDesignerDrawer v-model:open="designerOpen" @saved="onStepsChanged" />
+    <WorkflowFlowDetailModal :request="flowRow" @close="flowRow = null" />
   </div>
 </template>
 <script setup lang="ts">
@@ -139,6 +139,8 @@ import type { PageResult } from '../../types/page';
 import { formatDateTime } from '../../utils/datetime';
 import WorkflowStepsBar from './WorkflowStepsBar.vue';
 import WorkflowFlowDesignerDrawer from './WorkflowFlowDesignerDrawer.vue';
+import WorkflowFlowDetailModal from './WorkflowFlowDetailModal.vue';
+import { useQueryAction } from '../../composables/useQueryAction';
 
 interface FlowOption {
   id: string;
@@ -156,8 +158,10 @@ const statusFilter = ref<string | undefined>(undefined);
 const bizTypeFilter = ref<string | undefined>(undefined);
 const keyword = ref('');
 const createOpen = ref(false);
+useQueryAction('create', () => (createOpen.value = true));
 const designerOpen = ref(false);
 const decideOpen = ref(false);
+const flowRow = ref<WorkflowRequestVo | null>(null);
 
 const form = reactive({ code: '', title: '', bizType: 'contract', bizId: '', amountYuan: 0, remark: '', flowId: undefined as string | undefined });
 const flowsQuery = useQuery({ queryKey: ['workflow-flows'], queryFn: ({ signal }) => http.get<FlowOption[]>('/api/workflow/flows', signal) });
@@ -205,24 +209,18 @@ const columns = computed(() => [
 ]);
 
 function statusColor(status: string): string {
-  if (status === 'approved') return 'green';
-  if (status === 'rejected') return 'red';
-  if (status === 'cancelled') return 'default';
-  return 'processing';
+  const colors: Record<string, string> = { approved: 'green', rejected: 'red', cancelled: 'default' };
+  return colors[status] ?? 'processing';
 }
 
 function statusLabel(status: string): string {
-  if (status === 'approved') return t('workflow.statusApproved');
-  if (status === 'rejected') return t('workflow.statusRejected');
-  if (status === 'cancelled') return t('workflow.statusCancelled');
-  return t('workflow.statusPending');
+  const keys: Record<string, string> = { approved: 'statusApproved', rejected: 'statusRejected', cancelled: 'statusCancelled' };
+  return t(`workflow.${keys[status] ?? 'statusPending'}`);
 }
 
 function bizTypeLabel(bizType: string): string {
-  if (bizType === 'contract') return t('workflow.typeContract');
-  if (bizType === 'discount') return t('workflow.typeDiscount');
-  if (bizType === 'refund') return t('workflow.typeRefund');
-  return t('workflow.typeGeneral');
+  const keys: Record<string, string> = { contract: 'typeContract', discount: 'typeDiscount', refund: 'typeRefund' };
+  return t(`workflow.${keys[bizType] ?? 'typeGeneral'}`);
 }
 
 function onFilterChange(): void { page.value = 1; }

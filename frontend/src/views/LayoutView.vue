@@ -130,11 +130,9 @@ onMounted(load);
   padding: 20px 24px 32px;
 }
 
-/* 超宽屏下限制阅读宽度并居中，避免表格被拉成一条长线 */
+/* 自适应铺满可用宽度：不再设最大宽度，避免宽屏下内容区两侧留白 */
 .content-inner {
   width: 100%;
-  max-width: 1600px;
-  margin: 0 auto;
 }
 
 @media (max-width: 768px) {

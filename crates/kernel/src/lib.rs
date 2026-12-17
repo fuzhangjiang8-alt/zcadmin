@@ -63,6 +63,7 @@
 //! | [`tenant_usage_api`] | 租户用量采集/趋势接口 |
 //! | [`tenant_summary`] | 租户详情汇总 |
 //! | [`tenant_purge_api`] | 租户物理清理接口 |
+//! | [`tenant_tables`] | 租户导出/清理的受管 schema 与租户表发现 |
 //! | [`audit_admin`] | 审计告警规则与配置包 |
 //! | [`audit_alert_settings`] | 告警配置与 Webhook |
 //! | [`audit_rules`] | 告警规则列表/替换/预览 |
@@ -91,6 +92,7 @@
 pub mod app;
 pub mod app_credentials;
 pub mod app_credentials_manage;
+pub(crate) mod app_credentials_scope;
 pub(crate) mod app_middleware;
 pub mod app_migrate;
 pub mod audit;
@@ -233,6 +235,7 @@ pub mod tenant_overdue;
 pub mod tenant_purge;
 pub mod tenant_purge_api;
 pub mod tenant_summary;
+pub mod tenant_tables;
 pub mod tenant_usage;
 pub mod tenant_usage_api;
 pub mod totp;

@@ -8,6 +8,17 @@
         style="width: 260px"
         @search="onSearch"
       />
+      <a-select
+        v-model:value="statusFilter"
+        allow-clear
+        :placeholder="t('users.allStatus')"
+        style="width: 140px"
+        @change="onStatusChange"
+      >
+        <a-select-option value="active">{{ t('users.statusActive') }}</a-select-option>
+        <a-select-option value="locked">{{ t('users.statusLocked') }}</a-select-option>
+        <a-select-option value="disabled">{{ t('users.statusDisabled') }}</a-select-option>
+      </a-select>
       <a-tag color="blue">{{ t('users.peopleCount', { n: total }) }}</a-tag>
     </template>
 
@@ -90,14 +101,16 @@ const { t } = useI18n();
 const queryClient = useQueryClient();
 const searchText = ref('');
 const keyword = ref('');
+const statusFilter = ref<string | undefined>(undefined);
 const page = ref(1);
 const size = ref(20);
 
 const query = useQuery({
-  queryKey: computed(() => ['users', page.value, size.value, keyword.value] as const),
+  queryKey: computed(() => ['users', page.value, size.value, keyword.value, statusFilter.value] as const),
   queryFn: async ({ signal }) => {
     const params = new URLSearchParams({ page: String(page.value), size: String(size.value) });
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
+    if (statusFilter.value) params.set('status', statusFilter.value);
     return http.get<PageResult<UserVo>>(`/api/system/users?${params.toString()}`, signal);
   },
   placeholderData: keepPreviousData,
@@ -159,6 +172,10 @@ function onSearch(): void {
   page.value = 1;
   keyword.value = searchText.value;
   void queryClient.invalidateQueries({ queryKey: ['users'] });
+}
+
+function onStatusChange(): void {
+  page.value = 1;
 }
 
 function openCreate(): void {

@@ -3,60 +3,67 @@
     :open="open"
     :title="t('tenants.detailTitle')"
     :footer="null"
-    width="720px"
+    width="760px"
+    :body-style="{ maxHeight: '70vh', overflowY: 'auto' }"
     @update:open="emit('update:open', $event)"
   >
     <a-spin :spinning="loading">
-      <a-descriptions :column="2" size="small" bordered>
-        <a-descriptions-item :label="t('tenants.dCode')">{{ detail?.code }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dName')">{{ detail?.name }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dStatus')">{{ detail?.status }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dCreated')">{{ formatDateTime(detail?.createdAt) }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dUsers')">
-          {{ detail?.userCount }} / {{ detail?.maxUsers || t('tenants.unlimited') }}
-        </a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dFiles')">{{ detail?.fileCount }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dStorage')">{{ storageText(detail ?? undefined) }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dSessions')">{{ detail?.sessionCount }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dAudits')">{{ detail?.auditCount }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dBill')">{{ billText }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dCrmCustomer')">{{ detail?.customerCount }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dCrmOpportunity')">{{ detail?.opportunityCount }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dCrmContact')">{{ detail?.contactCount }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dCrmContract')">{{ detail?.contractCount }}</a-descriptions-item>
-        <a-descriptions-item :label="t('tenants.dCrmPayment')">{{ detail?.paymentCount }}</a-descriptions-item>
-      </a-descriptions>
-      <a-divider />
-      <div class="section-title">{{ t('tenants.trendTitle') }}</div>
-      <a-radio-group v-model:value="trendMetric" size="small" style="margin-bottom: 12px">
-        <a-radio-button value="userCount">{{ t('tenants.trendUser') }}</a-radio-button>
-        <a-radio-button value="storageMb">{{ t('tenants.trendStorage') }}</a-radio-button>
-        <a-radio-button value="customerCount">{{ t('tenants.trendCustomer') }}</a-radio-button>
-        <a-radio-button value="contractCount">{{ t('tenants.trendContract') }}</a-radio-button>
-      </a-radio-group>
-      <UsageTrendChart :title="trendTitle" :unit="trendUnit" :points="trendPoints" />
-      <a-table
-        :data-source="usagePoints"
-        :columns="usageColumns"
-        :pagination="false"
-        size="small"
-        row-key="snapshotDate"
-      >
-        <template #bodyCell="{ column, record }">
-          <span v-if="column.key === 'storageUsed'">
-            {{ (record.storageUsed / 1024 / 1024).toFixed(1) }} MB
-          </span>
-        </template>
-      </a-table>
-      <a-divider />
-      <div class="section-title">{{ t('tenants.recentAudits') }}</div>
-      <a-table
-        :data-source="detail?.recentAudits ?? []"
-        :columns="auditColumns"
-        :pagination="false"
-        size="small"
-        row-key="createdAt"
-      />
+      <a-tabs v-model:activeKey="activeTab">
+        <a-tab-pane key="basic" :tab="t('tenants.tabBasic')">
+          <a-descriptions :column="2" size="small" bordered>
+            <a-descriptions-item :label="t('tenants.dCode')">{{ detail?.code }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dName')">{{ detail?.name }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dStatus')">{{ detail?.status }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dCreated')">{{ formatDateTime(detail?.createdAt) }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dUsers')">
+              {{ detail?.userCount }} / {{ detail?.maxUsers || t('tenants.unlimited') }}
+            </a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dFiles')">{{ detail?.fileCount }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dStorage')">{{ storageText(detail ?? undefined) }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dSessions')">{{ detail?.sessionCount }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dAudits')">{{ detail?.auditCount }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dBill')">{{ billText }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dCrmCustomer')">{{ detail?.customerCount }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dCrmOpportunity')">{{ detail?.opportunityCount }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dCrmContact')">{{ detail?.contactCount }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dCrmContract')">{{ detail?.contractCount }}</a-descriptions-item>
+            <a-descriptions-item :label="t('tenants.dCrmPayment')">{{ detail?.paymentCount }}</a-descriptions-item>
+          </a-descriptions>
+        </a-tab-pane>
+
+        <a-tab-pane key="usage" :tab="t('tenants.tabUsage')">
+          <a-radio-group v-model:value="trendMetric" size="small" style="margin-bottom: 12px">
+            <a-radio-button value="userCount">{{ t('tenants.trendUser') }}</a-radio-button>
+            <a-radio-button value="storageMb">{{ t('tenants.trendStorage') }}</a-radio-button>
+            <a-radio-button value="customerCount">{{ t('tenants.trendCustomer') }}</a-radio-button>
+            <a-radio-button value="contractCount">{{ t('tenants.trendContract') }}</a-radio-button>
+          </a-radio-group>
+          <UsageTrendChart :title="trendTitle" :unit="trendUnit" :points="trendPoints" />
+          <a-table
+            :data-source="usagePoints"
+            :columns="usageColumns"
+            :pagination="{ pageSize: 8, showSizeChanger: false }"
+            size="small"
+            row-key="snapshotDate"
+          >
+            <template #bodyCell="{ column, record }">
+              <span v-if="column.key === 'storageUsed'">
+                {{ (record.storageUsed / 1024 / 1024).toFixed(1) }} MB
+              </span>
+            </template>
+          </a-table>
+        </a-tab-pane>
+
+        <a-tab-pane key="audits" :tab="t('tenants.recentAudits')">
+          <a-table
+            :data-source="detail?.recentAudits ?? []"
+            :columns="auditColumns"
+            :pagination="{ pageSize: 8, showSizeChanger: false }"
+            size="small"
+            row-key="createdAt"
+          />
+        </a-tab-pane>
+      </a-tabs>
     </a-spin>
   </a-modal>
 </template>
@@ -86,6 +93,7 @@ const detail = ref<TenantSummary | null>(null);
 const usagePoints = ref<UsagePoint[]>([]);
 const bill = ref<TenantBill | null>(null);
 const trendMetric = ref<'userCount' | 'storageMb' | 'customerCount' | 'contractCount'>('userCount');
+const activeTab = ref('basic');
 
 const trendTitle = computed(
   () =>
@@ -145,7 +153,9 @@ async function load(): Promise<void> {
 watch(
   () => props.open,
   (open) => {
-    if (open) void load();
+    if (!open) return;
+    activeTab.value = 'basic';
+    void load();
   },
 );
 </script>

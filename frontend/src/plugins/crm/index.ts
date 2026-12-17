@@ -51,6 +51,12 @@ export const crmPlugin: FrontendPlugin = {
       meta: { perm: 'crm:opportunity:list' },
     },
     {
+      path: 'crm/board',
+      name: 'crm-board',
+      component: () => import('./OpportunityBoardView.vue'),
+      meta: { perm: 'crm:opportunity:list' },
+    },
+    {
       path: 'crm/pipeline',
       name: 'crm-pipeline',
       component: () => import('./PipelineView.vue'),
@@ -74,5 +80,20 @@ export const crmPlugin: FrontendPlugin = {
       component: () => import('./PaymentsView.vue'),
       meta: { perm: 'crm:payment:list' },
     },
+  ],
+  // 工作台（ADR-0017）：经营指标卡 + 停滞商机待跟进；快捷操作跳转到页面并以 query 打开新建弹窗。
+  widgets: [
+    {
+      key: 'crm-overview',
+      perm: 'crm:customer:list',
+      order: 20,
+      span: 'half',
+      component: () => import('./CrmWorkbenchWidget.vue'),
+    },
+  ],
+  actions: [
+    { key: 'crm-new-customer', labelKey: 'workbench.actionNewCustomer', perm: 'crm:customer:add', to: { name: 'crm-customers', query: { create: '1' } } },
+    { key: 'crm-new-opportunity', labelKey: 'workbench.actionNewOpportunity', perm: 'crm:opportunity:add', to: { name: 'crm-board', query: { create: '1' } } },
+    { key: 'crm-board', labelKey: 'workbench.actionBoard', perm: 'crm:opportunity:list', to: { name: 'crm-board' } },
   ],
 };

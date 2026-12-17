@@ -65,7 +65,7 @@ pub async fn customer_opportunities(
     ensure_customer_visible(&mut tx, &user, id).await?;
     let rows = sqlx::query_as::<_, crate::opportunity::OpportunityVo>(
         r#"
-        SELECT id, customer_id, name, amount_cents, stage, expected_close, owner_id, dept_id, created_at, updated_at
+        SELECT id, customer_id, name, amount_cents, stage, expected_close, owner_id, dept_id, created_at, updated_at, version
         FROM crm.opportunity
         WHERE customer_id = $1 AND tenant_id = $2 AND deleted_at IS NULL
         ORDER BY created_at DESC

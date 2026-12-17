@@ -1,6 +1,14 @@
 <template>
   <div class="page">
     <PageCard :title="t('dicts.title')" :description="t('pages.dicts')">
+      <template #filters>
+        <a-input-search
+          v-model:value="keyword"
+          :placeholder="t('dicts.searchPlaceholder')"
+          allow-clear
+          style="width: 240px"
+        />
+      </template>
       <template #actions>
         <a-button v-perm="PERMS.DICT_ADD" type="primary" @click="openCreateType">
           {{ t('dicts.new') }}
@@ -10,7 +18,7 @@
       <a-table
         v-bind="TABLE_PROPS"
         :columns="typeColumns"
-        :data-source="dictTypes"
+        :data-source="filteredTypes"
         :loading="loading"
         row-key="id"
         :pagination="pagination"
@@ -88,6 +96,15 @@ const query = useQuery({
 });
 const dictTypes = computed(() => query.data.value ?? []);
 const loading = computed(() => query.isFetching.value);
+const keyword = ref('');
+/** 客户端过滤字典类型：数据一次取全，按编码/名称/备注模糊匹配。 */
+const filteredTypes = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  if (!kw) return dictTypes.value;
+  return dictTypes.value.filter((row) =>
+    [row.code, row.name, row.remark ?? ''].some((text) => text.toLowerCase().includes(kw)),
+  );
+});
 watch(query.error, (error) => {
   if (error) message.error(error instanceof ApiError ? error.message : t('dicts.loadFailed'));
 });

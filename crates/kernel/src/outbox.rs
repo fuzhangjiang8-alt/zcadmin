@@ -81,6 +81,21 @@ pub fn find_handlers(topic: &str) -> Vec<&'static OutboxHandlerRegistration> {
         .collect()
 }
 
+/// 查找 topic 下未被运行期禁用的 handler。
+///
+/// 订阅者标识沿用 `{plugin}.{name}` 约定（与导入/导出类型同口径），
+/// 前缀命中 `disabled`（忽略大小写与空白）的订阅者被跳过：被禁用插件不消费事件，
+/// 禁用期间产生的事件在重新启用后也不会补投给它。
+pub fn find_enabled_handlers(
+    topic: &str,
+    disabled: &[String],
+) -> Vec<&'static OutboxHandlerRegistration> {
+    find_handlers(topic)
+        .into_iter()
+        .filter(|r| crate::plugin::registration_enabled(r.subscriber, disabled))
+        .collect()
+}
+
 /// 兼容旧调用：取首个 handler（新代码请用 [`find_handlers`]）。
 pub fn find_handler(topic: &str) -> Option<&'static OutboxHandlerRegistration> {
     find_handlers(topic).into_iter().next()
@@ -183,45 +198,42 @@ pub(crate) async fn mark(
     tx.commit().await
 }
 
-/// 到期租户发现：wakeup 提示表 ∪ SECURITY DEFINER 函数（免全租户空扫，见 0085）。
+/// 到期租户发现：直接读 `sys_worker_wakeup`（非 RLS 提示表，触发器按租户重算最小到期时刻，见 0086）。
+/// 不依赖跨租户枚举 RLS 表，避免 FORCE RLS 下发现结果被过滤为空而错过延后重试。
 pub(crate) async fn due_tenants(pool: &PgPool, kind: &str) -> anyhow::Result<Vec<Uuid>> {
-    let mut tenants: Vec<Uuid> = sqlx::query_scalar(
+    let tenants: Vec<Uuid> = sqlx::query_scalar(
         "SELECT target_tenant_id FROM sys.sys_worker_wakeup WHERE kind = $1 AND next_run_at <= now()",
     )
     .bind(kind)
     .fetch_all(pool)
     .await
     .unwrap_or_default();
-    let from_fn: Vec<Uuid> = sqlx::query_scalar("SELECT tenant_id FROM sys.fn_due_tenant_ids($1)")
-        .bind(kind)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
-    tenants.extend(from_fn);
-    tenants.sort_unstable();
-    tenants.dedup();
     Ok(tenants)
 }
 
-/// 投递到期事件；返回成功发布数。后台任务周期调用（无全局单实例锁，多实例 SKIP LOCKED 并行）。
+/// 投递到期事件（不过滤任何插件）；返回成功发布数。
+///
+/// 运行期后台任务应使用 [`dispatch_pending_with`] 传入 `DISABLED_PLUGINS`。
 pub async fn dispatch_pending(pool: &PgPool) -> anyhow::Result<u64> {
+    dispatch_pending_with(pool, &[]).await
+}
+
+/// 投递到期事件并跳过被禁用插件的订阅者；返回成功发布数。
+///
+/// 后台任务周期调用（无全局单实例锁，多实例 SKIP LOCKED 并行）。
+/// `disabled` 为运行期禁用的插件 id；某事件的订阅者全部被禁用时按无 handler 入死信，
+/// 可在重新启用后经管理端重试补投。
+pub async fn dispatch_pending_with(pool: &PgPool, disabled: &[String]) -> anyhow::Result<u64> {
     let tenants = due_tenants(pool, "outbox").await?;
     let mut total = 0u64;
     for tenant in tenants {
-        match crate::outbox_dispatch::dispatch_tenant(pool, tenant, Uuid::now_v7()).await {
+        match crate::outbox_dispatch::dispatch_tenant(pool, tenant, Uuid::now_v7(), disabled).await
+        {
             Ok(n) => total += n,
             Err(error) => tracing::warn!(%tenant, %error, "Outbox 租户投递失败"),
         }
-        // 已无到期事件则清 wakeup 提示，避免空转（触发器会在新事件写入时重建）。
-        let _ = sqlx::query(
-            "DELETE FROM sys.sys_worker_wakeup w WHERE w.kind = 'outbox' AND w.target_tenant_id = $1 \
-             AND NOT EXISTS (SELECT 1 FROM sys.sys_outbox_event e WHERE e.tenant_id = $1 AND e.deleted_at IS NULL \
-               AND ((e.status = 'pending' AND (e.next_attempt_at IS NULL OR e.next_attempt_at <= now())) \
-                 OR (e.status = 'processing' AND e.next_attempt_at <= now())))",
-        )
-        .bind(tenant)
-        .execute(pool)
-        .await;
+        // 提示行的增删改由 0086 触发器按「是否仍有 pending/processing 事件」重算，
+        // 此处不得提前删除：延后重试的事件仍需提示行在到期时被再次发现。
     }
     Ok(total)
 }
@@ -229,6 +241,28 @@ pub async fn dispatch_pending(pool: &PgPool) -> anyhow::Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn noop<'a>(_pool: &'a PgPool, _event: &'a OutboxEvent) -> OutboxFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
+
+    inventory::submit! {
+        OutboxHandlerRegistration { subscriber: "filterplug.audit", topic: "test.disabled_filter", run: noop }
+    }
+    inventory::submit! {
+        OutboxHandlerRegistration { subscriber: "otherplug.audit", topic: "test.disabled_filter", run: noop }
+    }
+
+    #[test]
+    fn disabled_plugin_subscribers_are_skipped() {
+        let topic = "test.disabled_filter";
+        assert_eq!(find_enabled_handlers(topic, &[]).len(), 2);
+        let only_other = find_enabled_handlers(topic, &[" FilterPlug ".to_string()]);
+        assert_eq!(only_other.len(), 1);
+        assert_eq!(only_other[0].subscriber, "otherplug.audit");
+        let none = find_enabled_handlers(topic, &["filterplug".into(), "otherplug".into()]);
+        assert!(none.is_empty());
+    }
 
     #[test]
     fn backoff_grows_and_caps() {

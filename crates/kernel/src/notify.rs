@@ -119,11 +119,35 @@ pub async fn save_channel(
             .await
             .map_err(crate::error::AppError::Validation)?;
     }
-    let plain = serde_json::to_string(config)
+    let mut tx = TenantTx::begin_tenant(pool, tenant_id).await?;
+    // 合并已有 kinds 订阅过滤：新 UI/调用方只提交 url/secret 时不得把既有订阅范围覆盖掉。
+    let mut merged = config.clone();
+    if merged.get("kinds").is_none() {
+        let existing: Option<String> = sqlx::query_scalar(
+            "SELECT config_enc FROM sys.sys_notify_channel              WHERE tenant_id = $1 AND channel = $2 AND deleted_at IS NULL",
+        )
+        .bind(tenant_id)
+        .bind(channel)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(enc) = existing {
+            if let Ok(old_plain) =
+                crate::secret_field::open_value(crypto, &enc, &config_aad(tenant_id, channel))
+            {
+                if let Ok(old_cfg) = serde_json::from_str::<Value>(&old_plain) {
+                    if let Some(kinds) = old_cfg.get("kinds") {
+                        if let Value::Object(map) = &mut merged {
+                            map.insert("kinds".to_string(), kinds.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let plain = serde_json::to_string(&merged)
         .map_err(|_| crate::error::AppError::Internal(anyhow::anyhow!("渠道配置序列化失败")))?;
     let sealed = crate::secret_field::seal_value(crypto, &plain, &config_aad(tenant_id, channel))
         .map_err(|e| crate::error::AppError::Internal(e.into()))?;
-    let mut tx = TenantTx::begin_tenant(pool, tenant_id).await?;
     sqlx::query(
         "INSERT INTO sys.sys_notify_channel (id, tenant_id, channel, enabled, config_enc, created_by) \
          VALUES ($1, $2, $3, $4, $5, $6) \

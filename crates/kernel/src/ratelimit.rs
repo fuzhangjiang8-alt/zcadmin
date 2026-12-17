@@ -188,15 +188,15 @@ pub async fn login(req: Request<Body>, next: Next) -> Response {
 pub async fn heavy(req: Request<Body>, next: Next) -> Response {
     let lim = limits();
     let ip = client_ip(&req);
-    let mut keys = vec![(format!("heavy-ip|{ip}"), lim.heavy_ip)];
-    if let Some(fp) = principal_fingerprint(&req) {
-        keys.push((format!("heavy-principal|{fp}"), lim.heavy_principal));
-    } else {
-        keys.push((
-            format!("heavy-ip|{ip}"),
-            lim.heavy_principal.min(lim.heavy_ip),
-        ));
-    }
+    // 桶键必须互不相同：同一键重复检查会重复递增并叠加收紧。
+    // 已认证：主体桶（30）+ IP 兜底桶（300）；未认证：独立匿名 IP 桶（30）。
+    let keys = match principal_fingerprint(&req) {
+        Some(fp) => vec![
+            (format!("heavy-principal|{fp}"), lim.heavy_principal),
+            (format!("heavy-ip|{ip}"), lim.heavy_ip),
+        ],
+        None => vec![(format!("heavy-ip-anon|{ip}"), lim.heavy_principal)],
+    };
     if let Some(retry) = check_keys(&keys, Instant::now()) {
         tracing::warn!(ip = %ip, "高成本请求被限流");
         return reject("heavy", retry);

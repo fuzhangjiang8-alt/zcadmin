@@ -65,6 +65,8 @@ pub struct UserQuery {
     pub page: PageQuery,
     /// 关键字：匹配用户名或显示名（可选）。
     pub keyword: Option<String>,
+    /// 状态筛选：active / locked / disabled（可选）。
+    pub status: Option<String>,
 }
 
 /// 用户列表。
@@ -75,7 +77,8 @@ pub struct UserQuery {
     params(
         ("page" = Option<u64>, Query, description = "页码，从 1 开始"),
         ("size" = Option<u64>, Query, description = "每页条数，最大 200"),
-        ("keyword" = Option<String>, Query, description = "用户名或显示名模糊匹配")
+        ("keyword" = Option<String>, Query, description = "用户名或显示名模糊匹配"),
+        ("status" = Option<String>, Query, description = "状态筛选：active / locked / disabled")
     ),
     responses((status = 200, description = "用户分页列表", body = ApiResponse<Page<UserVo>>))
 )]
@@ -91,6 +94,18 @@ async fn list_users(
         .as_deref()
         .map(|s| format!("%{}%", s.trim()))
         .filter(|s| s != "%%");
+    let status = query
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(value) = status {
+        if !matches!(value, "active" | "locked" | "disabled") {
+            return Err(AppError::Validation(
+                "用户状态仅支持 active / locked / disabled".into(),
+            ));
+        }
+    }
 
     // 数据权限：复用内核唯一实现 kernel::scope::condition_with_owner。
     let list_sql = format!(
@@ -105,16 +120,18 @@ async fn list_users(
         LEFT JOIN sys.sys_dept d ON d.id = u.dept_id
         WHERE u.deleted_at IS NULL
           AND ($1::text IS NULL OR u.username ILIKE $1 OR u.display_name ILIKE $1)
+          AND ($4::text IS NULL OR u.status = $4)
           {}
         ORDER BY u.created_at DESC, u.id
         LIMIT $2 OFFSET $3
         "#,
-        crate::scope::condition_with_owner("u.id", "u.dept_id", "$4", "$5", "$6")
+        crate::scope::condition_with_owner("u.id", "u.dept_id", "$5", "$6", "$7")
     );
     let rows = sqlx::query_as::<_, UserVo>(&list_sql)
         .bind(keyword.as_deref())
         .bind(query.page.limit())
         .bind(query.page.offset())
+        .bind(status)
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)
@@ -127,12 +144,14 @@ async fn list_users(
         FROM sys.sys_user u
         WHERE u.deleted_at IS NULL
           AND ($1::text IS NULL OR u.username ILIKE $1 OR u.display_name ILIKE $1)
+          AND ($2::text IS NULL OR u.status = $2)
           {}
         "#,
-        crate::scope::condition_with_owner("u.id", "u.dept_id", "$2", "$3", "$4")
+        crate::scope::condition_with_owner("u.id", "u.dept_id", "$3", "$4", "$5")
     );
     let total: i64 = sqlx::query_scalar(&count_sql)
         .bind(keyword.as_deref())
+        .bind(status)
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)

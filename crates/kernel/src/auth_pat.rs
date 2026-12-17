@@ -174,7 +174,8 @@ pub(crate) async fn resolve_app_credential(
     if status != "active" {
         return Err(AppError::Unauthorized);
     }
-    if is_super && scopes.is_empty() {
+    // 应用凭据一律不得绑定超级管理员（新建/轮换已禁止；历史凭据或绑定后被提权者在此 fail-closed）。
+    if is_super {
         return Err(AppError::Forbidden);
     }
     verify_optional_hmac(state, tenant_id, user_id, app_id, &secret_enc, parts)?;

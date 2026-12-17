@@ -41,12 +41,15 @@ pub async fn list(
         .filter(|s| s != "%%");
 
     // 列表与计数共享租户、可见范围和业务筛选条件，避免分页总数漂移。
-    // 公海视图（P1-5）：publicOnly=true 时范围放宽为全租户公海客户（仍需 CUSTOMER_LIST 权限）。
-    let scope_part = if q.public_only == Some(true) {
-        "AND (c.is_public)".to_string()
-    } else {
-        scope_filter("$7", "$8", "$9")
-    };
+    // 公海视图（P1-5）：publicOnly=true 时放宽为全租户公海客户（仍需 CUSTOMER_LIST 权限）。
+    // 始终保留 $7~$9 数据范围占位引用，避免「按条件省略占位符但仍绑定参数」的驱动兼容风险。
+    let scope_cond = scope_filter("$7", "$8", "$9");
+    let scope_inner = scope_cond
+        .trim()
+        .strip_prefix("AND")
+        .unwrap_or(scope_cond.trim())
+        .trim()
+        .to_string();
     let where_clause = format!(
         "WHERE c.deleted_at IS NULL AND c.tenant_id = $1
           AND ($2::text IS NULL OR c.code ILIKE $2 OR c.name ILIKE $2)
@@ -54,8 +57,8 @@ pub async fn list(
           AND ($4::text IS NULL OR c.status = $4)
           AND ($5::text IS NULL OR c.source = $5)
           AND ($6::text IS NULL OR c.industry = $6)
-          AND ($10::boolean IS NULL OR NOT $10 OR c.is_public) {}",
-        scope_part
+          AND (($10::boolean IS TRUE AND c.is_public)
+               OR ($10::boolean IS NOT TRUE AND {scope_inner}))"
     );
     let sql = format!(
         "SELECT c.id, c.code, c.name, c.level, c.status, c.source, c.industry,

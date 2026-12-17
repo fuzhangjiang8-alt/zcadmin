@@ -1,6 +1,16 @@
 <template>
   <div class="page">
     <PageCard :title="t('dept.title')" :description="t('pages.dept')">
+      <template #filters>
+        <a-input-search
+          v-model:value="keyword"
+          :placeholder="t('dept.searchPlaceholder')"
+          allow-clear
+          style="width: 220px"
+        />
+        <a-button size="small" @click="expandAll">{{ t('common.expandAll') }}</a-button>
+        <a-button size="small" @click="collapseAll">{{ t('common.collapseAll') }}</a-button>
+      </template>
       <template #actions>
         <a-button v-perm="PERMS.DEPT_ADD" type="primary" @click="openCreate()">
           {{ t('dept.new') }}
@@ -9,11 +19,12 @@
 
       <a-table v-bind="TABLE_PROPS"
         :columns="columns"
-        :data-source="depts"
+        :data-source="filteredDepts"
         :loading="loading"
         row-key="id"
         :pagination="false"
-        default-expand-all-rows
+        :expanded-row-keys="effectiveExpandedKeys"
+        @expanded-rows-change="onExpandedChange"
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'actions'">
@@ -69,6 +80,7 @@ import type { FormInstance } from 'ant-design-vue';
 import { ApiError, http } from '../api/client';
 import PageCard from '../components/layout/PageCard.vue';
 import { TABLE_PROPS } from '../components/layout/table';
+import { useTreeFilter } from '../composables/useTreeFilter';
 
 interface DeptNode {
   id: string;
@@ -92,6 +104,10 @@ watch(query.error, (error) => {
     message.error(error instanceof ApiError ? error.message : t('dept.loadFailed'));
   }
 });
+
+// 树形筛选与展开状态（部门名匹配，搜索时自动展开命中路径）。
+const { keyword, filtered: filteredDepts, effectiveExpandedKeys, expandAll, collapseAll, onExpandedChange } =
+  useTreeFilter(depts, (node, kw) => node.name.toLowerCase().includes(kw));
 
 const columns = computed(() => [
   { title: t('dept.colName'), dataIndex: 'name', key: 'name' },

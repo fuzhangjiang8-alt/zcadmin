@@ -1,7 +1,7 @@
 //! Outbox 订阅者投递引擎（从 `outbox` 拆出，控制单文件 <= 300 行）：
 //! 按订阅者独立投递/死信，全部成功后事件置 published。
 
-use super::outbox::{backoff_secs, find_handlers, mark, OutboxEvent, MAX_ATTEMPTS};
+use super::outbox::{backoff_secs, find_enabled_handlers, mark, OutboxEvent, MAX_ATTEMPTS};
 use chrono::{Duration, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -90,10 +90,12 @@ pub(super) async fn mark_delivery(
 }
 
 /// 投递一个租户的一批 pending 事件（先抢占租约再按订阅者逐个调用 handler）。
+/// `disabled` 中插件的订阅者不参与投递（见 [`find_enabled_handlers`]）。
 pub(super) async fn dispatch_tenant(
     pool: &PgPool,
     tenant_id: Uuid,
     lease_token: Uuid,
+    disabled: &[String],
 ) -> anyhow::Result<u64> {
     let claimed: Vec<OutboxEvent> = {
         let mut tx = pool.begin().await?;
@@ -129,7 +131,7 @@ pub(super) async fn dispatch_tenant(
     let mut published = 0u64;
     for event in &claimed {
         let lease = event.lease_token.unwrap_or(lease_token);
-        let handlers = find_handlers(&event.topic);
+        let handlers = find_enabled_handlers(&event.topic, disabled);
         if handlers.is_empty() {
             mark(
                 pool,

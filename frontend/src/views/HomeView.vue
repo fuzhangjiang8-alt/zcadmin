@@ -3,200 +3,107 @@
     <div class="home-hero">
       <div>
         <h2 class="hero-title">{{ t('home.hello', { name: username || '-' }) }}</h2>
-        <p class="hero-sub">{{ t('home.heroSub') }}</p>
+        <p class="hero-sub">{{ t('workbench.heroSub', { date: today }) }}</p>
       </div>
-      <a-space>
-        <a-button v-if="riskVisible" type="primary" @click="$router.push('/system/ops')">
+      <a-space wrap>
+        <a-button v-for="action in actions" :key="action.key" class="hero-action" @click="router.push(action.to)">
+          <PlusOutlined v-if="action.to.query?.create" />
+          {{ t(action.labelKey) }}
+        </a-button>
+        <a-button v-if="riskVisible" type="primary" @click="router.push('/system/ops')">
           {{ t('home.openOpsScreen') }}
         </a-button>
       </a-space>
     </div>
 
-    <a-row :gutter="16" style="margin-bottom: 16px">
-      <a-col v-for="card in statCards" :key="card.key" :xs="12" :lg="6">
-        <div class="stat-card" :style="{ '--accent': card.accent }">
-          <div class="stat-icon"><component :is="card.icon" /></div>
-          <div>
-            <div class="stat-label">{{ card.label }}</div>
-            <div class="stat-value">{{ card.value }}</div>
-          </div>
-        </div>
-      </a-col>
-    </a-row>
+    <a-tabs v-if="showOverviewTab" v-model:active-key="tab" class="home-tabs">
+      <a-tab-pane key="work" :tab="t('workbench.tabWork')" />
+      <a-tab-pane key="overview" :tab="t('workbench.tabOverview')" />
+    </a-tabs>
 
-    <a-card :title="t('home.selfCheck')" :bordered="false">
-      <a-descriptions :column="2" size="small">
-        <a-descriptions-item :label="t('home.backend')">
-          <a-tag :color="backendOk ? 'green' : 'red'">{{ backendOk ? t('home.ok') : t('home.error') }}</a-tag>
-        </a-descriptions-item>
-        <a-descriptions-item :label="t('home.currentUser')">{{ username || '-' }}</a-descriptions-item>
-        <a-descriptions-item :label="t('home.permCount')">{{ permText }}</a-descriptions-item>
-        <a-descriptions-item :label="t('home.activePlugins')">
-          <a-space v-if="enabledPlugins.length > 0" wrap>
-            <a-tag v-for="p in enabledPlugins" :key="p.id" color="blue">{{ pluginName(p) }}</a-tag>
-          </a-space>
-          <span v-else>-</span>
-        </a-descriptions-item>
-      </a-descriptions>
-    </a-card>
-
-    <a-card
-      v-if="riskVisible"
-      :title="t('home.riskTitle', { days: riskDays })"
-      :bordered="false"
-      style="margin-top: 16px"
-    >
-      <a-radio-group v-model:value="riskDays" button-style="solid" @change="loadRisk">
-        <a-radio-button :value="7">{{ t('home.days', { n: 7 }) }}</a-radio-button>
-        <a-radio-button :value="30">{{ t('home.days', { n: 30 }) }}</a-radio-button>
-        <a-radio-button :value="90">{{ t('home.days', { n: 90 }) }}</a-radio-button>
-      </a-radio-group>
-      <a-divider />
-      <a-row :gutter="16">
-        <a-col :span="6"><a-statistic :title="t('home.successLogin')" :value="risk.success" /></a-col>
-        <a-col :span="6"><a-statistic :title="t('home.failedLogin')" :value="risk.failed" /></a-col>
-        <a-col :span="6"><a-statistic :title="t('home.locked')" :value="risk.locked" /></a-col>
-        <a-col :span="6"><a-statistic :title="t('home.newDevices')" :value="risk.newDevices" /></a-col>
-      </a-row>
-
-      <a-divider />
-
-      <a-row :gutter="24">
-        <a-col :span="14">
-          <div class="section-title">{{ t('home.dailyTrend') }}</div>
-          <a-table
-            :data-source="risk.byDay"
-            :pagination="false"
-            size="small"
-            row-key="day"
-            :columns="dayColumns"
-          />
-        </a-col>
-        <a-col :span="10">
-          <div class="section-title">{{ t('home.highRisk') }}</div>
-          <a-empty v-if="risk.topFailed.length === 0" :description="t('home.noFailed')" />
-          <a-tag v-for="u in risk.topFailed" :key="u.username" color="red" class="risk-tag">
-            {{ u.username }} · {{ u.count }}
-          </a-tag>
+    <template v-if="tab === 'work'">
+      <a-row v-if="widgets.length > 0" :gutter="[16, 16]">
+        <a-col v-for="widget in widgets" :key="widget.key" :xs="24" :xl="widget.span === 'full' ? 24 : 12">
+          <component :is="widgetComponents[widget.key]" />
         </a-col>
       </a-row>
-    </a-card>
+      <a-card v-else :bordered="false">
+        <a-empty :description="t('workbench.noWidgets')" />
+      </a-card>
+    </template>
+    <AdminOverviewPanel v-else :risk-visible="riskVisible" />
   </div>
 </template>
 
 <script setup lang="ts">
 // =============================================================================
-// 工作台
+// 首页：我的工作台
 //
-// 系统自检 + 登录风控看板。看板仅对有审计权限的用户展示，
-// 避免普通用户看到租户级安全数据。
+// 职责：问候 + 快捷操作 + 各业务插件贡献的工作台卡片（待审批、停滞商机、本月经营指标）；
+//       管理员可切到「系统概览」查看原自检与登录风控。
+// 边界（ADR-0017）：本文件属内核前端，不 import 任何插件组件；卡片来自插件注册表的 widgets，
+//       按当前权限与后端启用插件过滤后懒加载渲染。
 // =============================================================================
 
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import type { Component } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
-import { ApiOutlined, CheckCircleOutlined, SafetyCertificateOutlined, WarningOutlined } from '@ant-design/icons-vue';
-import type { TableColumnsType } from 'ant-design-vue';
-import { http } from '../api/client';
 import { useI18n } from 'vue-i18n';
-import { useSession } from '../stores/session';
-
-interface LoginDayStat {
-  day: string;
-  success: number;
-  failed: number;
-}
-
-interface AlertUserStat {
-  username: string;
-  count: number;
-}
-
-interface LoginRisk {
-  days: number;
-  success: number;
-  failed: number;
-  locked: number;
-  newDevices: number;
-  byDay: LoginDayStat[];
-  topFailed: AlertUserStat[];
-}
-
-interface PluginInfoVo {
-  id: string;
-  name: string;
-  version: string;
-  order: number;
-}
+import { useRouter } from 'vue-router';
+import { PlusOutlined } from '@ant-design/icons-vue';
+import { http } from '../api/client';
+import { hasPerm, useSession } from '../stores/session';
+import { frontendPlugins } from '../plugins';
+import { visibleActions, visibleWidgets } from '../plugins/workbench';
+import AdminOverviewPanel from '../features/home/AdminOverviewPanel.vue';
 
 const { t } = useI18n();
-const riskDays = ref(30);
-
-// 身份与路由守卫共用同一份 session（内存 ref），不再单独请求 /api/auth/me 造成双数据源。
+const router = useRouter();
 const { currentUser } = useSession();
+
+// 与路由守卫共用 enabled-plugins 缓存键，避免重复请求。
 const pluginsQuery = useQuery({
-  queryKey: ['system-plugins'],
-  queryFn: ({ signal }) => http.get<PluginInfoVo[]>('/api/system/plugins', signal),
+  queryKey: ['enabled-plugins'],
+  queryFn: ({ signal }) => http.get<{ id: string }[]>('/api/system/plugins', signal),
 });
+const enabledIds = computed(() => new Set((pluginsQuery.data.value ?? []).map((p) => p.id)));
+// hasPerm 读取会话 ref，身份变化（重新登录/切租户）时以下 computed 自动重算。
+const widgets = computed(() => visibleWidgets(frontendPlugins, enabledIds.value, hasPerm));
+const actions = computed(() => visibleActions(frontendPlugins, enabledIds.value, hasPerm));
+
+// 异步组件按 key 缓存，避免每次重算都创建新组件导致卡片重挂载、重复请求。
+const widgetComponents: Record<string, Component> = {};
+watch(
+  widgets,
+  (list) => {
+    for (const widget of list) {
+      widgetComponents[widget.key] ??= defineAsyncComponent(widget.component);
+    }
+  },
+  { immediate: true },
+);
 
 const username = computed(() => currentUser.value?.username ?? '');
 const permissions = computed(() => currentUser.value?.permissions ?? []);
-const enabledPlugins = computed(() => pluginsQuery.data.value ?? []);
-const backendOk = computed(() => currentUser.value !== null);
-// 超管权限集是通配符 `*`（数组长度为 1），直接显示数字会误导为「只有 1 个权限」。
-const isSuper = computed(() => permissions.value.includes('*'));
-const permText = computed(() => (isSuper.value ? t('home.allPerms') : String(permissions.value.length)));
-
-/** 已知插件按 id 用当前语言展示；第三方/新插件回落后端声明的名称。 */
-function pluginName(plugin: PluginInfoVo): string {
-  const key = `home.plugin_${plugin.id}`;
-  const translated = t(key);
-  return translated === key ? plugin.name : translated;
-}
-
-const statCards = computed(() => [
-  { key: 'plugins', icon: ApiOutlined, label: t('home.activePlugins'), value: enabledPlugins.value.length, accent: '#4f46e5' },
-  { key: 'perms', icon: SafetyCertificateOutlined, label: t('home.permCount'), value: permText.value, accent: '#0284c7' },
-  { key: 'success', icon: CheckCircleOutlined, label: t('home.successLogin'), value: risk.value.success, accent: '#059669' },
-  { key: 'failed', icon: WarningOutlined, label: t('home.failedLogin'), value: risk.value.failed, accent: '#d97706' },
-]);
 const riskVisible = computed(
   () => permissions.value.includes('*') || permissions.value.includes('system:audit:list'),
 );
-
-const riskQuery = useQuery({
-  queryKey: computed(() => ['login-risk', riskDays.value] as const),
-  queryFn: ({ signal }) => http.get<LoginRisk>(`/api/system/login-risk?days=${riskDays.value}`, signal),
-  enabled: riskVisible,
-});
-const risk = computed<LoginRisk>(
-  () =>
-    riskQuery.data.value ?? {
-      days: riskDays.value,
-      success: 0,
-      failed: 0,
-      locked: 0,
-      newDevices: 0,
-      byDay: [],
-      topFailed: [],
-    },
+// 只有管理员需要系统概览页签；无业务卡片的管理员默认落在概览，业务人员只看工作台。
+const showOverviewTab = computed(() => riskVisible.value);
+const tab = ref<'work' | 'overview'>('work');
+watch(
+  [widgets, riskVisible, () => pluginsQuery.isSuccess.value],
+  ([list, admin, loaded]) => {
+    if (loaded && admin && list.length === 0) tab.value = 'overview';
+  },
+  { immediate: true },
 );
 
-const dayColumns = computed<TableColumnsType>(() => [
-  { title: t('home.day'), dataIndex: 'day', key: 'day' },
-  { title: t('home.success'), dataIndex: 'success', key: 'success' },
-  { title: t('home.failed'), dataIndex: 'failed', key: 'failed' },
-]);
-
-function loadRisk(): void {
-  void riskQuery.refetch();
-}</script>
+const today = new Date().toISOString().slice(0, 10);
+</script>
 
 <style scoped>
-.home {
-  max-width: 1280px;
-}
-
-/* ---- 欢迎横幅 ---- */
+.home { width: 100%; }
 .home-hero {
   display: flex;
   justify-content: space-between;
@@ -213,41 +120,7 @@ function loadRisk(): void {
 }
 .hero-title { margin: 0; font-size: 22px; font-weight: 700; color: #fff; }
 .hero-sub { margin: 4px 0 0; font-size: 13px; color: #ccd2fb; }
-
-/* ---- 指标卡 ---- */
-.stat-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 18px;
-  border-radius: var(--ad-radius-md);
-  background: var(--ad-color-surface);
-  border: 1px solid var(--ad-border);
-  box-shadow: var(--ad-shadow-card);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-.stat-card:hover { transform: translateY(-2px); box-shadow: var(--ad-shadow-hover); }
-.stat-icon {
-  width: 42px;
-  height: 42px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 20px;
-  border-radius: var(--ad-radius-sm);
-  /* 图标取主色、底色取主色 12% 的浅底，比原来的 emoji 更统一 */
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, #fff);
-}
-.stat-label { font-size: 12px; color: var(--ad-color-text-secondary); }
-.stat-value { font-size: 22px; font-weight: 700; color: var(--ad-color-text); }
-
-.section-title {
-  margin-bottom: 8px;
-  font-weight: 600;
-}
-.risk-tag {
-  margin: 0 8px 8px 0;
-}
+.hero-action { background: rgb(255 255 255 / 12%); border-color: rgb(255 255 255 / 28%); color: #fff; }
+.hero-action:hover { background: rgb(255 255 255 / 22%) !important; color: #fff !important; }
+.home-tabs { margin-bottom: 4px; }
 </style>

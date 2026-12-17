@@ -88,6 +88,10 @@ async fn list_menus(
     .fetch_all(&mut *tx)
     .await?;
 
+    // 权限过滤前记录「哪些节点定义了子菜单」，用于下面剔除过滤后变空的分组。
+    let has_children: std::collections::HashSet<Uuid> =
+        rows.iter().filter_map(|m| m.parent_id).collect();
+
     // 第一步：权限过滤
     let allowed: Vec<MenuRow> = rows
         .into_iter()
@@ -116,7 +120,12 @@ async fn list_menus(
     let mut roots: Vec<MenuNode> = Vec::new();
     for row in allowed {
         if row.parent_id.is_none() {
-            roots.push(to_node(row, &mut children_map));
+            // 分组节点（有子菜单定义但用户一个子页面都无权访问）不下发，避免侧栏出现空的一级分组。
+            let is_group = has_children.contains(&row.id);
+            let node = to_node(row, &mut children_map);
+            if !(is_group && node.children.is_empty()) {
+                roots.push(node);
+            }
         }
     }
 

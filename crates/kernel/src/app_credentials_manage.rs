@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::app_credentials::{
     ensure_grant_allowed, prepare_token_material, AppCredentialVo, CreatedCredentialVo,
 };
+use crate::app_credentials_scope::ensure_target_scope_allowed;
 use crate::auth::CurrentUser;
 use crate::error::AppError;
 use crate::perms;
@@ -61,6 +62,7 @@ async fn rotate_credential(
         return Err(AppError::Forbidden);
     }
     ensure_grant_allowed(&user, &scopes)?;
+    ensure_target_scope_allowed(&mut tx, &user, credential_user).await?;
 
     let (token, secret_hash, secret_enc) =
         prepare_token_material(&state, user.tenant_id, credential_user, &app_id)?;

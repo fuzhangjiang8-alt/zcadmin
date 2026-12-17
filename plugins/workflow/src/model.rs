@@ -50,6 +50,12 @@ pub struct WorkflowRequestVo {
     pub current_step_no: Option<i32>,
     /// 总步骤数（0 = 单级）。
     pub total_steps: i32,
+    /// 发起人显示名（列表/详情查询补全，其余接口可能为空）。
+    #[sqlx(default)]
+    pub created_by_name: Option<String>,
+    /// 终审处理人显示名（列表/详情查询补全）。
+    #[sqlx(default)]
+    pub decided_by_name: Option<String>,
 }
 
 /// 审批单按状态汇总统计视图（供审批中心看板卡片展示）。
@@ -183,6 +189,30 @@ pub struct RequestStepVo {
     pub approval_done: i64,
     /// 会签/或签应表态总人数（single 为 0）。
     pub approval_total: i64,
+    /// 审批人或角色显示名（user 型为审批人姓名，role 型为角色名）。
+    #[sqlx(default)]
+    pub approver_name: Option<String>,
+    /// 当前指派人显示名（转交后为受让人）。
+    #[sqlx(default)]
+    pub assignee_name: Option<String>,
+    /// 实际处理人显示名。
+    #[sqlx(default)]
+    pub decided_by_name: Option<String>,
+    /// 会签/或签审批人及表态（无表决策略时为空）。
+    #[sqlx(skip)]
+    pub approvers: Vec<StepApproverVo>,
+}
+
+/// 会签/或签步骤的审批人表态视图。
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StepApproverVo {
+    /// 审批人用户 id。
+    pub user_id: Uuid,
+    /// 审批人姓名。
+    pub name: String,
+    /// 表态状态：pending / approved / rejected。
+    pub status: String,
 }
 
 pub use crate::model_flow::{CreateFlowRequest, FlowStepInput, FlowStepVo, FlowVo};

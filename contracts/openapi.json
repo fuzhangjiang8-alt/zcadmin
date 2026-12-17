@@ -6468,6 +6468,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "状态筛选：active / locked / disabled",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9873,7 +9882,8 @@
               "name",
               "stage",
               "ownerId",
-              "createdAt"
+              "createdAt",
+              "version"
             ],
             "properties": {
               "id": {
@@ -9935,6 +9945,11 @@
                 ],
                 "format": "date-time",
                 "description": "更新时间"
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64",
+                "description": "乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。"
               }
             }
           }
@@ -11161,7 +11176,8 @@
                     "name",
                     "stage",
                     "ownerId",
-                    "createdAt"
+                    "createdAt",
+                    "version"
                   ],
                   "properties": {
                     "id": {
@@ -11223,6 +11239,11 @@
                       ],
                       "format": "date-time",
                       "description": "更新时间"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。"
                     }
                   }
                 },
@@ -11740,6 +11761,20 @@
                       "type": "integer",
                       "format": "int32",
                       "description": "总步骤数（0 = 单级）。"
+                    },
+                    "createdByName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "发起人显示名（列表/详情查询补全，其余接口可能为空）。"
+                    },
+                    "decidedByName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "终审处理人显示名（列表/详情查询补全）。"
                     }
                   }
                 },
@@ -11962,7 +11997,8 @@
               "status",
               "signMode",
               "approvalDone",
-              "approvalTotal"
+              "approvalTotal",
+              "approvers"
             ],
             "properties": {
               "id": {
@@ -12044,6 +12080,34 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "会签/或签应表态总人数（single 为 0）。"
+              },
+              "approverName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "审批人或角色显示名（user 型为审批人姓名，role 型为角色名）。"
+              },
+              "assigneeName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "当前指派人显示名（转交后为受让人）。"
+              },
+              "decidedByName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "实际处理人显示名。"
+              },
+              "approvers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StepApproverVo"
+                },
+                "description": "会签/或签审批人及表态（无表决策略时为空）。"
               }
             }
           }
@@ -13831,7 +13895,8 @@
                 "name",
                 "stage",
                 "ownerId",
-                "createdAt"
+                "createdAt",
+                "version"
               ],
               "properties": {
                 "id": {
@@ -13893,6 +13958,11 @@
                   ],
                   "format": "date-time",
                   "description": "更新时间"
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。"
                 }
               }
             }
@@ -14168,7 +14238,8 @@
                 "status",
                 "signMode",
                 "approvalDone",
-                "approvalTotal"
+                "approvalTotal",
+                "approvers"
               ],
               "properties": {
                 "id": {
@@ -14250,6 +14321,34 @@
                   "type": "integer",
                   "format": "int64",
                   "description": "会签/或签应表态总人数（single 为 0）。"
+                },
+                "approverName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "审批人或角色显示名（user 型为审批人姓名，role 型为角色名）。"
+                },
+                "assigneeName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "当前指派人显示名（转交后为受让人）。"
+                },
+                "decidedByName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "实际处理人显示名。"
+                },
+                "approvers": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StepApproverVo"
+                  },
+                  "description": "会签/或签审批人及表态（无表决策略时为空）。"
                 }
               }
             }
@@ -15157,6 +15256,20 @@
                 "type": "integer",
                 "format": "int32",
                 "description": "总步骤数（0 = 单级）。"
+              },
+              "createdByName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "发起人显示名（列表/详情查询补全，其余接口可能为空）。"
+              },
+              "decidedByName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "终审处理人显示名（列表/详情查询补全）。"
               }
             }
           }
@@ -18845,7 +18958,8 @@
           "name",
           "stage",
           "ownerId",
-          "createdAt"
+          "createdAt",
+          "version"
         ],
         "properties": {
           "id": {
@@ -18907,6 +19021,11 @@
             ],
             "format": "date-time",
             "description": "更新时间"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。"
           }
         }
       },
@@ -19657,7 +19776,8 @@
           "status",
           "signMode",
           "approvalDone",
-          "approvalTotal"
+          "approvalTotal",
+          "approvers"
         ],
         "properties": {
           "id": {
@@ -19739,6 +19859,34 @@
             "type": "integer",
             "format": "int64",
             "description": "会签/或签应表态总人数（single 为 0）。"
+          },
+          "approverName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "审批人或角色显示名（user 型为审批人姓名，role 型为角色名）。"
+          },
+          "assigneeName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前指派人显示名（转交后为受让人）。"
+          },
+          "decidedByName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "实际处理人显示名。"
+          },
+          "approvers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StepApproverVo"
+            },
+            "description": "会签/或签审批人及表态（无表决策略时为空）。"
           }
         }
       },
@@ -20625,6 +20773,30 @@
             "type": "integer",
             "format": "int64",
             "description": "金额合计（分）。"
+          }
+        }
+      },
+      "StepApproverVo": {
+        "type": "object",
+        "description": "会签/或签步骤的审批人表态视图。",
+        "required": [
+          "userId",
+          "name",
+          "status"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "审批人用户 id。"
+          },
+          "name": {
+            "type": "string",
+            "description": "审批人姓名。"
+          },
+          "status": {
+            "type": "string",
+            "description": "表态状态：pending / approved / rejected。"
           }
         }
       },
@@ -22215,6 +22387,13 @@
                   "null"
                 ],
                 "description": "关键字：匹配用户名或显示名（可选）。"
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "状态筛选：active / locked / disabled（可选）。"
               }
             }
           }
@@ -22473,6 +22652,20 @@
             "type": "integer",
             "format": "int32",
             "description": "总步骤数（0 = 单级）。"
+          },
+          "createdByName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "发起人显示名（列表/详情查询补全，其余接口可能为空）。"
+          },
+          "decidedByName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "终审处理人显示名（列表/详情查询补全）。"
           }
         }
       },

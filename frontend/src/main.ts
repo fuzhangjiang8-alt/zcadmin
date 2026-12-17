@@ -12,6 +12,7 @@ import { createApp } from 'vue';
 import type { Plugin } from 'vue';
 import {
   Alert,
+  AutoComplete,
   Badge,
   Breadcrumb,
   Button,
@@ -35,15 +36,20 @@ import {
   Popover,
   Progress,
   Radio,
+  Result,
   Row,
   Select,
+  Skeleton,
   Space,
   Spin,
   Statistic,
+  Steps,
   Switch,
   Table,
+  Tabs,
   Tag,
   Tooltip,
+  Typography,
   Upload,
 } from 'ant-design-vue';
 import 'ant-design-vue/dist/reset.css';
@@ -64,6 +70,7 @@ const app = createApp(App);
 // 按需注册：每个组件自带其子组件（如 Layout 会注册 Header/Sider/Content）
 const antdComponents: Plugin[] = [
   Alert,
+  AutoComplete,
   Badge,
   Breadcrumb,
   Button,
@@ -87,15 +94,20 @@ const antdComponents: Plugin[] = [
   Popover,
   Progress,
   Radio,
+  Result,
   Row,
   Select,
+  Skeleton,
   Space,
   Spin,
   Statistic,
+  Steps,
   Switch,
   Table,
+  Tabs,
   Tag,
   Tooltip,
+  Typography,
   Upload,
 ];
 antdComponents.forEach((component) => app.use(component));

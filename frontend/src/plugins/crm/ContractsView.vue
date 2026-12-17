@@ -40,7 +40,9 @@
               {{ record.contractNo }}
             </router-link>
           </template>
-          <template v-else-if="column.key === 'customer'">{{ customerName(record.customerId) }}</template>
+          <template v-else-if="column.key === 'customer'">
+            <CrmEntityLink kind="customer" :id="record.customerId" />
+          </template>
           <template v-else-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
           <template v-else-if="column.key === 'paid'">
             <span :class="{ 'text-green': record.paidCents >= record.amountCents }">
@@ -88,6 +90,7 @@ import { ApiError, http } from '../../api/client';
 import { useExport } from './useExport';
 import { useImport } from './useImport';
 import ContractEditModal from './ContractEditModal.vue';
+import CrmEntityLink from './CrmEntityLink.vue';
 import PageCard from '../../components/layout/PageCard.vue';
 import { TABLE_PROPS } from '../../components/layout/table';
 
@@ -100,11 +103,6 @@ interface ContractVo {
   amountCents: number;
   paidCents: number;
   status: string;
-}
-
-interface CustomerVo {
-  id: string;
-  name: string;
 }
 
 import type { PageResult } from '../../types/page';
@@ -140,13 +138,6 @@ watch(query.error, (error) => {
   if (error) message.error(error instanceof ApiError ? error.message : t('crm.loadFailed'));
 });
 
-const customersQuery = useQuery({
-  queryKey: ['crm-customers-options'],
-  queryFn: ({ signal }) => http.get<PageResult<CustomerVo>>('/api/crm/customers?page=1&size=200', signal),
-  staleTime: 5 * 60_000,
-});
-const customers = computed(() => customersQuery.data.value?.data ?? []);
-
 const { exporting, exportNow } = useExport('crm.contracts');
 const { importing, importFile } = useImport('crm.contracts');
 
@@ -181,10 +172,6 @@ const statusText = (status: string): string =>
   statusOptions.value.find((s) => s.value === status)?.label ?? status;
 const statusColor = (status: string): string =>
   ({ draft: 'default', active: 'blue', completed: 'green', void: 'red' })[status] ?? 'default';
-
-function customerName(id: string): string {
-  return customers.value.find((c) => c.id === id)?.name ?? id.slice(0, 8);
-}
 
 function formatAmount(cents: number): string {
   return `¥${(cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;

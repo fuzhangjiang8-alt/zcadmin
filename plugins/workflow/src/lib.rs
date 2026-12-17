@@ -141,6 +141,7 @@ pub fn router() -> Router<AppState> {
         model::FlowStepInput,
         model::CreateFlowRequest,
         model::RequestStepVo,
+        model::StepApproverVo,
         model::TransferStepRequest,
         model::AddSignRequest
     )),

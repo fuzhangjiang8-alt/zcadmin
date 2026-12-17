@@ -34,6 +34,8 @@ pub struct OpportunityVo {
     pub created_at: DateTime<Utc>,
     /// 更新时间
     pub updated_at: Option<DateTime<Utc>>,
+    /// 乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。
+    pub version: i64,
 }
 
 /// 创建请求。

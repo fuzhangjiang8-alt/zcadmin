@@ -159,6 +159,7 @@ pub fn spawn(state: AppState, config: &Config) {
     {
         let outbox_pool = state.db.clone();
         let outbox_crypto = state.crypto.clone();
+        let outbox_disabled = state.config.plugins.disabled.clone();
         let s = state.clone();
         let handle = tokio::spawn(async move {
             let wakeup = crate::outbox::wakeup();
@@ -173,7 +174,7 @@ pub fn spawn(state: AppState, config: &Config) {
                 if s.is_shutting_down() {
                     break;
                 }
-                match crate::outbox::dispatch_pending(&outbox_pool).await {
+                match crate::outbox::dispatch_pending_with(&outbox_pool, &outbox_disabled).await {
                     Ok(n) if n > 0 => tracing::info!(published = n, "Outbox 事件已投递"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!(error = %e, "Outbox 投递失败"),

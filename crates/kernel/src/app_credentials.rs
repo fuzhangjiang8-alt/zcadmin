@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::app_credentials_scope::ensure_target_scope_allowed;
 use crate::auth::CurrentUser;
 use crate::error::AppError;
 use crate::perms;
@@ -222,6 +223,7 @@ async fn create_credential(
             "应用凭据禁止绑定超级管理员账号，请绑定最小权限专用服务账号".into(),
         ));
     }
+    ensure_target_scope_allowed(&mut tx, &user, req.user_id).await?;
 
     let id = Uuid::now_v7();
     let (token, secret_hash, secret_enc) =

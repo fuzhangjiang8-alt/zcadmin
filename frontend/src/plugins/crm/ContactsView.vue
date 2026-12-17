@@ -35,7 +35,9 @@
         @change="onTableChange"
       >
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'customer'">{{ customerName(record.customerId) }}</template>
+          <template v-if="column.key === 'customer'">
+            <CrmEntityLink kind="customer" :id="record.customerId" />
+          </template>
           <template v-else-if="column.key === 'isPrimary'">
             <a-tag v-if="record.isPrimary" color="blue">{{ t('crm.primary') }}</a-tag>
             <span v-else class="muted">—</span>
@@ -98,13 +100,14 @@ import { PERMS } from '../../permissions';
 // 避免把联系人"搬"到别的客户导致历史记录错乱。
 // =============================================================================
 
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance, TablePaginationConfig } from 'ant-design-vue';
 import { ApiError, http } from '../../api/client';
 import RelationSelect from './RelationSelect.vue';
+import CrmEntityLink from './CrmEntityLink.vue';
 import { useImport } from './useImport';
 import { useExport } from './useExport';
 import PageCard from '../../components/layout/PageCard.vue';
@@ -119,11 +122,6 @@ interface ContactVo {
   isPrimary: boolean;
 }
 
-interface CustomerVo {
-  id: string;
-  name: string;
-}
-
 import type { PageResult } from '../../types/page';
 
 const { t } = useI18n();
@@ -132,7 +130,6 @@ const searchText = ref('');
 const keyword = ref('');
 const page = ref(1);
 const size = ref(20);
-const customers = ref<CustomerVo[]>([]);
 
 const query = useQuery({
   queryKey: computed(() => ['crm-contacts', page.value, size.value, keyword.value] as const),
@@ -175,16 +172,6 @@ const columns = computed(() => [
   { title: t('crm.colPrimary'), dataIndex: 'isPrimary', key: 'isPrimary', width: 90 },
   { title: t('crm.colActions'), key: 'actions', width: 150, fixed: 'right' as const },
 ]);
-
-function customerName(id: string): string {
-  return customers.value.find((c) => c.id === id)?.name ?? id.slice(0, 8);
-}
-
-async function loadCustomers(): Promise<void> {
-  if (customers.value.length > 0) return;
-  const result = await http.get<PageResult<CustomerVo>>('/api/crm/customers?page=1&size=200');
-  customers.value = result.data;
-}
 
 function onTableChange(pagination: TablePaginationConfig): void {
   page.value = pagination.current ?? 1;
@@ -285,10 +272,6 @@ const deleteMutation = useMutation({
 function onDelete(record: ContactVo): void {
   deleteMutation.mutate(record.id);
 }
-
-onMounted(() => {
-  void loadCustomers().catch(() => undefined);
-});
 </script>
 
 <style scoped>

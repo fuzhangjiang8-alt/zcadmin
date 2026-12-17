@@ -41,7 +41,9 @@
         @change="onTableChange"
       >
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'contract'">{{ contractName(record.contractId) }}</template>
+          <template v-if="column.key === 'contract'">
+            <CrmEntityLink kind="contract" :id="record.contractId" />
+          </template>
           <template v-else-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
           <template v-else-if="column.key === 'paidAt'">{{ formatDateTime(record.paidAt) }}</template>
           <template v-else-if="column.key === 'method'">{{ methodText(record.method) }}</template>
@@ -83,6 +85,7 @@ import { ApiError, http } from '../../api/client';
 import { useExport } from './useExport';
 import { useImport } from './useImport';
 import PaymentEditModal from './PaymentEditModal.vue';
+import CrmEntityLink from './CrmEntityLink.vue';
 import PageCard from '../../components/layout/PageCard.vue';
 import { TABLE_PROPS } from '../../components/layout/table';
 import { usePaymentMethod } from './usePaymentMethod';
@@ -94,12 +97,6 @@ interface PaymentVo {
   amountCents: number;
   paidAt: string | null;
   method: string | null;
-}
-
-interface ContractVo {
-  id: string;
-  contractNo: string;
-  name: string;
 }
 
 import type { PageResult } from '../../types/page';
@@ -138,13 +135,6 @@ watch(query.error, (error) => {
   if (error) message.error(error instanceof ApiError ? error.message : t('crm.loadFailed'));
 });
 
-const contractsQuery = useQuery({
-  queryKey: ['crm-contracts-options'],
-  queryFn: ({ signal }) => http.get<PageResult<ContractVo>>('/api/crm/contracts?page=1&size=200', signal),
-  staleTime: 5 * 60_000,
-});
-const contracts = computed(() => contractsQuery.data.value?.data ?? []);
-
 const { exporting, exportNow } = useExport('crm.payments');
 const { importing, importFile } = useImport('crm.payments');
 
@@ -173,11 +163,6 @@ const columns = computed(() => [
   { title: t('crm.colMethod'), dataIndex: 'method', key: 'method', width: 120 },
   { title: t('crm.colActions'), key: 'actions', width: 150, fixed: 'right' as const },
 ]);
-
-function contractName(id: string): string {
-  const c = contracts.value.find((x) => x.id === id);
-  return c ? `${c.contractNo} · ${c.name}` : id.slice(0, 8);
-}
 
 function formatAmount(cents: number): string {
   return `¥${(cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;

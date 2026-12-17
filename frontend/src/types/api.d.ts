@@ -4219,6 +4219,11 @@ export interface components {
                  * @description 更新时间
                  */
                 updatedAt?: string | null;
+                /**
+                 * Format: int64
+                 * @description 乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。
+                 */
+                version: number;
             };
         };
         /** @description 成功响应包装器。 */
@@ -4830,6 +4835,11 @@ export interface components {
                      * @description 更新时间
                      */
                     updatedAt?: string | null;
+                    /**
+                     * Format: int64
+                     * @description 乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。
+                     */
+                    version: number;
                 }[];
                 /** @description 分页元信息。 */
                 page: components["schemas"]["PageMeta"];
@@ -5070,6 +5080,10 @@ export interface components {
                      * @description 总步骤数（0 = 单级）。
                      */
                     totalSteps: number;
+                    /** @description 发起人显示名（列表/详情查询补全，其余接口可能为空）。 */
+                    createdByName?: string | null;
+                    /** @description 终审处理人显示名（列表/详情查询补全）。 */
+                    decidedByName?: string | null;
                 }[];
                 /** @description 分页元信息。 */
                 page: components["schemas"]["PageMeta"];
@@ -5240,6 +5254,14 @@ export interface components {
                  * @description 会签/或签应表态总人数（single 为 0）。
                  */
                 approvalTotal: number;
+                /** @description 审批人或角色显示名（user 型为审批人姓名，role 型为角色名）。 */
+                approverName?: string | null;
+                /** @description 当前指派人显示名（转交后为受让人）。 */
+                assigneeName?: string | null;
+                /** @description 实际处理人显示名。 */
+                decidedByName?: string | null;
+                /** @description 会签/或签审批人及表态（无表决策略时为空）。 */
+                approvers: components["schemas"]["StepApproverVo"][];
             };
         };
         /** @description 成功响应包装器。 */
@@ -6158,6 +6180,11 @@ export interface components {
                  * @description 更新时间
                  */
                 updatedAt?: string | null;
+                /**
+                 * Format: int64
+                 * @description 乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。
+                 */
+                version: number;
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -6338,6 +6365,14 @@ export interface components {
                  * @description 会签/或签应表态总人数（single 为 0）。
                  */
                 approvalTotal: number;
+                /** @description 审批人或角色显示名（user 型为审批人姓名，role 型为角色名）。 */
+                approverName?: string | null;
+                /** @description 当前指派人显示名（转交后为受让人）。 */
+                assigneeName?: string | null;
+                /** @description 实际处理人显示名。 */
+                decidedByName?: string | null;
+                /** @description 会签/或签审批人及表态（无表决策略时为空）。 */
+                approvers: components["schemas"]["StepApproverVo"][];
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -6799,6 +6834,10 @@ export interface components {
                  * @description 总步骤数（0 = 单级）。
                  */
                 totalSteps: number;
+                /** @description 发起人显示名（列表/详情查询补全，其余接口可能为空）。 */
+                createdByName?: string | null;
+                /** @description 终审处理人显示名（列表/详情查询补全）。 */
+                decidedByName?: string | null;
             };
         };
         /** @description 成功响应包装器。 */
@@ -8637,6 +8676,11 @@ export interface components {
              * @description 更新时间
              */
             updatedAt?: string | null;
+            /**
+             * Format: int64
+             * @description 乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。
+             */
+            version: number;
         };
         /** @description 运维大屏点击下钻详情视图。 */
         OpsDetailVo: {
@@ -9063,6 +9107,14 @@ export interface components {
              * @description 会签/或签应表态总人数（single 为 0）。
              */
             approvalTotal: number;
+            /** @description 审批人或角色显示名（user 型为审批人姓名，role 型为角色名）。 */
+            approverName?: string | null;
+            /** @description 当前指派人显示名（转交后为受让人）。 */
+            assigneeName?: string | null;
+            /** @description 实际处理人显示名。 */
+            decidedByName?: string | null;
+            /** @description 会签/或签审批人及表态（无表决策略时为空）。 */
+            approvers: components["schemas"]["StepApproverVo"][];
         };
         /** @description 管理员重置用户密码请求体。 */
         ResetPasswordRequest: {
@@ -9515,6 +9567,18 @@ export interface components {
              * @description 金额合计（分）。
              */
             amountCents: number;
+        };
+        /** @description 会签/或签步骤的审批人表态视图。 */
+        StepApproverVo: {
+            /**
+             * Format: uuid
+             * @description 审批人用户 id。
+             */
+            userId: string;
+            /** @description 审批人姓名。 */
+            name: string;
+            /** @description 表态状态：pending / approved / rejected。 */
+            status: string;
         };
         /** @description 敏感操作二次验证请求（重新输入当前密码）。 */
         StepUpRequest: {
@@ -10336,6 +10400,8 @@ export interface components {
         UserQuery: components["schemas"]["PageQuery"] & {
             /** @description 关键字：匹配用户名或显示名（可选）。 */
             keyword?: string | null;
+            /** @description 状态筛选：active / locked / disabled（可选）。 */
+            status?: string | null;
         };
         /**
          * @description 用户视图对象（对外暴露的字段白名单）。
@@ -10463,6 +10529,10 @@ export interface components {
              * @description 总步骤数（0 = 单级）。
              */
             totalSteps: number;
+            /** @description 发起人显示名（列表/详情查询补全，其余接口可能为空）。 */
+            createdByName?: string | null;
+            /** @description 终审处理人显示名（列表/详情查询补全）。 */
+            decidedByName?: string | null;
         };
         /** @description 审批单按状态汇总统计视图（供审批中心看板卡片展示）。 */
         WorkflowStatsVo: {
@@ -15335,6 +15405,8 @@ export interface operations {
                 size?: number;
                 /** @description 用户名或显示名模糊匹配 */
                 keyword?: string;
+                /** @description 状态筛选：active / locked / disabled */
+                status?: string;
             };
             header?: never;
             path?: never;
