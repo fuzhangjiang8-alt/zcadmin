@@ -1,5 +1,8 @@
 <template>
-  <div v-if="steps.length > 0" class="steps-bar">
+  <a-alert v-if="query.isError.value" type="error" :message="t('common.loadError')">
+    <template #action><a-button @click="query.refetch()">{{ t('common.refresh') }}</a-button></template>
+  </a-alert>
+  <div v-else-if="steps.length > 0" class="steps-bar">
     <div class="steps-title">{{ t('workflow.stepsTitle') }}</div>
     <a-steps :current="currentIndex" size="small" direction="vertical">
       <a-step
@@ -12,15 +15,16 @@
     </a-steps>
 
     <div v-if="currentStep" class="steps-actions">
-      <a-button size="small" @click="openTransfer">{{ t('workflow.transferBtn') }}</a-button>
-      <a-button size="small" @click="openAddSign('after_current')">{{ t('workflow.addSignAfter') }}</a-button>
-      <a-button size="small" @click="openAddSign('before_current')">{{ t('workflow.addSignBefore') }}</a-button>
+      <a-button v-if="actions.includes('transfer')" size="small" @click="openTransfer">{{ t('workflow.transferBtn') }}</a-button>
+      <a-button v-if="actions.includes('addSign')" size="small" @click="openAddSign('after_current')">{{ t('workflow.addSignAfter') }}</a-button>
+      <a-button v-if="actions.includes('addSign')" size="small" @click="openAddSign('before_current')">{{ t('workflow.addSignBefore') }}</a-button>
     </div>
 
     <a-modal
       v-model:open="actionOpen"
       :title="actionTitle"
-      :confirm-loading="acting"
+      :confirm-loading="acting" :ok-button-props="{ disabled: !actionForm.userId }"
+      :mask-closable="false" :keyboard="!acting" :closable="!acting" :cancel-button-props="{ disabled: acting }"
       @ok="submitAction"
     >
       <a-form layout="vertical">
@@ -34,10 +38,10 @@
           <a-select
             v-if="userOptions.length > 0"
             v-model:value="actionForm.userId"
-            show-search
+            show-search option-filter-prop="label"
             :placeholder="t('workflow.selectUser')"
           >
-            <a-select-option v-for="u in userOptions" :key="u.id" :value="u.id">
+            <a-select-option v-for="u in userOptions" :key="u.id" :value="u.id" :label="u.username + ' ' + u.displayName">
               {{ u.username }}（{{ u.displayName }}）
             </a-select-option>
           </a-select>
@@ -51,7 +55,10 @@
 <script setup lang="ts">
 // 审批步骤进度（多级流程）：打开决议弹窗时按需加载步骤实例；支持转交与加签。
 import { computed, reactive, ref } from 'vue';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { stepKey } from './queries';
+import { hasPerm } from '../../stores/session';
+import { PERMS } from '../../permissions';
+import { useMutation, useQuery } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../../api/client';
@@ -81,13 +88,13 @@ interface UserOption {
   displayName: string;
 }
 
-const props = defineProps<{ requestId: string; open: boolean }>();
+const props = defineProps<{ requestId: string; open: boolean; actions: string[] }>();
 const emit = defineEmits<{ changed: [] }>();
 const { t } = useI18n();
-const queryClient = useQueryClient();
+
 
 const query = useQuery({
-  queryKey: computed(() => ['workflow-steps', props.requestId] as const),
+  queryKey: computed(() => stepKey(props.requestId)),
   queryFn: ({ signal }) =>
     http.get<RequestStep[]>(`/api/workflow/requests/${props.requestId}/steps`, signal),
   enabled: computed(() => props.open && props.requestId.length > 0),
@@ -109,7 +116,7 @@ const actionTitle = computed(() =>
 const usersQuery = useQuery({
   queryKey: ['workflow-step-users'],
   queryFn: ({ signal }) => http.get<PageResult<UserOption>>('/api/system/users?page=1&size=200', signal),
-  enabled: computed(() => actionOpen.value),
+  enabled: computed(() => actionOpen.value && hasPerm(PERMS.USER_LIST)),
 });
 const userOptions = computed(() => usersQuery.data.value?.data ?? []);
 
@@ -140,7 +147,6 @@ const actionMutation = useMutation({
   },
   onSuccess: () => {
     actionOpen.value = false;
-    void queryClient.invalidateQueries({ queryKey: ['workflow-steps', props.requestId] });
     emit('changed');
   },
   onError: (err: Error) => message.error(err instanceof ApiError ? err.message : t('workflow.actionFailed')),
@@ -148,7 +154,7 @@ const actionMutation = useMutation({
 const acting = computed(() => actionMutation.isPending.value);
 
 function submitAction(): void {
-  if (!actionForm.userId) return;
+  if (acting.value || !actionForm.userId || !currentStep.value) return;
   actionMutation.mutate();
 }
 

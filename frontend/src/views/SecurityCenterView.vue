@@ -8,7 +8,9 @@
         <a-button :loading="isFetching" @click="() => query.refetch()">{{ t('common.refresh') }}</a-button>
       </template>
 
-      <a-row :gutter="16" class="stats-row">
+      <a-alert v-if="query.isError.value" type="warning" show-icon :message="t(data ? 'common.staleData' : 'securityCenter.loadFailed')" />
+      <a-skeleton v-else-if="!data" active />
+      <a-row v-if="data" :gutter="16" class="stats-row">
         <a-col v-for="card in statCards" :key="card.key" :xs="12" :lg="6">
           <div class="stat-card" :style="{ '--accent': card.accent }">
             <div class="stat-label">{{ card.label }}</div>
@@ -33,7 +35,10 @@
       </a-alert>
 
       <a-card :bordered="false" :title="t('securityCenter.myNotifications')" class="section-card">
-        <a-table
+        <a-alert v-if="notificationsQuery.isError.value" type="warning" show-icon :message="t(notificationsQuery.data.value ? 'common.staleData' : 'common.loadError')">
+          <template #action><a-button :loading="notificationsLoading" @click="notificationsQuery.refetch()">{{ t('common.refresh') }}</a-button></template>
+        </a-alert>
+        <a-table v-if="notificationsQuery.data.value || notificationsLoading"
           v-bind="TABLE_PROPS"
           :columns="notificationColumns"
           :data-source="myNotifications"
@@ -49,7 +54,7 @@
                 <a-tag :color="record.read ? 'default' : 'orange'">
                   {{ record.read ? t('securityCenter.readDone') : t('securityCenter.unread') }}
                 </a-tag>
-                <a-button v-if="!record.read" type="link" size="small" @click="markRead(record.id)">
+                <a-button v-if="!record.read" :disabled="markReadMutation.isPending.value" type="link" size="small" @click="markRead(record.id)">
                   {{ t('securityCenter.markRead') }}
                 </a-button>
               </a-space>
@@ -58,7 +63,7 @@
         </a-table>
       </a-card>
 
-      <a-card :bordered="false" :title="t('securityCenter.adminsWithoutMfa')" class="section-card">
+      <a-card v-if="data" :bordered="false" :title="t('securityCenter.adminsWithoutMfa')" class="section-card">
         <a-table
           v-bind="TABLE_PROPS"
           :columns="adminColumns"
@@ -78,7 +83,7 @@
 
       <OidcProvidersCard />
 
-      <a-card :bordered="false" :title="t('securityCenter.recentEvents')" class="section-card">
+      <a-card v-if="data" :bordered="false" :title="t('securityCenter.recentEvents')" class="section-card">
         <a-table
           v-bind="TABLE_PROPS"
           :columns="eventColumns"
@@ -111,7 +116,7 @@
 // MFA 设置在用户菜单的安全设置）。
 // =============================================================================
 
-import { computed, watch } from 'vue';
+import { computed } from 'vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
@@ -191,6 +196,7 @@ const notificationsLoading = computed(() => notificationsQuery.isFetching.value)
 const markReadMutation = useMutation({
   mutationFn: (id: string) => http.post(`/api/system/notifications/${id}/read`),
   onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['my-notifications'] }),
+  onError: error => message.error(error instanceof ApiError ? error.message : t('systemUi.readFailed')),
 });
 function markRead(id: string): void {
   markReadMutation.mutate(id);
@@ -198,9 +204,7 @@ function markRead(id: string): void {
 
 const data = computed(() => query.data.value);
 const isFetching = computed(() => query.isFetching.value);
-watch(query.error, (error) => {
-  if (error) message.error(error instanceof ApiError ? error.message : t('securityCenter.loadFailed'));
-});
+
 
 const statCards = computed(() => {
   const d = data.value;

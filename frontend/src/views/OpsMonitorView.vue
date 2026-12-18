@@ -8,9 +8,9 @@
     <div class="ops-hero">
       <div class="hero-left">
         <h2 class="hero-title">{{ t('ops.title') }}</h2>
-        <div class="hero-meta">
-          <a-tag color="blue">v{{ overview?.server.version ?? '0.1.0' }}</a-tag>
-          <a-tag color="green">{{ t('ops.uptime', { time: formatUptime(overview?.server.uptimeSecs ?? 0) }) }}</a-tag>
+        <div v-if="overview" class="hero-meta">
+          <a-tag color="blue">v{{ overview.server.version }}</a-tag>
+          <a-tag color="green">{{ t('ops.uptime', { time: formatUptime(overview.server.uptimeSecs) }) }}</a-tag>
           <span class="hero-desc">{{ overview?.server.os }} / {{ overview?.server.arch }} · PID {{ overview?.server.pid }}</span>
         </div>
       </div>
@@ -22,7 +22,9 @@
     </div>
 
     <!-- 探针卡片与指标卡拆到 features/ops，页面只保留数据组装与下钻编排 -->
-    <OpsProbeCards
+    <a-alert v-if="isError" show-icon type="warning" :message="t(overview ? 'common.staleData' : 'common.loadError')" />
+    <a-skeleton v-else-if="!overview" active />
+    <OpsProbeCards v-if="overview"
       :probes="localizedProbes"
       :cards="metricCards"
       @drill="openSectionDetail"
@@ -30,9 +32,9 @@
 
     <OutboxEventsPanel />
 
-    <a-card :bordered="false" :title="t('ops.routeTableTitle')">
+    <a-card v-if="overview" :bordered="false" :title="t('ops.routeTableTitle')">
       <a-table
-        :columns="routeColumns"
+        :columns="routeColumns" :scroll="{ x: 'max-content' }"
         :data-source="overview?.routes ?? []"
         :loading="isFetching"
         :row-key="(r: RouteMetricVo) => `${r.method}:${r.path}`"
@@ -57,8 +59,11 @@
     <a-drawer
       v-model:open="drawerOpen"
       :title="t('ops.drawerTitle', { section: sectionName(activeSection) })"
-      width="680"
+      width="min(680px, 100vw)"
     >
+      <a-alert v-if="detailFailed" type="warning" show-icon :message="t(detailData ? 'common.staleData' : 'common.loadError')">
+        <template #action><a-button :loading="detailLoading" @click="retryDetail()">{{ t('common.refresh') }}</a-button></template>
+      </a-alert>
       <a-spin :spinning="detailLoading">
         <a-descriptions bordered :column="1" size="small" style="margin-bottom: 16px">
           <a-descriptions-item v-for="item in detailData?.items ?? []" :key="item.label" :label="item.label">
@@ -70,7 +75,7 @@
 
         <a-table
           v-if="(detailData?.routes?.length ?? 0) > 0"
-          :columns="routeColumns"
+          :columns="routeColumns" :scroll="{ x: 'max-content' }"
           :data-source="detailData?.routes ?? []"
           :row-key="(r: RouteMetricVo) => `${r.method}:${r.path}`"
           size="small"
@@ -109,7 +114,7 @@
  * 系统运维与探针监控大屏组件
  * 职责：轮询或手动拉取 /api/system/ops/overview，支持点击探针下钻 /api/system/ops/detail/{section}。
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { formatDateTime } from '../utils/datetime';
 import { useQuery } from '@tanstack/vue-query';
 import { useI18n } from 'vue-i18n';
@@ -122,15 +127,20 @@ const { t } = useI18n();
 const autoRefresh = ref(true);
 const drawerOpen = ref(false);
 const activeSection = ref('database');
-const detailLoading = ref(false);
-const detailData = ref<OpsDetailVo | null>(null);
+// 详情只在抽屉展开时请求，按探针隔离并传递取消信号，避免切换时闪现上一项。
+const { data: detailData, isFetching: detailLoading, isError: detailFailed, refetch: retryDetail } = useQuery({
+  queryKey: computed(() => ['ops-detail', activeSection.value] as const),
+  enabled: drawerOpen, staleTime: 0, gcTime: 0,
+  queryFn: ({ signal, queryKey }) => http.get<OpsDetailVo>('/api/system/ops/detail/' + queryKey[1], signal),
+});
 const routeModalOpen = ref(false);
 const selectedRoute = ref<RouteMetricVo | null>(null);
-let detailController: AbortController | null = null;
 
 const forceRefresh = ref(false);
-const { data: overview, isFetching, refetch } = useQuery({
+const { data: overview, isFetching, isError, refetch } = useQuery({
   queryKey: ['system-ops-overview'],
+  // 交由同一查询管理轮询；切到后台暂停，避免慢请求反复被定时器取消。
+  refetchInterval: computed(() => autoRefresh.value ? 5000 : false),
   queryFn: ({ signal }) => {
     const url = forceRefresh.value ? '/api/system/ops/overview?refresh=true' : '/api/system/ops/overview';
     forceRefresh.value = false;
@@ -142,20 +152,6 @@ function probeNow(): void {
   forceRefresh.value = true;
   void refetch();
 }
-
-let timer: ReturnType<typeof setInterval> | null = setInterval(() => {
-  if (autoRefresh.value) void refetch();
-}, 5000);
-
-watch(autoRefresh, (enabled) => {
-  if (timer) clearInterval(timer);
-  timer = enabled ? setInterval(() => void refetch(), 5000) : null;
-});
-
-onBeforeUnmount(() => {
-  if (timer) clearInterval(timer);
-  detailController?.abort();
-});
 
 const poolPercent = computed(() => {
   const max = overview.value?.server.dbPoolMax ?? 20;
@@ -228,22 +224,9 @@ function routeSuccessRate(r: RouteMetricVo): number {
 }
 
 /** 打开探针详情并取消上一条请求，避免快速切换时旧响应覆盖当前面板。 */
-async function openSectionDetail(section: string): Promise<void> {
-  detailController?.abort();
-  const controller = new AbortController();
-  detailController = controller;
+function openSectionDetail(section: string): void {
   activeSection.value = section;
   drawerOpen.value = true;
-  detailLoading.value = true;
-  try {
-    const data = await http.get<OpsDetailVo>(`/api/system/ops/detail/${section}`, controller.signal);
-    if (!controller.signal.aborted) detailData.value = data;
-  } finally {
-    if (detailController === controller) {
-      detailController = null;
-      detailLoading.value = false;
-    }
-  }
 }
 
 function openRouteModal(record: RouteMetricVo): void {
@@ -270,7 +253,7 @@ function openRouteModal(record: RouteMetricVo): void {
   box-shadow: 0 12px 32px rgb(15 23 42 / 30%);
 }
 .hero-title { margin: 0; font-size: 20px; font-weight: 700; color: #fff; }
-.hero-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.hero-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .hero-desc { font-size: 12px; color: #94a3b8; }
 .hero-switch-label { color: #cbd5e1; font-size: 13px; }
 </style>

@@ -118,6 +118,10 @@ pub(crate) async fn transfer_step(
         .await?;
     }
 
+    // 转交也改变当前动作归属，旧的决议弹窗必须按版本冲突处理。
+    sqlx::query("UPDATE workflow.workflow_request SET version = version + 1 WHERE id = $1 AND tenant_id = $2")
+        .bind(id).bind(user.tenant_id).execute(&mut *tx).await?;
+
     kernel::outbox::record(
         &mut tx,
         user.tenant_id,

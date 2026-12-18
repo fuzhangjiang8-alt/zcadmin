@@ -8,11 +8,14 @@
         </a-space>
       </template>
       <template #extra>
-        <a-button v-perm="PERMS.CONTRACT_ADD" type="primary" @click="openConvert">
+        <a-button v-if="opportunity" v-perm="PERMS.CONTRACT_ADD" type="primary" @click="openConvert">
            {{ t('crm.convertToContract') }}
         </a-button>
       </template>
 
+      <a-alert v-if="query.isError.value" type="warning" :message="t(query.data.value ? 'common.staleData' : 'common.loadError')">
+        <template #action><a-button @click="query.refetch()">{{ t('common.refresh') }}</a-button></template>
+      </a-alert>
       <a-spin :spinning="loading">
         <a-descriptions v-if="opportunity" :column="3" size="small" bordered>
           <a-descriptions-item :label="t('crm.oppName')">{{ opportunity.name }}</a-descriptions-item>
@@ -24,9 +27,10 @@
           <a-descriptions-item :label="t('crm.expectedClose')">
             {{ opportunity.expectedClose ?? '-' }}
           </a-descriptions-item>
-          <a-descriptions-item :label="t('crm.convertedContractLabel')">{{ t('crm.convertedContracts', { n: contracts.length }) }}</a-descriptions-item>
+          <a-descriptions-item v-if="canContracts" :label="t('crm.convertedContractLabel')">{{ t('crm.convertedContracts', { n: contracts.length }) }}</a-descriptions-item>
         </a-descriptions>
 
+        <template v-if="opportunity && canContracts">
         <a-divider orientation="left">{{ t('crm.convertedContractTitle') }}</a-divider>
         <a-table
           size="small"
@@ -54,6 +58,8 @@
           {{ t('crm.noContractsHint') }}
         </div>
 
+        </template>
+        <template v-if="opportunity">
         <a-divider orientation="left">{{ t('crm.stageHistory') }}</a-divider>
         <div v-if="stageHistory.length > 0" class="history">
           <div v-for="h in stageHistory" :key="h.changedAt + h.toStage" class="history-row">
@@ -64,6 +70,7 @@
           </div>
         </div>
         <div v-else class="empty">{{ t('crm.noStageHistory') }}</div>
+        </template>
       </a-spin>
     </a-card>
 
@@ -90,13 +97,15 @@
 </template>
 
 <script setup lang="ts">
+import { refreshCrm } from './invalidate';
 import { PERMS } from '../../permissions';
 import { formatDateTime } from '../../utils/datetime';
 // =============================================================================
 // 商机详情：商机信息 + 由它转化出的合同
 // =============================================================================
 
-import { computed, reactive, ref, watch } from 'vue';
+import { hasPerm } from '../../stores/session';
+import { computed, reactive, ref } from 'vue';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
@@ -135,23 +144,27 @@ interface CustomerVo {
 
 const route = useRoute();
 const router = useRouter();
-const id = String(route.params.id);
+const id = computed(() => String(route.params.id));
+const canContracts = computed(() => hasPerm(PERMS.CONTRACT_LIST));
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
 const query = useQuery({
-  queryKey: ['crm-opportunity-detail', id],
-  queryFn: async ({ signal }) => {
+  queryKey: computed(() => ['crm-opportunity-detail', id.value] as const),
+  queryFn: async ({ signal, queryKey: [, opportunityId] }) => {
     const [opportunity, contracts, stageHistory] = await Promise.all([
-      http.get<OpportunityVo>(`/api/crm/opportunities/${id}`, signal),
-      http.get<ContractVo[]>(`/api/crm/opportunities/${id}/contracts`, signal),
-      http.get<StageHistory[]>(`/api/crm/opportunities/${id}/stage-history`, signal),
+      http.get<OpportunityVo>(`/api/crm/opportunities/${opportunityId}`, signal),
+      canContracts.value ? http.get<ContractVo[]>(`/api/crm/opportunities/${opportunityId}/contracts`, signal) : [],
+      http.get<StageHistory[]>(`/api/crm/opportunities/${opportunityId}/stage-history`, signal),
     ]);
     let customer: CustomerVo | null = null;
-    try {
-      customer = await http.get<CustomerVo>(`/api/crm/customers/${opportunity.customerId}`, signal);
-    } catch {
-      // 客户不可见时保留 id 展示
+    if (hasPerm(PERMS.CUSTOMER_GET)) {
+      try {
+        customer = await http.get<CustomerVo>(`/api/crm/customers/${opportunity.customerId}`, signal);
+      } catch (error) {
+        // 关联客户不可见时只隐藏名称，其他异常交给页面重试。
+        if (!(error instanceof ApiError && [403, 404].includes(error.status))) throw error;
+      }
     }
     return { opportunity, contracts, stageHistory, customer };
   },
@@ -161,9 +174,7 @@ const contracts = computed(() => query.data.value?.contracts ?? []);
 const stageHistory = computed(() => query.data.value?.stageHistory ?? []);
 const customer = computed(() => query.data.value?.customer ?? null);
 const loading = computed(() => query.isFetching.value);
-watch(query.error, (error) => {
-  if (error) message.error(error instanceof ApiError ? error.message : t('crm.loadFailed'));
-});
+
 
 const columns = computed(() => [
   { title: t('crm.colContractNo'), dataIndex: 'contractNo', key: 'contractNo', width: 180 },
@@ -193,7 +204,7 @@ const contractStatusText = (status: string): string =>
 const contractStatusColor = (status: string): string =>
   ({ draft: 'default', active: 'blue', completed: 'green', void: 'red' })[status] ?? 'default';
 
-const customerName = computed(() => customer.value?.name ?? opportunity.value?.customerId ?? '-');
+const customerName = computed(() => customer.value?.name ?? '—');
 
 function formatAmount(cents: number | null): string {
   if (cents == null) return '-';
@@ -237,7 +248,7 @@ async function submitConvert(): Promise<void> {
     });
     message.success(t('crm.contractCreated'));
     convertOpen.value = false;
-    void queryClient.invalidateQueries({ queryKey: ['crm-opportunity-detail'] });
+    void refreshCrm(queryClient, 'contract');
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : t('crm.createFailed'));
   } finally {

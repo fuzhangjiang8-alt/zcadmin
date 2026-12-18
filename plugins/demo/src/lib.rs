@@ -93,10 +93,9 @@ pub fn router() -> Router<AppState> {
         .route("/items/{id}", get(get_item).delete(delete_item))
 }
 
-/// 健康探测：确认插件路由已挂载。
-///
-/// 仍然要求登录：插件里没有任何「公开接口」的先例，
-/// 一个匿名可打的端点会被当成存活探测器的放大面（或信息收集入口）。
+/// 插件探活：需要登录，返回 pong。
+#[utoipa::path(get, path = "/api/demo/ping", tag = "demo",
+    responses((status = 200, description = "pong", body = ApiResponse<String>)))]
 async fn ping(_user: CurrentUser) -> ApiResult<&'static str> {
     Ok(ApiResponse::new("pong"))
 }
@@ -267,7 +266,7 @@ async fn delete_item(
 
 #[derive(utoipa::OpenApi)]
 #[openapi(
-    paths(list_items, get_item, create_item, delete_item),
+    paths(ping, list_items, get_item, create_item, delete_item),
     components(schemas(DemoItem, CreateItemRequest))
 )]
 struct DemoApi;

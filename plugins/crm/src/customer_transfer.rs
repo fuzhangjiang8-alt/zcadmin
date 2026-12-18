@@ -128,6 +128,11 @@ pub async fn transfer(
 }
 
 /// 释放到公海池。
+#[utoipa::path(
+    post, path = "/api/crm/customers/{id}/release", tag = "crm",
+    params(("id" = Uuid, Path, description = "客户 ID")),
+    responses((status = 200, description = "已释放到公海池"))
+)]
 pub async fn release(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -177,6 +182,11 @@ pub async fn release(
 }
 
 /// 认领公海客户（改归当前用户；已被认领返回 409）。
+#[utoipa::path(
+    post, path = "/api/crm/customers/{id}/claim", tag = "crm",
+    params(("id" = Uuid, Path, description = "客户 ID")),
+    responses((status = 200, description = "认领成功"), (status = 409, description = "已被认领或不在公海池"))
+)]
 pub async fn claim(
     State(state): State<AppState>,
     user: CurrentUser,

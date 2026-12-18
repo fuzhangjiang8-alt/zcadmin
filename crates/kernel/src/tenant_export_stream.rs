@@ -6,7 +6,6 @@
 use axum::body::Bytes;
 use base64::Engine;
 use serde_json::{json, Value};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::tenant::TenantTx;
@@ -31,12 +30,13 @@ enum Phase {
 }
 
 struct ExportStream {
-    pool: PgPool,
+    snapshot: Option<TenantTx>,
     crypto: crate::crypto::Crypto,
     storage: std::sync::Arc<dyn crate::storage::StorageBackend>,
     tenant_id: Uuid,
     header_chunk: Bytes,
     tables: Vec<String>,
+    counts: std::collections::BTreeMap<String, i64>,
     phase: Phase,
     file_refs: Vec<Value>,
 }
@@ -67,6 +67,12 @@ impl ExportStream {
                 if idx >= self.tables.len() {
                     // 每个表数组已在空批分支用 `]` 关闭；此处只需关闭 tables 对象并衔接 files 数组
                     // （空表与非空表一致，旧实现的 `],` 会多出一个 `]` 且缺少 `}`）。
+                    // 文件 I/O 不占用数据库连接；流取消时未提交的快照由 Drop 回滚。
+                    if let Some(tx) = self.snapshot.take() {
+                        if let Err(e) = tx.commit().await {
+                            return self.fail(e);
+                        }
+                    }
                     self.phase = Phase::Files { idx: 0 };
                     return Some(Ok(Bytes::from_static(b"},\"files\":[")));
                 }
@@ -79,20 +85,17 @@ impl ExportStream {
                     };
                     let comma = if idx == 0 { "" } else { "," };
                     let name = self.tables[idx].clone();
-                    return Some(Ok(Bytes::from(format!("{comma}\"{name}\":["))));
+                    return Some(Ok(Bytes::from(format!("{comma}{}:[", Value::String(name)))));
                 }
                 let table = self.tables[idx].clone();
-                let sql = format!(
-                    "SELECT to_jsonb(t) AS j FROM {table} t WHERE t.tenant_id = $1 \\\n                     ORDER BY t.ctid LIMIT $2 OFFSET $3"
-                );
-                let rows = match self.query_batch(&sql, offset).await {
+                let rows = match self.query_batch(&table, offset == 0).await {
                     Ok(r) => r,
-                    Err(e) => {
-                        self.phase = Phase::Done;
-                        return Some(Err(io_err(e)));
-                    }
+                    Err(e) => return self.fail(e),
                 };
                 if rows.is_empty() {
+                    if self.counts.get(&table) != Some(&offset) {
+                        return self.fail("快照与表记录数不一致");
+                    }
                     self.phase = Phase::Tables {
                         idx: idx + 1,
                         offset: 0,
@@ -144,19 +147,30 @@ impl ExportStream {
         }
     }
 
-    async fn query_batch(
-        &self,
-        sql: &str,
-        offset: i64,
-    ) -> Result<Vec<Value>, crate::error::AppError> {
-        let mut tx = TenantTx::begin_tenant(&self.pool, self.tenant_id).await?;
-        let rows: Vec<Value> = sqlx::query_scalar(sql)
-            .bind(self.tenant_id)
-            .bind(BATCH_ROWS)
-            .bind(offset)
-            .fetch_all(&mut *tx)
+    // 客户端仅看到流中断，数据库上下文只记入内部日志。
+    fn fail(&mut self, e: impl std::fmt::Display) -> Option<Result<Bytes, std::io::Error>> {
+        tracing::error!(tenant = %self.tenant_id, error = %e, "租户导出失败");
+        self.phase = Phase::Done;
+        Some(Err(io_err("租户导出失败")))
+    }
+
+    // 表名来自 PostgreSQL format('%I.%I')；游标只在当前租户快照内有效，不使用易漂移的 OFFSET。
+    async fn query_batch(&mut self, table: &str, first: bool) -> Result<Vec<Value>, sqlx::Error> {
+        let tx = self
+            .snapshot
+            .as_mut()
+            .ok_or(sqlx::Error::Protocol("缺少导出快照".into()))?;
+        if first {
+            // 使用本事务已设置的租户值，避免依赖 DECLARE 对外部占位符的处理。
+            let sql = format!("DECLARE export_rows NO SCROLL CURSOR FOR SELECT to_jsonb(t) FROM {table} t WHERE t.tenant_id = current_setting('app.tenant_id')::uuid");
+            sqlx::query(&sql).execute(&mut **tx).await?;
+        }
+        let rows = sqlx::query_scalar(&format!("FETCH FORWARD {BATCH_ROWS} FROM export_rows"))
+            .fetch_all(&mut **tx)
             .await?;
-        tx.commit().await?;
+        if rows.is_empty() {
+            sqlx::query("CLOSE export_rows").execute(&mut **tx).await?;
+        }
         Ok(rows)
     }
 
@@ -189,7 +203,7 @@ impl ExportStream {
 /// 构造导出响应流（JSON 形状与旧实现完全一致）。
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_stream(
-    pool: PgPool,
+    snapshot: Option<TenantTx>,
     crypto: crate::crypto::Crypto,
     storage: std::sync::Arc<dyn crate::storage::StorageBackend>,
     tenant_id: Uuid,
@@ -203,7 +217,8 @@ pub(crate) fn build_stream(
         "{{\"format\":\"zcadmin-tenant-export-v1\",\"exportedAt\":{exported_at},\"tenant\":{tenant_json},\"tableCounts\":{counts_json},\"tables\":{{"
     ));
     let state = ExportStream {
-        pool,
+        snapshot,
+        counts: counts.clone(),
         crypto,
         storage,
         tenant_id,
@@ -219,38 +234,5 @@ pub(crate) fn build_stream(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use futures_util::StreamExt;
-
-    /// 无表无文件时也应输出完整合法 JSON（验证 tables/files 衔接与括号闭合）。
-    #[tokio::test]
-    async fn empty_export_stream_is_valid_json() {
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .connect_lazy("postgres://user:pass@127.0.0.1:1/none")
-            .expect("lazy pool");
-        let storage: std::sync::Arc<dyn crate::storage::StorageBackend> = std::sync::Arc::new(
-            crate::storage::LocalStorage::new(std::env::temp_dir().join("zcadmin-export-test")),
-        );
-        let crypto = crate::crypto::Crypto::from_config(None).expect("crypto");
-        let counts = std::collections::BTreeMap::new();
-        let mut stream = Box::pin(build_stream(
-            pool,
-            crypto,
-            storage,
-            Uuid::now_v7(),
-            serde_json::json!({"id":"t"}),
-            &counts,
-            Vec::new(),
-            "\"2026-12-16T00:00:00Z\"".to_string(),
-        ));
-        let mut out = Vec::new();
-        while let Some(chunk) = stream.next().await {
-            out.extend_from_slice(&chunk.expect("chunk"));
-        }
-        let parsed: Value = serde_json::from_slice(&out).expect("导出流必须是合法 JSON");
-        assert_eq!(parsed["format"], "zcadmin-tenant-export-v1");
-        assert!(parsed["tables"].as_object().expect("tables").is_empty());
-        assert!(parsed["files"].as_array().expect("files").is_empty());
-    }
-}
+#[path = "tenant_export_tests.rs"]
+mod tests;

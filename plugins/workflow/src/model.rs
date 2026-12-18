@@ -56,6 +56,9 @@ pub struct WorkflowRequestVo {
     /// 终审处理人显示名（列表/详情查询补全）。
     #[sqlx(default)]
     pub decided_by_name: Option<String>,
+    /// 列表与详情的可用动作提示，写请求仍须在事务中重新判定。
+    #[sqlx(default)]
+    pub available_actions: Vec<String>,
 }
 
 /// 审批单按状态汇总统计视图（供审批中心看板卡片展示）。

@@ -37,20 +37,51 @@ pub(crate) fn visible_sql(scope: &str, user_idx: &str, dept_idx: &str) -> String
     )
 }
 
-/// 待办谓词：当前步待我审批（角标/待办视图数据源）。
-fn todo_sql(user_idx: &str) -> String {
+/// 待处理不同于历史参与：会签只看未表态行；单签转交后不再匹配原角色。
+fn assigned_sql(u: &str) -> String {
     format!(
-        "AND w.status = 'pending' AND EXISTS (SELECT 1 FROM workflow.workflow_request_step s \
-         WHERE s.request_id = w.id AND s.tenant_id = w.tenant_id AND s.deleted_at IS NULL \
-           AND s.step_no = w.current_step_no AND s.status = 'pending' AND {})",
-        participant_sql(user_idx)
+        r#"EXISTS (SELECT 1 FROM workflow.workflow_request_step s
+        WHERE s.request_id = w.id AND s.tenant_id = w.tenant_id AND s.deleted_at IS NULL
+          AND s.step_no = w.current_step_no AND s.status = 'pending'
+          AND CASE WHEN s.sign_mode IN ('any','all') THEN EXISTS (
+              SELECT 1 FROM workflow.workflow_request_step_approval a
+              WHERE a.tenant_id = w.tenant_id AND a.step_id = s.id AND a.user_id = {u}
+                AND a.deleted_at IS NULL AND a.status = 'pending')
+            WHEN s.assignee_id IS NOT NULL THEN s.assignee_id = {u}
+            WHEN s.approver_kind = 'user' THEN s.approver_ref = {u}
+            ELSE s.approver_kind = 'role' AND EXISTS (
+                SELECT 1 FROM sys.sys_user_role ur JOIN sys.sys_role r ON r.id = ur.role_id
+                WHERE ur.user_id = {u} AND r.id = s.approver_ref AND r.tenant_id = w.tenant_id
+                  AND r.deleted_at IS NULL) END)"#
     )
 }
 
-/// 按 `view` 生成追加过滤（todo/initiated/handled/all；未知值按 all）。
-pub(crate) fn view_sql(view: Option<&str>, user_idx: &str) -> String {
+/// 返回列表/详情的动作投影，参数位置只由内部调用者指定。单级沿用原决议范围。
+pub(crate) fn actions_sql(u: &str, user: &CurrentUser) -> String {
+    if !user.has_permission(perm::REQUEST_APPROVE) {
+        return "ARRAY[]::text[]".into();
+    }
+    let admin = user.is_super_admin();
+    let assigned = assigned_sql(u);
+    format!(
+        r#"CASE WHEN w.status <> 'pending' THEN ARRAY[]::text[]
+        WHEN w.total_steps = 0 THEN ARRAY['approve','reject','cancel']
+        WHEN w.created_by = {u} AND NOT {admin} THEN ARRAY['cancel','addSign']
+        WHEN {admin} THEN ARRAY['approve','reject','cancel','transfer','addSign']
+        WHEN {assigned} THEN ARRAY['approve','reject','transfer','addSign']
+        ELSE ARRAY[]::text[] END"#
+    )
+}
+
+/// 按视图生成追加过滤（todo/initiated/handled/all；未知值按 all）。
+pub(crate) fn view_sql(view: Option<&str>, user_idx: &str, user: &CurrentUser) -> String {
     match view {
-        Some("todo") => todo_sql(user_idx),
+        Some("todo") if !user.has_permission(perm::REQUEST_APPROVE) => "AND FALSE".into(),
+        Some("todo") => format!(
+            "AND w.status = 'pending' AND (w.created_by <> {user_idx} OR {}) AND {}",
+            user.is_super_admin(),
+            assigned_sql(user_idx)
+        ),
         Some("initiated") => format!("AND w.owner_id = {user_idx}"),
         Some("handled") => format!(
             "AND EXISTS (SELECT 1 FROM workflow.workflow_request_decision d \

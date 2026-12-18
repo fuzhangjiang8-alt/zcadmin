@@ -19,6 +19,7 @@
     </div>
 
     <div class="header-right">
+      <QuickJump :menus="menus" />
       <a-select v-model:value="locale" :options="localeOptions" size="small" class="lang-select" />
       <NoticePopover />
       <span class="divider" />
@@ -72,6 +73,7 @@ import {
 import { useSession } from '../../stores/session';
 import { findMenuHit } from './menu';
 import type { MenuNode } from './menu';
+import QuickJump from '../../features/system/QuickJump.vue';
 import NoticePopover from './NoticePopover.vue';
 import MfaSettingsModal from './MfaSettingsModal.vue';
 

@@ -76,6 +76,7 @@
 //   - 新建时默认排序取同级末尾，路径占位按父路径提示。
 // =============================================================================
 
+import { refreshMenus } from './queries';
 import { computed, reactive, ref, watch } from 'vue';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
@@ -259,7 +260,7 @@ async function submit(): Promise<void> {
     message.success(t('menus.saved'));
     open.value = false;
     emit('saved');
-    void queryClient.invalidateQueries({ queryKey: ['menus-all'] });
+    void refreshMenus(queryClient);
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : t('menus.saveFailed'));
   } finally {

@@ -582,6 +582,15 @@
         "operationId": "list",
         "parameters": [
           {
+            "name": "keyword",
+            "in": "query",
+            "description": "搜索关键词",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "description": "页码",
@@ -753,6 +762,15 @@
         "summary": "列表。",
         "operationId": "list",
         "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "搜索关键词",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "page",
             "in": "query",
@@ -934,6 +952,28 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "页码，默认 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "每页条数，默认 50、上限 200",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -1102,6 +1142,17 @@
         ],
         "summary": "导入客户（xlsx）。",
         "operationId": "import",
+        "requestBody": {
+          "description": "取首个带文件名的文件字段，建议使用 file，上传 xlsx",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "导入结果",
@@ -1109,6 +1160,37 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_ImportResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/customers/transfer": {
+      "post": {
+        "tags": [
+          "crm"
+        ],
+        "summary": "批量转移客户负责人。",
+        "operationId": "transfer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferCustomersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "转移完成数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_i64"
                 }
               }
             }
@@ -1214,6 +1296,35 @@
         }
       }
     },
+    "/api/crm/customers/{id}/claim": {
+      "post": {
+        "tags": [
+          "crm"
+        ],
+        "summary": "认领公海客户（改归当前用户；已被认领返回 409）。",
+        "operationId": "claim",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "客户 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "认领成功"
+          },
+          "409": {
+            "description": "已被认领或不在公海池"
+          }
+        }
+      }
+    },
     "/api/crm/customers/{id}/contacts": {
       "get": {
         "tags": [
@@ -1313,6 +1424,32 @@
         }
       }
     },
+    "/api/crm/customers/{id}/release": {
+      "post": {
+        "tags": [
+          "crm"
+        ],
+        "summary": "释放到公海池。",
+        "operationId": "release",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "客户 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已释放到公海池"
+          }
+        }
+      }
+    },
     "/api/crm/dashboard/summary": {
       "get": {
         "tags": [
@@ -1402,6 +1539,15 @@
             "name": "keyword",
             "in": "query",
             "description": "商机名称模糊匹配",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "description": "仅此商机阶段",
             "required": false,
             "schema": {
               "type": "string"
@@ -1510,6 +1656,17 @@
         ],
         "summary": "商机漏斗：按阶段汇总数量与金额（受数据权限约束）。",
         "operationId": "opportunity_stats",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "商机名称",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "各阶段汇总",
@@ -1729,6 +1886,33 @@
         "summary": "列表。",
         "operationId": "list",
         "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "搜索关键词",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paidFrom",
+            "in": "query",
+            "description": "回款日期起（含），YYYY-MM-DD",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paidTo",
+            "in": "query",
+            "description": "回款日期止（含），YYYY-MM-DD",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "page",
             "in": "query",
@@ -2045,6 +2229,27 @@
         "responses": {
           "200": {
             "description": "删除成功"
+          }
+        }
+      }
+    },
+    "/api/demo/ping": {
+      "get": {
+        "tags": [
+          "demo"
+        ],
+        "summary": "插件探活：需要登录，返回 pong。",
+        "operationId": "ping",
+        "responses": {
+          "200": {
+            "description": "pong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
           }
         }
       }
@@ -2408,6 +2613,37 @@
         ],
         "summary": "审计告警列表。",
         "operationId": "list_audit_alerts",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "unacked",
+            "in": "query",
+            "description": "仅未确认，默认 true",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "告警分页",
@@ -2462,6 +2698,28 @@
         ],
         "summary": "当前用户订阅的告警（最近 30 天，未处理）。",
         "operationId": "list_subscribed_alerts",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "订阅告警分页",
@@ -2556,6 +2814,26 @@
         ],
         "summary": "导入审计配置（覆盖规则与订阅；secret 保持不变）。",
         "operationId": "import_audit_config",
+        "parameters": [
+          {
+            "name": "sections",
+            "in": "query",
+            "description": "配置分区，多个用逗号分隔",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "description": "rollback 表示回滚",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2587,6 +2865,17 @@
         ],
         "summary": "预览审计配置导入差异（不落库）。",
         "operationId": "preview_audit_config",
+        "parameters": [
+          {
+            "name": "sections",
+            "in": "query",
+            "description": "配置分区，多个用逗号分隔",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2618,6 +2907,62 @@
         ],
         "summary": "配置快照列表。",
         "operationId": "list_config_snapshots",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "sections",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "createdBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "起始日期 YYYY-MM-DD",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "结束日期 YYYY-MM-DD",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "快照分页",
@@ -2806,6 +3151,36 @@
         ],
         "summary": "订阅投递列表。",
         "operationId": "list_audit_deliveries",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "投递分页",
@@ -3680,6 +4055,30 @@
         }
       }
     },
+    "/api/system/documents": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "系统文档库：平台超级管理员一次读取当前版本，供浏览器本地全文检索。",
+        "operationId": "system_documents",
+        "responses": {
+          "200": {
+            "description": "当前版本的文档清单与正文",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_SystemDocument"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "仅平台超级管理员可见"
+          }
+        }
+      }
+    },
     "/api/system/export-tasks": {
       "get": {
         "tags": [
@@ -3867,6 +4266,17 @@
         ],
         "summary": "上传文件（multipart/form-data，字段名任意，取第一个带文件名的字段）。",
         "operationId": "upload_file",
+        "requestBody": {
+          "description": "取首个带文件名的文件字段，建议使用 file",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "上传成功",
@@ -4162,6 +4572,40 @@
         }
       }
     },
+    "/api/system/menus/reorder": {
+      "put": {
+        "tags": [
+          "system"
+        ],
+        "summary": "提交当前用户所属租户的完整同级顺序；成功记一条审计，返回更新数量。",
+        "operationId": "reorder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reorder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新数量",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_u64"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "顺序已变化"
+          }
+        }
+      }
+    },
     "/api/system/menus/{id}": {
       "put": {
         "tags": [
@@ -4225,6 +4669,49 @@
         "responses": {
           "200": {
             "description": "删除成功"
+          }
+        }
+      }
+    },
+    "/api/system/menus/{id}/visibility": {
+      "put": {
+        "tags": [
+          "system"
+        ],
+        "summary": "按租户和菜单 ID 更新显隐，找不到返回 404，成功审计并返回最终状态。",
+        "operationId": "visibility",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "菜单 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Visibility"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "当前显隐",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_bool"
+                }
+              }
+            }
           }
         }
       }
@@ -5471,6 +5958,27 @@
         }
       }
     },
+    "/api/system/security-center/key-versions": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "密钥版本态势盘点（P0-2）：旧版本计数未清零前禁止下线旧 KEK。",
+        "operationId": "key_versions",
+        "responses": {
+          "200": {
+            "description": "密钥版本态势",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_KeyVersionsVo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/system/sessions": {
       "get": {
         "tags": [
@@ -6256,6 +6764,32 @@
         }
       }
     },
+    "/api/system/tenants/{id}/export-data": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "导出指定租户的全部数据（JSON 附件下载）。",
+        "operationId": "export_tenant_data",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "租户 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON 数据包下载（zcadmin-tenant-export-v1）：format、exportedAt、tenant、tableCounts、tables、files；总行数上限 200000"
+          }
+        }
+      }
+    },
     "/api/system/tenants/{id}/quota": {
       "put": {
         "tags": [
@@ -6532,6 +7066,28 @@
         ],
         "summary": "导入用户：行级保存点隔离约束失败，成功行最终一次提交；预校验不写用户数据。",
         "operationId": "import_users",
+        "parameters": [
+          {
+            "name": "dryRun",
+            "in": "query",
+            "description": "仅预检，默认 false",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "取首个带文件名的文件字段，建议使用 file，上传 xlsx，请求体上限 10 MiB、最多 500 行",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "导入结果",
@@ -8322,6 +8878,13 @@
                 "format": "uuid",
                 "description": "customer_id（列表展示）"
               },
+              "customerName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
+              },
               "name": {
                 "type": "string",
                 "description": "name（列表展示）"
@@ -8468,6 +9031,13 @@
                 "type": "string",
                 "format": "uuid",
                 "description": "customer_id（列表展示）"
+              },
+              "customerName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
               },
               "opportunityId": {
                 "type": [
@@ -9360,6 +9930,43 @@
           }
         }
       },
+      "ApiResponse_KeyVersionsVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "密钥版本态势总览。",
+            "required": [
+              "currentVersion",
+              "versions",
+              "converged"
+            ],
+            "properties": {
+              "currentVersion": {
+                "type": "integer",
+                "format": "int32",
+                "description": "当前主密钥版本。",
+                "minimum": 0
+              },
+              "versions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/KeyVersionVo"
+                },
+                "description": "各列版本分布；全部迁移到当前版本（且无明文）前禁止下线旧 KEK。"
+              },
+              "converged": {
+                "type": "boolean",
+                "description": "是否所有已登记列均已收敛到当前版本。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_LoginPolicyVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -9896,6 +10503,13 @@
                 "format": "uuid",
                 "description": "customer_id（列表展示）"
               },
+              "customerName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
+              },
               "name": {
                 "type": "string",
                 "description": "name（列表展示）"
@@ -9950,6 +10564,13 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。"
+              },
+              "isStuck": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "看板分列查询按最近一次变更计算是否超过 14 天。"
               }
             }
           }
@@ -10483,6 +11104,13 @@
                       "format": "uuid",
                       "description": "customer_id（列表展示）"
                     },
+                    "customerName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
+                    },
                     "name": {
                       "type": "string",
                       "description": "name（列表展示）"
@@ -10584,6 +11212,13 @@
                       "type": "string",
                       "format": "uuid",
                       "description": "customer_id（列表展示）"
+                    },
+                    "customerName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
                     },
                     "opportunityId": {
                       "type": [
@@ -11190,6 +11825,13 @@
                       "format": "uuid",
                       "description": "customer_id（列表展示）"
                     },
+                    "customerName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
+                    },
                     "name": {
                       "type": "string",
                       "description": "name（列表展示）"
@@ -11244,6 +11886,13 @@
                       "type": "integer",
                       "format": "int64",
                       "description": "乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。"
+                    },
+                    "isStuck": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "看板分列查询按最近一次变更计算是否超过 14 天。"
                     }
                   }
                 },
@@ -11295,6 +11944,13 @@
                       "type": "string",
                       "format": "uuid",
                       "description": "contract_id（列表展示）"
+                    },
+                    "contractName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
                     },
                     "paymentNo": {
                       "type": "string",
@@ -11660,7 +12316,8 @@
                     "createdBy",
                     "createdAt",
                     "version",
-                    "totalSteps"
+                    "totalSteps",
+                    "availableActions"
                   ],
                   "properties": {
                     "id": {
@@ -11775,6 +12432,13 @@
                         "null"
                       ],
                       "description": "终审处理人显示名（列表/详情查询补全）。"
+                    },
+                    "availableActions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "列表与详情的可用动作提示，写请求仍须在事务中重新判定。"
                     }
                   }
                 },
@@ -11866,6 +12530,13 @@
                 "type": "string",
                 "format": "uuid",
                 "description": "contract_id（列表展示）"
+              },
+              "contractName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
               },
               "paymentNo": {
                 "type": "string",
@@ -12361,6 +13032,18 @@
                 "description": "验证时刻（UTC）。"
               }
             }
+          }
+        }
+      },
+      "ApiResponse_String": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "string"
           }
         }
       },
@@ -13178,6 +13861,13 @@
                   "format": "uuid",
                   "description": "customer_id（列表展示）"
                 },
+                "customerName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
+                },
                 "name": {
                   "type": "string",
                   "description": "name（列表展示）"
@@ -13264,6 +13954,13 @@
                   "type": "string",
                   "format": "uuid",
                   "description": "customer_id（列表展示）"
+                },
+                "customerName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
                 },
                 "opportunityId": {
                   "type": [
@@ -13909,6 +14606,13 @@
                   "format": "uuid",
                   "description": "customer_id（列表展示）"
                 },
+                "customerName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
+                },
                 "name": {
                   "type": "string",
                   "description": "name（列表展示）"
@@ -13963,6 +14667,13 @@
                   "type": "integer",
                   "format": "int64",
                   "description": "乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。"
+                },
+                "isStuck": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "看板分列查询按最近一次变更计算是否超过 14 天。"
                 }
               }
             }
@@ -14679,7 +15390,8 @@
                 "name",
                 "customerName",
                 "stage",
-                "daysInStage"
+                "daysInStage",
+                "total"
               ],
               "properties": {
                 "opportunityId": {
@@ -14711,6 +15423,11 @@
                   "type": "number",
                   "format": "double",
                   "description": "在当前阶段停留天数。"
+                },
+                "total": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "全部符合条件的可见记录数，不受展示上限影响。"
                 }
               }
             }
@@ -14736,6 +15453,36 @@
                 "actionPattern": {
                   "type": "string",
                   "description": "动作模式。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_SystemDocument": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "一份可在后台检索的 Markdown 文档；不包含服务器绝对路径。",
+              "required": [
+                "path",
+                "content"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "相对 docs 根目录的唯一文档路径。"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "Markdown 正文，客户端不得作为原始 HTML 执行。"
                 }
               }
             }
@@ -15155,7 +15902,8 @@
               "createdBy",
               "createdAt",
               "version",
-              "totalSteps"
+              "totalSteps",
+              "availableActions"
             ],
             "properties": {
               "id": {
@@ -15270,6 +16018,13 @@
                   "null"
                 ],
                 "description": "终审处理人显示名（列表/详情查询补全）。"
+              },
+              "availableActions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "列表与详情的可用动作提示，写请求仍须在事务中重新判定。"
               }
             }
           }
@@ -15319,6 +16074,31 @@
                 "description": "已撤回数。"
               }
             }
+          }
+        }
+      },
+      "ApiResponse_bool": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ApiResponse_i64": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -16275,6 +17055,13 @@
             "format": "uuid",
             "description": "customer_id（列表展示）"
           },
+          "customerName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
+          },
           "name": {
             "type": "string",
             "description": "name（列表展示）"
@@ -16403,6 +17190,13 @@
             "type": "string",
             "format": "uuid",
             "description": "customer_id（列表展示）"
+          },
+          "customerName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
           },
           "opportunityId": {
             "type": [
@@ -18314,6 +19108,63 @@
           }
         }
       },
+      "KeyVersionVo": {
+        "type": "object",
+        "description": "单列的密文版本分布（KEK 轮换态势）。",
+        "required": [
+          "table",
+          "column",
+          "version",
+          "count"
+        ],
+        "properties": {
+          "table": {
+            "type": "string",
+            "description": "表名（内部常量）。"
+          },
+          "column": {
+            "type": "string",
+            "description": "列名（内部常量）。"
+          },
+          "version": {
+            "type": "string",
+            "description": "密文版本前缀（如 `v1`）；`plain` 表示遗留明文。"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前租户下的行数。"
+          }
+        }
+      },
+      "KeyVersionsVo": {
+        "type": "object",
+        "description": "密钥版本态势总览。",
+        "required": [
+          "currentVersion",
+          "versions",
+          "converged"
+        ],
+        "properties": {
+          "currentVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前主密钥版本。",
+            "minimum": 0
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeyVersionVo"
+            },
+            "description": "各列版本分布；全部迁移到当前版本（且无明文）前禁止下线旧 KEK。"
+          },
+          "converged": {
+            "type": "boolean",
+            "description": "是否所有已登记列均已收敛到当前版本。"
+          }
+        }
+      },
       "LoginDayStat": {
         "type": "object",
         "description": "登录风控按天统计。",
@@ -18972,6 +19823,13 @@
             "format": "uuid",
             "description": "customer_id（列表展示）"
           },
+          "customerName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
+          },
           "name": {
             "type": "string",
             "description": "name（列表展示）"
@@ -19026,6 +19884,13 @@
             "type": "integer",
             "format": "int64",
             "description": "乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。"
+          },
+          "isStuck": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "看板分列查询按最近一次变更计算是否超过 14 天。"
           }
         }
       },
@@ -19367,6 +20232,13 @@
             "type": "string",
             "format": "uuid",
             "description": "contract_id（列表展示）"
+          },
+          "contractName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。"
           },
           "paymentNo": {
             "type": "string",
@@ -19745,6 +20617,40 @@
             "type": "integer",
             "format": "int64",
             "description": "未收（分）。"
+          }
+        }
+      },
+      "Reorder": {
+        "type": "object",
+        "description": "同级排序，根菜单的 parentId 为 null。",
+        "required": [
+          "expectedIds",
+          "orderedIds"
+        ],
+        "properties": {
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "同级菜单的父节点。"
+          },
+          "expectedIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "客户端打开页面时的顺序，避免覆盖并行修改。"
+          },
+          "orderedIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "调整后的完整顺序。"
           }
         }
       },
@@ -20835,7 +21741,8 @@
           "name",
           "customerName",
           "stage",
-          "daysInStage"
+          "daysInStage",
+          "total"
         ],
         "properties": {
           "opportunityId": {
@@ -20867,6 +21774,11 @@
             "type": "number",
             "format": "double",
             "description": "在当前阶段停留天数。"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全部符合条件的可见记录数，不受展示上限影响。"
           }
         }
       },
@@ -20972,6 +21884,24 @@
           "actionPattern": {
             "type": "string",
             "description": "动作模式。"
+          }
+        }
+      },
+      "SystemDocument": {
+        "type": "object",
+        "description": "一份可在后台检索的 Markdown 文档；不包含服务器绝对路径。",
+        "required": [
+          "path",
+          "content"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "相对 docs 根目录的唯一文档路径。"
+          },
+          "content": {
+            "type": "string",
+            "description": "Markdown 正文，客户端不得作为原始 HTML 执行。"
           }
         }
       },
@@ -21695,6 +22625,36 @@
             "type": "number",
             "format": "double",
             "description": "全局峰值响应耗时（毫秒）。"
+          }
+        }
+      },
+      "TransferCustomersRequest": {
+        "type": "object",
+        "description": "负责人转移请求。",
+        "required": [
+          "customerIds",
+          "toUserId"
+        ],
+        "properties": {
+          "customerIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "客户 id 列表（1~200）。"
+          },
+          "toUserId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "目标负责人用户 id。"
+          },
+          "cascadeOpportunities": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否级联转移未终态（非 won/lost）商机负责人。"
           }
         }
       },
@@ -22476,6 +23436,19 @@
           }
         }
       },
+      "Visibility": {
+        "type": "object",
+        "description": "仅切换菜单显示状态，不提交名称、排序或权限字段。",
+        "required": [
+          "visible"
+        ],
+        "properties": {
+          "visible": {
+            "type": "boolean",
+            "description": "是否可见。"
+          }
+        }
+      },
       "WebhookRequest": {
         "type": "object",
         "description": "更新 Webhook 请求。",
@@ -22551,7 +23524,8 @@
           "createdBy",
           "createdAt",
           "version",
-          "totalSteps"
+          "totalSteps",
+          "availableActions"
         ],
         "properties": {
           "id": {
@@ -22666,6 +23640,13 @@
               "null"
             ],
             "description": "终审处理人显示名（列表/详情查询补全）。"
+          },
+          "availableActions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "列表与详情的可用动作提示，写请求仍须在事务中重新判定。"
           }
         }
       },

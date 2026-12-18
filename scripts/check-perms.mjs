@@ -194,6 +194,8 @@ for (const { dir, kind } of groups) {
       // axum 提取器形状是按值 `user: CurrentUser`；`&CurrentUser` 是审计/校验等
       // 内部 helper 的引用参数，不是 HTTP handler，不该纳入权限门禁。
       if (!/\b\w+\s*:\s*CurrentUser\b/.test(args)) continue;
+      // 平台专属接口必须传播 require_platform 的失败，不能仅调用后丢弃结果。
+      if (/^\s*require_platform\(&user\)\?;/m.test(body)) continue;
       if (body.includes('require_perm') || body.includes('perm::require') || body.includes('has_permission')) continue;
       if (kind === 'plugin' && pluginAllow.has(name)) continue;
       if (kind === 'kernel' && kernelAllow.has(`${rel}::${name}`)) continue;

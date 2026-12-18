@@ -20,6 +20,7 @@ use crate::opportunity_types::*;
         ("page" = Option<u64>, Query, description = "页码"),
         ("size" = Option<u64>, Query, description = "每页条数"),
         ("keyword" = Option<String>, Query, description = "商机名称模糊匹配"),
+        ("stage" = Option<String>, Query, description = "仅此商机阶段"),
         ("customerId" = Option<Uuid>, Query, description = "所属客户")
     ),
     responses((status = 200, description = "分页列表", body = ApiResponse<Page<OpportunityVo>>))
@@ -37,13 +38,25 @@ pub async fn list(
         .map(|s| format!("%{}%", s.trim()))
         .filter(|s| s != "%%");
 
-    let sql = r#"
-        SELECT t.id, t.customer_id, t.name, t.amount_cents, t.stage, t.expected_close, t.owner_id, t.dept_id, t.created_at, t.updated_at, t.version
+    // 仅投影可查看的关联名称，LEFT JOIN 不改变主列表的行数及分页口径。
+    let related = kernel::scope::condition("r", "$5", "$6", "$7");
+    let allowed = user.has_permission(crate::perm::CUSTOMER_GET);
+    let sql = format!(
+        r#"
+        SELECT t.id, t.customer_id, t.name, t.amount_cents, t.stage, t.expected_close, t.owner_id, t.dept_id, t.created_at, t.updated_at, t.version,
+               r.name AS customer_name,
+               CASE WHEN $9::text IS NOT NULL AND t.stage NOT IN ('won','lost') THEN
+                 (SELECT h.changed_at < now() - interval '14 days' FROM crm.opportunity_stage_history h
+                  WHERE h.tenant_id=t.tenant_id AND h.opportunity_id=t.id ORDER BY h.changed_at DESC,h.id DESC LIMIT 1)
+               END AS is_stuck
         FROM crm.opportunity t
+        LEFT JOIN crm.customer r ON {allowed} AND r.id=t.customer_id AND r.tenant_id=t.tenant_id
+            AND r.deleted_at IS NULL {related}
         WHERE t.deleted_at IS NULL
           AND t.tenant_id = $2
           AND ($1::text IS NULL OR t.name ILIKE $1)
           AND ($8::uuid IS NULL OR t.customer_id = $8)
+          AND ($9::text IS NULL OR t.stage = $9)
           
           AND (
                 $5 LIKE '%all%'
@@ -68,9 +81,10 @@ OR ($5 LIKE '%child%' AND t.dept_id IN (
 
         ORDER BY t.created_at DESC, t.id
         LIMIT $3 OFFSET $4
-    "#;
+    "#
+    );
 
-    let rows = sqlx::query_as::<_, OpportunityVo>(sql)
+    let rows = sqlx::query_as::<_, OpportunityVo>(&sql)
         .bind(keyword.as_deref())
         .bind(user.tenant_id)
         .bind(q.page.limit())
@@ -79,6 +93,7 @@ OR ($5 LIKE '%child%' AND t.dept_id IN (
         .bind(user.user_id)
         .bind(user.dept_id)
         .bind(q.customer_id)
+        .bind(q.stage.as_deref())
         .fetch_all(&mut *tx)
         .await?;
 
@@ -89,6 +104,7 @@ OR ($5 LIKE '%child%' AND t.dept_id IN (
           AND t.tenant_id = $2
           AND ($1::text IS NULL OR t.name ILIKE $1)
           AND ($6::uuid IS NULL OR t.customer_id = $6)
+          AND ($7::text IS NULL OR t.stage = $7)
           
           AND (
                 $3 LIKE '%all%'
@@ -119,6 +135,7 @@ OR ($3 LIKE '%child%' AND t.dept_id IN (
     .bind(user.user_id)
     .bind(user.dept_id)
     .bind(q.customer_id)
+    .bind(q.stage.as_deref())
     .fetch_one(&mut *tx)
     .await?;
 

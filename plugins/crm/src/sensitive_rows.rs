@@ -62,6 +62,9 @@ pub struct ContactRow {
     pub id: Uuid,
     /// 客户 id。
     pub customer_id: Uuid,
+    /// 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。
+    #[sqlx(default)]
+    pub customer_name: Option<String>,
     /// 姓名。
     pub name: String,
     /// 明文电话遗留列。
@@ -146,6 +149,7 @@ pub fn contact_from_row(
         ContactVo {
             id: row.id,
             customer_id: row.customer_id,
+            customer_name: row.customer_name,
             name: row.name,
             phone,
             email,

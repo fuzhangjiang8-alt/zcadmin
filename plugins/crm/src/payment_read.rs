@@ -15,6 +15,9 @@ use crate::payment_types::*;
     path = "/api/crm/payments",
     tag = "crm",
     params(
+        ("keyword" = Option<String>, Query, description = "搜索关键词"),
+        ("paidFrom" = Option<String>, Query, description = "回款日期起（含），YYYY-MM-DD"),
+        ("paidTo" = Option<String>, Query, description = "回款日期止（含），YYYY-MM-DD"),
         ("page" = Option<u64>, Query, description = "页码"),
         ("size" = Option<u64>, Query, description = "每页条数")
     ),
@@ -33,9 +36,16 @@ pub async fn list(
         .map(|s| format!("%{}%", s.trim()))
         .filter(|s| s != "%%");
 
-    let sql = r#"
-        SELECT t.id, t.contract_id, t.payment_no, t.amount_cents, t.paid_at, t.method, t.owner_id, t.dept_id, t.created_at, t.updated_at
+    // 仅投影可查看的关联名称，LEFT JOIN 不改变主列表的行数及分页口径。
+    let related = kernel::scope::condition("r", "$5", "$6", "$7");
+    let allowed = user.has_permission(crate::perm::CONTRACT_LIST);
+    let sql = format!(
+        r#"
+        SELECT t.id, t.contract_id, t.payment_no, t.amount_cents, t.paid_at, t.method, t.owner_id, t.dept_id, t.created_at, t.updated_at,
+               r.contract_no || ' · ' || r.name AS contract_name
         FROM crm.payment t
+        LEFT JOIN crm.contract r ON {allowed} AND r.id=t.contract_id AND r.tenant_id=t.tenant_id
+            AND r.deleted_at IS NULL {related}
         WHERE t.deleted_at IS NULL
           AND t.tenant_id = $2
           AND ($1::text IS NULL OR t.payment_no ILIKE $1)
@@ -65,9 +75,10 @@ OR ($5 LIKE '%child%' AND t.dept_id IN (
 
         ORDER BY t.created_at DESC, t.id
         LIMIT $3 OFFSET $4
-    "#;
+    "#
+    );
 
-    let rows = sqlx::query_as::<_, PaymentVo>(sql)
+    let rows = sqlx::query_as::<_, PaymentVo>(&sql)
         .bind(keyword.as_deref())
         .bind(user.tenant_id)
         .bind(q.page.limit())

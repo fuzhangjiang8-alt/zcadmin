@@ -18,6 +18,9 @@ pub struct ContactVo {
     pub id: Uuid,
     /// customer_id（列表展示）
     pub customer_id: Uuid,
+    /// 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。
+    #[sqlx(default)]
+    pub customer_name: Option<String>,
     /// name（列表展示）
     pub name: String,
     /// phone（列表展示）

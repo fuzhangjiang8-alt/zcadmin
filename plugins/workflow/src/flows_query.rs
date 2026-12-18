@@ -176,7 +176,7 @@ pub async fn list_request_steps(
     let visible: bool = sqlx::query_scalar(&format!(
         "SELECT EXISTS(SELECT 1 FROM workflow.workflow_request w \
              WHERE w.id = $1 AND w.tenant_id = $2 AND w.deleted_at IS NULL {})",
-        crate::api::scope_sql("$3", "$4", "$5")
+        crate::api::visible_sql("$3", "$4", "$5")
     ))
     .bind(id)
     .bind(user.tenant_id)

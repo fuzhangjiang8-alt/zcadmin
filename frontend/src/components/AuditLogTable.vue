@@ -7,32 +7,35 @@
         allow-clear
         :placeholder="t('audit.resourcePlaceholder')"
         style="width: 160px"
-        @change="reload"
       />
       <a-select
         v-model:value="action"
         :options="actionOptions"
-        show-search
+        show-search option-filter-prop="label"
         allow-clear
         :placeholder="t('audit.actionPlaceholder')"
         style="width: 240px"
-        @change="reload"
       />
       <a-range-picker
-        v-model:value="timeRange"
+        v-model:value="timeRange" value-format="YYYY-MM-DD HH:mm:ss"
         show-time
         allow-clear
         style="width: 340px"
-        @change="reload"
       />
-      <a-input v-model:value="ipFilter" allow-clear :placeholder="t('audit.ipPlaceholder')" style="width: 140px" @press-enter="reload" />
-      <a-input v-model:value="uaFilter" allow-clear :placeholder="t('audit.uaPlaceholder')" style="width: 180px" @press-enter="reload" />
+      <a-input v-model:value="ipFilter" allow-clear :placeholder="t('audit.ipPlaceholder')" style="width: 140px" @press-enter="applyFilters" />
+      <a-input v-model:value="uaFilter" allow-clear :placeholder="t('audit.uaPlaceholder')" style="width: 180px" @press-enter="applyFilters" />
+      <SystemListTools :state="tools" :columns="columns" :loading="loading" :failed="query.isError.value"
+        :stale="!!query.data.value" :total="query.data.value?.page.total" @refresh="reload" />
     </template>
 
     <template #actions>
       <slot name="actions" />
     </template>
 
+    <a-alert v-if="actionsQuery.isError.value || statsQuery.isError.value || alertsQuery.isError.value"
+      type="warning" show-icon :message="t('systemUi.auditExtras')">
+      <template #action><a-button @click="loadExtras">{{ t('common.refresh') }}</a-button></template>
+    </a-alert>
     <AuditStatsBar v-if="stats" :stats="stats" :alert-stats="alertStats" :delivery-stats="deliveryStats" />
 
     <a-alert v-for="al in alerts" :key="al.id" type="warning" show-icon style="margin-bottom: 8px">
@@ -53,7 +56,7 @@
 
     <a-table
       v-bind="TABLE_PROPS"
-      :columns="columns"
+      :columns="columns.filter(col => !tools.hidden.includes(col.key))" :size="tools.compact ? 'small' : 'middle'"
       :data-source="logs"
       :loading="loading"
       row-key="id"
@@ -66,6 +69,9 @@
       }"
       @change="onTableChange"
     >
+      <template #emptyText>
+        <span v-if="!loading && !query.isError.value">{{ t(tools.filtered ? 'systemUi.notFound' : 'systemUi.noData') }}</span>
+      </template>
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'result'">
           <a-tag :color="record.result === 'success' ? 'green' : 'red'">
@@ -83,7 +89,7 @@
         </template>
         <template v-else-if="column.key === 'detail'">
           <span class="detail">{{ compact(record.detail) }}</span>
-          <a class="detail-link" @click="emit('detail', record)">{{ t('audit.detail') }}</a>
+          <a-button type="link" size="small" class="detail-link" @click="emit('detail', record)">{{ t('audit.detail') }}</a-button>
         </template>
       </template>
     </a-table>
@@ -99,11 +105,12 @@
 // =============================================================================
 
 import { computed, ref, watch } from 'vue';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { TablePaginationConfig } from 'ant-design-vue';
-import type { Dayjs } from 'dayjs';
+import SystemListTools from '../features/system/SystemListTools.vue';
+import { useSystemList, useValidPage } from '../features/system/useSystemList';
 import { ApiError, http } from '../api/client';
 import { PERMS } from '../permissions';
 import PageCard from './layout/PageCard.vue';
@@ -122,23 +129,18 @@ const { t } = useI18n();
 /** 动作码 → 可读标签（未收录回落原码；原码保留在 tooltip / title 中）。 */
 const { label, resourceLabel, fieldLabels } = useAuditActionLabel();
 const queryClient = useQueryClient();
-const page = ref(1);
-const size = ref(20);
 const action = ref<string | undefined>(undefined);
 const resourceType = ref<string | undefined>(undefined);
 const ipFilter = ref('');
 const uaFilter = ref('');
-const timeRange = ref<[Dayjs, Dayjs] | null>(null);
-
-// 只有点「查询」或选择筛选项时才把当前条件写入 applied，
-// 避免 IP/UA 输入过程中每个字符都发请求。
-const applied = ref({
-  action: undefined as string | undefined,
-  resourceType: undefined as string | undefined,
-  ip: '',
-  ua: '',
-  from: '',
-  to: '',
+// 界面只记本地日期字符串；提交时沿用原来的 UTC ISO 时间契约。
+const timeRange = ref<[string, string] | null>(null);
+const { tools, page, size } = useSystemList('AuditLogs', { action, resourceType, ipFilter, uaFilter, timeRange });
+const applied = ref(filters());
+watch([action, resourceType, timeRange], applyFilters);
+watch([ipFilter, uaFilter], (_, __, cleanup) => {
+  const timer = window.setTimeout(applyFilters, 400);
+  cleanup(() => window.clearTimeout(timer));
 });
 
 const query = useQuery({
@@ -153,16 +155,13 @@ const query = useQuery({
     if (applied.value.resourceType) params.set('resourceType', applied.value.resourceType);
     return http.get<PageResult<AuditLogVo>>(`/api/system/audit-logs?${params.toString()}`, signal);
   },
-  placeholderData: keepPreviousData,
 });
 
 const logs = computed(() => query.data.value?.data ?? []);
 const total = computed(() => query.data.value?.page.total ?? 0);
 const loading = computed(() => query.isFetching.value);
 
-watch(query.error, (error) => {
-  if (error) message.error(error instanceof ApiError ? error.message : t('audit.loadFailed'));
-});
+useValidPage(page, size, () => query.data.value?.page.total);
 
 const actionsQuery = useQuery({
   queryKey: ['audit-actions'],
@@ -227,17 +226,31 @@ function compact(detail: Record<string, unknown> | null): string {
   return summarizeDetail(detail, fieldLabels.value);
 }
 
-function reload(): void {
-  applied.value = {
-    action: action.value,
-    resourceType: resourceType.value,
-    ip: ipFilter.value.trim(),
-    ua: uaFilter.value.trim(),
-    from: timeRange.value ? timeRange.value[0].toISOString() : '',
-    to: timeRange.value ? timeRange.value[1].toISOString() : '',
-  };
+// 日期选择器显示本地时间，接口筛选边界统一为 UTC。
+function utc(value?: string) {
+  return value ? new Date(value.replace(' ', 'T')).toISOString() : '';
 }
-
+/** 只保存可序列化条件，日志、告警、统计各自独立刷新。 */
+function filters() {
+  return { action: action.value, resourceType: resourceType.value, ip: ipFilter.value.trim(), ua: uaFilter.value.trim(),
+    from: utc(timeRange.value?.[0]), to: utc(timeRange.value?.[1]) };
+}
+function applyFilters() {
+  const next = filters();
+  if (JSON.stringify(next) === JSON.stringify(applied.value)) return;
+  page.value = 1;
+  applied.value = next;
+}
+function reload() {
+  const previous = applied.value;
+  applyFilters();
+  if (previous === applied.value) void query.refetch();
+}
+function loadExtras() {
+  void actionsQuery.refetch();
+  void alertsQuery.refetch();
+  loadStats();
+}
 function loadStats(): void {
   void statsQuery.refetch();
 }

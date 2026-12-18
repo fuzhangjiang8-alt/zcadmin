@@ -2,6 +2,7 @@
   <div class="page">
     <PageCard :title="t('crm.paymentsTitle')" :description="t('pages.crmPayments')">
       <template #actions>
+        <ListOptions v-model:hidden="hidden" :columns="columns" @reset="resetList" />
         <a-space>
           <a-upload :before-upload="onImport" :show-upload-list="false" accept=".xlsx">
             <a-button v-perm="PERMS.PAYMENT_ADD" :loading="importing">{{ t('crm.importBtn') }}</a-button>
@@ -27,7 +28,7 @@
       </template>
 
       <a-table v-bind="TABLE_PROPS"
-        :columns="columns"
+        :columns="columns.filter(col => !hidden.includes(col.key))"
         :data-source="rows"
         :loading="loading"
         row-key="id"
@@ -42,7 +43,7 @@
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'contract'">
-            <CrmEntityLink kind="contract" :id="record.contractId" />
+            <CrmEntityLink kind="contract" :label="record.contractName" :id="record.contractId" />
           </template>
           <template v-else-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
           <template v-else-if="column.key === 'paidAt'">{{ formatDateTime(record.paidAt) }}</template>
@@ -68,6 +69,9 @@
 </template>
 
 <script setup lang="ts">
+import ListOptions from '../../components/layout/ListOptions.vue';
+import { useListState } from '../../composables/useListState';
+import { refreshCrm } from './invalidate';
 import { PERMS } from '../../permissions';
 // =============================================================================
 // CRM 回款
@@ -106,12 +110,9 @@ const { t } = useI18n();
 /** 回款方式展示走字典，避免列表出现裸 value（transfer/cash…）。 */
 const { methodText } = usePaymentMethod();
 const queryClient = useQueryClient();
-const searchText = ref('');
-const keyword = ref('');
-const page = ref(1);
-const size = ref(20);
 const paidRange = ref<[string, string] | null>(null);
 
+const { page, size, keyword, searchText, hidden, resetList } = useListState('Payments', { paidRange });
 const query = useQuery({
   queryKey: computed(
     () => ['crm-payments', page.value, size.value, keyword.value, paidRange.value] as const,
@@ -145,12 +146,12 @@ function reload(): void {
 function applyFilter(): void {
   page.value = 1;
   keyword.value = searchText.value;
-  void queryClient.invalidateQueries({ queryKey: ['crm-payments'] });
+  void refreshCrm(queryClient, 'payment');
 }
 
 function onImport(file: File): boolean {
   void importFile(file).then((ok) => {
-    if (ok) void queryClient.invalidateQueries({ queryKey: ['crm-payments'] });
+    if (ok) void refreshCrm(queryClient, 'payment');
   });
   return false;
 }
@@ -190,7 +191,7 @@ const deleteMutation = useMutation({
   mutationFn: (id: string) => http.delete(`/api/crm/payments/${id}`),
   onSuccess: () => {
     message.success(t('crm.deleted'));
-    void queryClient.invalidateQueries({ queryKey: ['crm-payments'] });
+    void refreshCrm(queryClient, 'payment');
   },
   onError: (error) => {
     message.error(error instanceof ApiError ? error.message : t('crm.deleteFailed'));

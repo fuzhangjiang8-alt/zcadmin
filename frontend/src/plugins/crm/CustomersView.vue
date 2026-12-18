@@ -6,6 +6,7 @@
         <a-select v-model:value="industry" :options="industryOptions" :placeholder="t('crm.colIndustry')" allow-clear style="min-width: 140px" @change="onSearch" />
       </template>
       <template #actions>
+        <ListOptions v-model:hidden="hidden" :columns="columns" @reset="resetList" />
         <a-space>
           <a-input-search
             v-model:value="searchText"
@@ -30,7 +31,7 @@
       </template>
 
       <a-table v-bind="TABLE_PROPS"
-        :columns="columns"
+        :columns="columns.filter(col => !hidden.includes(col.key))"
         :data-source="customers"
         :loading="loading"
         row-key="id"
@@ -95,6 +96,10 @@
 </template>
 
 <script setup lang="ts">
+import ListOptions from '../../components/layout/ListOptions.vue';
+import { useListState } from '../../composables/useListState';
+import { refreshCrm } from './invalidate';
+import { hasPerm } from '../../stores/session';
 import { PERMS } from '../../permissions';
 // =============================================================================
 // 客户管理（CRM 插件）
@@ -137,13 +142,10 @@ import { useQueryAction } from '../../composables/useQueryAction';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
-const searchText = ref('');
-const keyword = ref('');
 const source = ref<string>();
 const industry = ref<string>();
-const page = ref(1);
-const size = ref(20);
 
+const { page, size, keyword, searchText, hidden, resetList } = useListState('Customers', { source, industry });
 const query = useQuery({
   queryKey: computed(() => ['crm-customers', page.value, size.value, keyword.value, source.value, industry.value] as const),
   queryFn: ({ signal }) => {
@@ -195,7 +197,7 @@ function reload(): void {
 function onSearch(): void {
   page.value = 1;
   keyword.value = searchText.value;
-  void queryClient.invalidateQueries({ queryKey: ['crm-customers'] });
+  void refreshCrm(queryClient, 'customer');
 }
 
 function onTableChange(pagination: TablePaginationConfig): void {
@@ -242,7 +244,7 @@ async function onImport(options: UploadRequestOption): Promise<void> {
     importResult.value = result;
     importOpen.value = true;
     options.onSuccess?.(result);
-    void queryClient.invalidateQueries({ queryKey: ['crm-customers'] });
+    void refreshCrm(queryClient, 'customer');
   } catch (error) {
     const err = error instanceof ApiError ? error : new ApiError('import.failed', t('crm.importFailed'), 0);
     message.error(err.message);
@@ -254,13 +256,13 @@ async function onImport(options: UploadRequestOption): Promise<void> {
 
 // ---- 新建 ----
 const createOpen = ref(false);
-useQueryAction('create', () => (createOpen.value = true));
+useQueryAction('create', () => (createOpen.value = hasPerm(PERMS.CUSTOMER_ADD)));
 
 const deleteMutation = useMutation({
   mutationFn: (id: string) => http.delete(`/api/crm/customers/${id}`),
   onSuccess: () => {
     message.success(t('crm.deleted'));
-    void queryClient.invalidateQueries({ queryKey: ['crm-customers'] });
+    void refreshCrm(queryClient, 'customer');
   },
   onError: (error) => {
     message.error(error instanceof ApiError ? error.message : t('crm.deleteFailed'));

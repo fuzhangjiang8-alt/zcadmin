@@ -39,7 +39,8 @@ const systemRoutes: PermRoute[] = [
     path: 'system/depts',
     name: 'system-depts',
     component: () => import('./views/DeptView.vue'),
-    // 无 system:dept:list 权限点（后端 GET /depts 为登录级参考数据）；增删改另有 DEPT_ADD/EDIT/DELETE 守卫。
+    // GET /depts 复用用户列表权限；部门增删改仍由独立权限控制。
+    meta: { perm: 'system:user:list' },
   },
   {
     path: 'system/audit',
@@ -111,6 +112,12 @@ const systemRoutes: PermRoute[] = [
     name: 'system-ops',
     component: () => import('./views/OpsMonitorView.vue'),
     meta: { perm: 'system:audit:list' },
+  },
+  {
+    path: 'system/documents',
+    name: 'system-documents',
+    component: () => import('./views/SystemDocumentsView.vue'),
+    meta: { perm: '*' },
   },
   {
     path: 'system/security',

@@ -80,15 +80,25 @@ SDK/UI分包仍是既定方向：复用现有公共入口和组件，在当前�
 
 ## 7. 工作流与验证
 
+### 必须同步的两份参考文档与系统文档目录
+
+- [数据库表文档](docs/数据库表文档.md)与[接口文档](docs/接口文档.md)是随代码交付的生成物。**每次修改代码后、交付前必须执行 `cargo xtask docs`**，检查两份参考文档、[文档目录](docs/文档目录.md)及 `contracts/openapi.json` 的差异，有变化随对应代码一起提交。不要手改生成物或只更新其中一份。开发时可常开 `cargo xtask docs --watch`，保存后自动同步，关闭监听不影响只读门禁。
+- 数据库结构改正向迁移，补齐表/列 COMMENT、约束、索引、RLS；接口同步路由、utoipa 注册、请求/响应类型、参数、权限及错误码。新增路由写法或非 OpenAPI 入口须同步 `scripts/reference/` 及回归测试，不能静默忽略。契约变化后在 frontend/ 执行 `npm run gen:api`。
+- 生成与检查需 Node、Rust、PostgreSQL 服务端工具（指定 `PG_BIN` 指向 bin，CI 用 18）。仅对可信迁移在临时单用户实例重放，禁止接入业务库或把真实凭据、行数据写入文档。生成失败必须说明阻塞，不得手填或跳过。流程和边界见 [07 §6](docs/07-AI原生开发与持续迭代.md#6-契约与数据库变更)。
+
+**系统文档发布边界**：`docs/` 内非隐藏的普通 `.md` 文件（含子目录）会编译进后台，仅平台超级管理员可读。新增、删除、移动或改标题后也要执行 `cargo xtask docs` 更新目录；发布时重新构建、重启后端。不得将真实凭据、生产数据或不适合随二进制发布的材料放入其中，不得将正文打包到前端公共资源。历史验收记录不能用作当前上线结论。
+
+### 验收步骤
+
 先给目标/边界/验收规格和最小文件计划，再小步实现/验证，最后复查领域规则、事务、权限、SQL性能和错误码；不一次生成20个文件后才验证。
 缺生成器可按现有分层手写；不能为遵守旧示例臆造TODO区、宏或公共API。
 
 ```bash
 # 仓库根目录；修改代码后必须执行，失败不能声称完成
-cargo xtask verify
+cargo xtask docs
+cargo xtask verify      # 第 7 步包含 cargo xtask docs --check，只读
 # 改接口/错误码/权限时
 cargo xtask check-perms
-cargo xtask openapi
 
 # frontend/ 下：按前端/契约改动执行
 npm run gen:api
@@ -96,7 +106,7 @@ npm test
 npm run build
 ```
 
-verify依次执行fmt、clippy、普通测试、依赖边界、RLS静态覆盖、权限/错误码检查、OpenAPI漂移比对与cargo-deny离线门禁（licenses/bans/sources）；不执行ignored真库、前端构建、契约生成或advisories联网拉库（CI执行全量）。build包含vue-tsc；Node内置测试不等于浏览器/E2E/覆盖率验收。
+verify依次执行fmt、clippy、普通测试、依赖边界、RLS静态覆盖、权限/错误码检查、OpenAPI、两份参考文档及目录漂移比对与cargo-deny离线门禁（licenses/bans/sources）；不执行ignored真库、前端构建、契约生成或advisories联网拉库（CI执行全量）。build包含vue-tsc；Node内置测试不等于浏览器/E2E/覆盖率验收。
 涉及事务/会话/文件/导入，补跑 `crates/kernel/tests/` 对应用例；sqlx::test需测试DATABASE_URL和建库权限。server集成测试会改指定库，必须用专用测试库，禁止指向生产。
 涉及RLS，按CI准备NOSUPERUSER/NOBYPASSRLS的表owner与普通角色并执行rls_enforced；静态门禁或超级用户测试不代替角色隔离。完整命令见 [07](docs/07-AI原生开发与持续迭代.md)。
 失败先区分环境、既有/并行问题与本次回归；仅修任务范围，最多3轮，仍失败报告命令、阶段和原因。禁止改断言、删/跳测试或自动格式化无关代码凑全绿。

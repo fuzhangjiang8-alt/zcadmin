@@ -2,6 +2,7 @@
   <div class="page">
     <PageCard :title="t('crm.contractsTitle')" :description="t('pages.crmContracts')">
       <template #actions>
+        <ListOptions v-model:hidden="hidden" :columns="columns" @reset="resetList" />
         <a-space>
           <a-upload :before-upload="onImport" :show-upload-list="false" accept=".xlsx">
             <a-button v-perm="PERMS.CONTRACT_ADD" :loading="importing">{{ t('crm.importBtn') }}</a-button>
@@ -21,7 +22,7 @@
       </template>
 
       <a-table v-bind="TABLE_PROPS"
-        :columns="columns"
+        :columns="columns.filter(col => !hidden.includes(col.key))"
         :data-source="rows"
         :loading="loading"
         row-key="id"
@@ -41,7 +42,7 @@
             </router-link>
           </template>
           <template v-else-if="column.key === 'customer'">
-            <CrmEntityLink kind="customer" :id="record.customerId" />
+            <CrmEntityLink kind="customer" :label="record.customerName" :id="record.customerId" />
           </template>
           <template v-else-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
           <template v-else-if="column.key === 'paid'">
@@ -73,6 +74,9 @@
 </template>
 
 <script setup lang="ts">
+import ListOptions from '../../components/layout/ListOptions.vue';
+import { useListState } from '../../composables/useListState';
+import { refreshCrm } from './invalidate';
 import { PERMS } from '../../permissions';
 // =============================================================================
 // CRM 合同
@@ -116,11 +120,8 @@ const statusOptions = computed(() => [
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
-const searchText = ref('');
-const keyword = ref('');
-const page = ref(1);
-const size = ref(20);
 
+const { page, size, keyword, searchText, hidden, resetList } = useListState('Contracts');
 const query = useQuery({
   queryKey: computed(() => ['crm-contracts', page.value, size.value, keyword.value] as const),
   queryFn: ({ signal }) => {
@@ -148,12 +149,12 @@ function reload(): void {
 function onSearch(): void {
   page.value = 1;
   keyword.value = searchText.value;
-  void queryClient.invalidateQueries({ queryKey: ['crm-contracts'] });
+  void refreshCrm(queryClient, 'contract');
 }
 
 function onImport(file: File): boolean {
   void importFile(file).then((ok) => {
-    if (ok) void queryClient.invalidateQueries({ queryKey: ['crm-contracts'] });
+    if (ok) void refreshCrm(queryClient, 'contract');
   });
   return false;
 }
@@ -199,7 +200,7 @@ const deleteMutation = useMutation({
   mutationFn: (id: string) => http.delete(`/api/crm/contracts/${id}`),
   onSuccess: () => {
     message.success(t('crm.deleted'));
-    void queryClient.invalidateQueries({ queryKey: ['crm-contracts'] });
+    void refreshCrm(queryClient, 'contract');
   },
   onError: (error) => {
     message.error(error instanceof ApiError ? error.message : t('crm.deleteFailed'));

@@ -69,6 +69,7 @@ pub fn routes() -> Router<AppState> {
         .merge(crate::system_org::router())
         .merge(crate::system_security::router())
         .merge(crate::security_center::router())
+        .merge(crate::system_documents::router())
         .merge(crate::outbox_api::router())
         .merge(crate::notify_api::router())
         .merge(crate::notify_channel_api::router())
@@ -262,7 +263,10 @@ async fn kernel_audit_role_depts(
         crate::system_audit_api::list_audit_logs,
         crate::system_audit_api::list_audit_actions,
         crate::system_audit_api::verify_audit_chain,
+        crate::system_documents::system_documents,
         crate::security_center::security_center,
+        crate::security_center::key_versions,
+        crate::tenant_export::export_tenant_data,
         crate::system_scope::scope_preview
     ),
     components(schemas(
@@ -278,7 +282,10 @@ async fn kernel_audit_role_depts(
         crate::system_audit_api::AuditLogVo,
         crate::system_audit_api::AuditQuery,
         crate::audit_chain::ChainVerification,
+        crate::system_documents::SystemDocument,
         crate::security_center::SecurityCenterVo,
+        crate::security_center::KeyVersionsVo,
+        crate::security_center::KeyVersionVo,
         crate::security_center::AdminWithoutMfaVo,
         crate::security_center::SecurityEventVo,
         crate::system_scope::ScopePreviewVo,

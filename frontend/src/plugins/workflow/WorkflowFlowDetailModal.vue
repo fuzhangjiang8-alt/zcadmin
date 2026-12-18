@@ -39,7 +39,10 @@
 
       <div class="flow-title">{{ t('workflow.flowProgressTitle') }}</div>
       <a-spin :spinning="isFetching">
-        <a-steps v-if="steps.length > 0" direction="vertical" size="small" :current="currentIndex">
+        <a-alert v-if="stepsQuery.isError.value || (!isFetching && request.totalSteps > 0 && !steps.length)" type="error" :message="t('common.loadError')">
+          <template #action><a-button @click="stepsQuery.refetch()">{{ t('common.refresh') }}</a-button></template>
+        </a-alert>
+        <a-steps v-else-if="steps.length > 0" direction="vertical" size="small" :current="currentIndex">
           <a-step
             v-for="(step, index) in steps"
             :key="step.id"
@@ -89,7 +92,7 @@
           </a-step>
         </a-steps>
 
-        <template v-else>
+        <template v-else-if="request.totalSteps === 0">
           <a-steps direction="vertical" size="small" :current="fallbackCurrent">
             <a-step
               :title="t('workflow.flowApplicantNode')"
@@ -110,9 +113,9 @@
 
 <script setup lang="ts">
 // 审批流程详情：时间顺序步骤视图与单级审批回退展示。
-import { computed, watch } from 'vue';
+import { computed } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
-import { message } from 'ant-design-vue';
+import { stepKey } from './queries';
 import { useI18n } from 'vue-i18n';
 import { http } from '../../api/client';
 import type { components } from '../../types/api';
@@ -126,16 +129,14 @@ const emit = defineEmits<{ close: [] }>();
 const { t } = useI18n();
 
 const stepsQuery = useQuery({
-  queryKey: computed(() => ['workflow-flow-steps', props.request?.id ?? ''] as const),
+  queryKey: computed(() => stepKey(props.request?.id ?? '')),
   queryFn: ({ signal }) =>
     http.get<RequestStepVo[]>(`/api/workflow/requests/${props.request?.id}/steps`, signal),
-  enabled: computed(() => props.request !== null),
+  enabled: computed(() => !!props.request?.totalSteps),
 });
 const steps = computed(() => stepsQuery.data.value ?? []);
 const isFetching = computed(() => stepsQuery.isFetching.value);
-watch(stepsQuery.error, (error) => {
-  if (error) message.error(t('workflow.actionFailed'));
-});
+
 const currentIndex = computed(() => {
   const idx = steps.value.findIndex((s) => s.status === 'pending');
   return idx >= 0 ? idx : steps.value.length;

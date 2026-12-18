@@ -1,93 +1,36 @@
 <template>
-  <a-modal
-    :open="open"
-    :title="t('users.postsTitle', { name: user?.username ?? '' })"
-    :confirm-loading="saving"
-    :ok-text="t('users.save')"
-    :cancel-text="t('users.cancel')"
-    @ok="save"
-    @update:open="emit('update:open', $event)"
-  >
-    <a-spin :spinning="loading">
-      <a-checkbox-group v-model:value="checkedIds" :options="options" class="post-group" />
-      <a-empty v-if="options.length === 0" :description="t('users.noPosts')" />
-    </a-spin>
+  <a-modal :open="open" :title="t('users.postsTitle', { name: user?.username ?? '' })" :footer="null"
+    :mask-closable="false" :closable="!saving" :keyboard="!saving" @cancel="emit('update:open', false)">
+    <a-alert v-if="query.isError.value" type="warning" :message="t('users.postsLoadFailed')">
+      <template #action><a-button @click="query.refetch()">{{ t('common.refresh') }}</a-button></template>
+    </a-alert>
+    <a-skeleton v-if="query.isLoading.value" active />
+    <AssignmentPicker v-if="open && user && query.data.value" :key="user.id" :endpoint="'/api/system/users/' + user.id + '/posts'"
+      :options="options" :empty-text="t('users.noPosts')" :success="t('users.postsSaved')"
+      id-field="postIds" :has-more="query.hasNextPage.value" :loading-more="query.isFetchingNextPage.value"
+      @more="query.fetchNextPage()" @saved="emit('saved')"
+      @saving="saving = $event" @close="emit('update:open', false)" />
   </a-modal>
 </template>
 
 <script setup lang="ts">
-// =============================================================================
-// 用户岗位分配
-//
-// 保存成功后 emit('saved')，由父页面刷新列表（列表里展示岗位名）。
-// =============================================================================
-
-import { computed, ref, watch } from 'vue';
-import { message } from 'ant-design-vue';
+// 用户岗位按需翻页，保留未加载页的已有绑定。
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { ApiError, http } from '../../api/client';
+import { useInfiniteQuery } from '@tanstack/vue-query';
+import { http } from '../../api/client';
+import AssignmentPicker from '../system/AssignmentPicker.vue';
 import type { PostVo, UserVo } from './types';
-
+import type { PageResult } from '../../types/page';
 const props = defineProps<{ open: boolean; user: UserVo | null }>();
-const emit = defineEmits<{
-  (e: 'update:open', v: boolean): void;
-  (e: 'saved'): void;
-}>();
-
+const emit = defineEmits<{ 'update:open': [value: boolean]; saved: [] }>();
 const { t } = useI18n();
-const loading = ref(false);
 const saving = ref(false);
-const posts = ref<PostVo[]>([]);
-const checkedIds = ref<string[]>([]);
-
-const options = computed(() => posts.value.map((p) => ({ label: p.name, value: p.id })));
-
-async function load(): Promise<void> {
-  if (!props.user) return;
-  loading.value = true;
-  try {
-    const [all, mine] = await Promise.all([
-      http.get<{ data: PostVo[] }>('/api/system/posts?page=1&size=200'),
-      http.get<string[]>(`/api/system/users/${props.user.id}/posts`),
-    ]);
-    posts.value = all.data;
-    checkedIds.value = mine;
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('users.postsLoadFailed'));
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function save(): Promise<void> {
-  if (!props.user) return;
-  saving.value = true;
-  try {
-    await http.put<string[]>(`/api/system/users/${props.user.id}/posts`, {
-      postIds: checkedIds.value,
-    });
-    message.success(t('users.postsSaved'));
-    emit('update:open', false);
-    emit('saved');
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('users.saveFailedShort'));
-  } finally {
-    saving.value = false;
-  }
-}
-
-watch(
-  () => props.open,
-  (open) => {
-    if (open) void load();
-  },
-);
+const query = useInfiniteQuery({
+  queryKey: ['posts', 'options'], initialPageParam: 1,
+  queryFn: ({ pageParam, signal }) => http.get<PageResult<PostVo>>('/api/system/posts?page=' + pageParam + '&size=200', signal),
+  getNextPageParam: last => last.page.hasNext ? last.page.page + 1 : undefined,
+  enabled: computed(() => props.open),
+});
+const options = computed(() => query.data.value?.pages.flatMap(page => page.data) ?? []);
 </script>
-
-<style scoped>
-.post-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-</style>

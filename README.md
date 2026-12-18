@@ -25,6 +25,8 @@ Windows 也可用 `powershell -ExecutionPolicy Bypass -File scripts/dev.ps1` 启
 
 | 需求 | 文档 |
 |---|---|
+| 系统文档 | [文档目录](docs/文档目录.md) · 平台超级管理员在「系统管理 → 系统文档」阅读，输入 `/` 检索 |
+| 表结构、字段、约束、接口及请求响应 | [数据库表文档](docs/数据库表文档.md) / [接口文档](docs/接口文档.md)（自动生成） |
 | 全局边界、NFR、决策 | [架构总览](docs/企业级管理后台-架构设计.md) |
 | 找代码、确认已实现/未实现 | [后端代码地图](docs/10-后端代码地图.md) |
 | 修改后端 / 前端 / 数据 | [01 后端](docs/01-后端架构.md) / [02 前端](docs/02-前端架构.md) / [03 数据](docs/03-数据架构.md) |
@@ -49,9 +51,10 @@ Windows 也可用 `powershell -ExecutionPolicy Bypass -File scripts/dev.ps1` 启
 ## 开发与验收
 
 ```bash
-cargo xtask verify       # fmt、clippy、普通测试、依赖边界、RLS 静态、权限/错误码
+cargo xtask docs         # 同步 OpenAPI、两份参考文档和文档目录；开发时可用 --watch
+cargo xtask verify       # 包含契约和文档只读检查，需本机 PostgreSQL 服务端工具
 cargo xtask check-perms  # 单独检查跨端权限及错误码
-cargo xtask openapi      # 更新 contracts/openapi.json
+cargo xtask docs --check # 单独检查契约和文档漂移
 
 # frontend/ 内
 npm run gen:api          # OpenAPI → TS，禁止手改生成物

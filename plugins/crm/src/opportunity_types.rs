@@ -18,6 +18,9 @@ pub struct OpportunityVo {
     pub id: Uuid,
     /// customer_id（列表展示）
     pub customer_id: Uuid,
+    /// 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。
+    #[sqlx(default)]
+    pub customer_name: Option<String>,
     /// name（列表展示）
     pub name: String,
     /// amount_cents（列表展示）
@@ -36,6 +39,9 @@ pub struct OpportunityVo {
     pub updated_at: Option<DateTime<Utc>>,
     /// 乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。
     pub version: i64,
+    /// 看板分列查询按最近一次变更计算是否超过 14 天。
+    #[sqlx(default)]
+    pub is_stuck: Option<bool>,
 }
 
 /// 创建请求。
@@ -81,6 +87,8 @@ pub struct OpportunityQuery {
     pub page: PageQuery,
     /// 关键字（模糊匹配可搜索字段）。
     pub keyword: Option<String>,
+    /// 看板按阶段独立分页，不指定时查询全部。
+    pub stage: Option<String>,
     /// 仅返回此客户下可见的商机。
     pub customer_id: Option<Uuid>,
 }

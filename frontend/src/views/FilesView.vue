@@ -9,8 +9,9 @@
           style="width: 220px"
           @search="onSearch"
         />
+        <SystemListTools :state="tools" :columns="columns" :loading="loading" :failed="query.isError.value"
+          :stale="!!query.data.value" :total="query.data.value?.page.total" @refresh="query.refetch()" />
       </template>
-
       <template #actions>
         <a-upload
           v-perm="PERMS.FILE_UPLOAD"
@@ -30,7 +31,7 @@
       />
 
       <a-table v-bind="TABLE_PROPS"
-        :columns="columns"
+        :columns="columns.filter(col => !tools.hidden.includes(col.key))" :size="tools.compact ? 'small' : 'middle'"
         :data-source="files"
         :loading="loading"
         row-key="id"
@@ -43,6 +44,9 @@
         }"
         @change="onTableChange"
       >
+        <template #emptyText>
+          <span v-if="!loading && !query.isError.value">{{ t(tools.filtered ? 'systemUi.notFound' : 'systemUi.noData') }}</span>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'size'">{{ formatSize(record.sizeBytes) }}</template>
           <template v-else-if="column.key === 'actions'">
@@ -62,6 +66,8 @@
 </template>
 
 <script setup lang="ts">
+import SystemListTools from '../features/system/SystemListTools.vue';
+import { useSystemList, useValidPage } from '../features/system/useSystemList';
 import { PERMS } from '../permissions';
 // =============================================================================
 // 文件管理
@@ -70,8 +76,8 @@ import { PERMS } from '../permissions';
 // 前端只需替换 upload() 的实现，其余不变。
 // =============================================================================
 
-import { computed, ref, watch } from 'vue';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { computed, ref } from 'vue';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { TablePaginationConfig } from 'ant-design-vue';
@@ -99,12 +105,9 @@ import type { PageResult } from '../types/page';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
-const page = ref(1);
-const size = ref(20);
-const searchText = ref('');
-const keyword = ref('');
 const uploading = ref(false);
 
+const { tools, page, size, keyword, searchText, onSearch } = useSystemList('Files');
 const query = useQuery({
   queryKey: computed(() => ['files', page.value, size.value, keyword.value] as const),
   queryFn: ({ signal }) => {
@@ -112,24 +115,15 @@ const query = useQuery({
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
     return http.get<PageResult<FileVo>>(`/api/system/files?${params.toString()}`, signal);
   },
-  placeholderData: keepPreviousData,
+  // 仅同条件翻页沿用旧行，切换筛选时不显示上次的操作对象。
+  placeholderData: (previous, previousQuery) => previousQuery?.queryKey[3] === keyword.value ? previous : undefined,
 });
-
-function onSearch(): void {
-  page.value = 1;
-  keyword.value = searchText.value;
-}
 
 const files = computed(() => query.data.value?.data ?? []);
 const total = computed(() => query.data.value?.page.total ?? 0);
 const loading = computed(() => query.isFetching.value);
 
-watch(query.error, (error) => {
-  if (error) {
-    message.error(error instanceof ApiError ? error.message : t('files.loadFailed'));
-  }
-});
-
+useValidPage(page, size, () => query.isPlaceholderData.value ? undefined : query.data.value?.page.total);
 const columns = computed(() => [
   { title: t('files.colName'), dataIndex: 'name', key: 'name' },
   { title: t('files.colType'), dataIndex: 'mime', key: 'mime', width: 220 },

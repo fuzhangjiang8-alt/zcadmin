@@ -23,26 +23,7 @@
         @click="onSelect"
         @open-change="onOpenChange"
       >
-        <template v-for="item in menus" :key="item.id">
-          <a-sub-menu v-if="item.children.length > 0" :key="item.id">
-            <template #icon>
-              <component :is="resolveMenuIcon(item.icon, item.path)" />
-            </template>
-            <template #title>{{ item.title }}</template>
-            <a-menu-item v-for="child in item.children" :key="child.path">
-              <template #icon>
-                <component :is="resolveMenuIcon(child.icon, child.path)" />
-              </template>
-              <span>{{ child.title }}</span>
-            </a-menu-item>
-          </a-sub-menu>
-          <a-menu-item v-else :key="item.path">
-            <template #icon>
-              <component :is="resolveMenuIcon(item.icon, item.path)" />
-            </template>
-            <span>{{ item.title }}</span>
-          </a-menu-item>
-        </template>
+        <MenuBranches :menus="menus" />
       </a-menu>
     </div>
   </a-layout-sider>
@@ -65,10 +46,11 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { resolveMenuIcon } from './menu-icons';
+import MenuBranches from './MenuBranches.vue';
 import { findMenuHit } from './menu';
 import type { MenuNode } from './menu';
 
+const emit = defineEmits<{ navigate: [] }>();
 const props = defineProps<{ menus: MenuNode[]; collapsed: boolean }>();
 
 /** 展开宽度：容纳 4 个汉字的二级菜单项 + 图标。 */
@@ -98,13 +80,13 @@ function revealActive(): void {
 }
 
 function onOpenChange(keys: string[]): void {
-  // 折叠态下由 antd 主动清空，这里只记录，不覆盖缓存
-  if (props.collapsed) return;
+  // 折叠时仍需让悬浮子菜单可以打开，但不覆盖折叠前的展开记录。
   openKeys.value = keys;
 }
 
 function onSelect({ key }: { key: string }): void {
   if (key.startsWith('/')) {
+    emit('navigate');
     void router.push(key);
   }
 }

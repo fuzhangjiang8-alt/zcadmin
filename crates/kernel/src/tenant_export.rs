@@ -36,7 +36,7 @@ pub(crate) fn router() -> Router<AppState> {
     path = "/api/system/tenants/{id}/export-data",
     tag = "system",
     params(("id" = Uuid, Path, description = "租户 ID")),
-    responses((status = 200, description = "JSON 数据包下载"))
+    responses((status = 200, description = "JSON 数据包下载（zcadmin-tenant-export-v1）：format、exportedAt、tenant、tableCounts、tables、files；总行数上限 200000"))
 )]
 async fn export_tenant_data(
     State(state): State<AppState>,
@@ -64,8 +64,9 @@ async fn export_tenant_data(
     // 行数上限预检（避免一次性吃内存）。
     let mut total: i64 = 0;
     let mut counts: std::collections::BTreeMap<String, i64> = Default::default();
+    // 预检与表游标共享只读快照，避免分页时记录移动导致重复和遗漏。
+    let mut tx = TenantTx::export_snapshot(&state.db, id).await?;
     {
-        let mut tx = TenantTx::begin_tenant(&state.db, id).await?;
         for table in &tables {
             let sql = format!("SELECT count(*) FROM {table} WHERE tenant_id = $1");
             let n: i64 = sqlx::query_scalar(&sql)
@@ -75,7 +76,6 @@ async fn export_tenant_data(
             total += n;
             counts.insert(table.clone(), n);
         }
-        tx.commit().await?;
     }
     if total > MAX_TOTAL_ROWS {
         return Err(AppError::Validation(format!(
@@ -95,7 +95,7 @@ async fn export_tenant_data(
     .await;
 
     let stream = crate::tenant_export_stream::build_stream(
-        state.db.clone(),
+        Some(tx),
         state.crypto.clone(),
         state.storage.clone(),
         id,

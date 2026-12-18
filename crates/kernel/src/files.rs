@@ -195,6 +195,7 @@ async fn persist_upload(
 #[utoipa::path(
     post,
     path = "/api/system/files/upload",
+    request_body(content = String, content_type = "multipart/form-data", description = "取首个带文件名的文件字段，建议使用 file"),
     tag = "system",
     responses((status = 200, description = "上传成功", body = ApiResponse<FileVo>))
 )]

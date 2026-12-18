@@ -1,6 +1,10 @@
 <template>
   <a-layout class="layout">
-    <AppSider :menus="menus" :collapsed="collapsed" />
+    <AppSider v-if="!narrow" :menus="menus" :collapsed="collapsed" />
+    <a-drawer v-else :open="!collapsed" placement="left" :closable="false" :width="232"
+      :body-style="{ padding: 0, background: 'var(--ad-sider-bg)' }" @close="collapsed = true">
+      <AppSider :menus="menus" :collapsed="false" @navigate="collapsed = true" />
+    </a-drawer>
 
     <a-layout class="main">
       <AppHeader
@@ -12,7 +16,10 @@
       />
 
       <a-layout-content class="content">
-        <div class="content-inner">
+        <a-alert v-if="menusQuery.isError.value" type="warning" show-icon :message="t('systemUi.navError')">
+          <template #action><a-button size="small" @click="menusQuery.refetch()">{{ t('common.refresh') }}</a-button></template>
+        </a-alert>
+        <div class="content-inner" :class="{ 'system-page': route.path.startsWith('/system/') }">
           <router-view />
         </div>
       </a-layout-content>
@@ -34,13 +41,15 @@
 //   - 退出必须等服务端撤销成功后才清理本地身份，失败保留当前页面，避免假退出。
 // =============================================================================
 
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useNarrow } from '../composables/useNarrow';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useQuery } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { ApiError, http } from '../api/client';
 import { clearSession, loadSession, useSession } from '../stores/session';
+import '../features/system/system-pages.css';
 import AppHeader from '../components/layout/AppHeader.vue';
 import AppSider from '../components/layout/AppSider.vue';
 import ChangePasswordModal from '../components/layout/ChangePasswordModal.vue';
@@ -52,19 +61,14 @@ const router = useRouter();
 const route = useRoute();
 const { currentUser } = useSession();
 
-// 窄屏（≤768px）默认折叠为图标栏：展开的 232px 侧栏在手机上会把内容区挤到 ~130px。
-// 视口跨越断点时自动切换；窄屏下切换路由后自动收起，避免展开的侧栏遮挡新页面。
-const narrowQuery = window.matchMedia('(max-width: 768px)');
-const collapsed = ref(narrowQuery.matches);
-function onViewportChange(event: MediaQueryListEvent): void {
-  collapsed.value = event.matches;
-}
-narrowQuery.addEventListener('change', onViewportChange);
-onBeforeUnmount(() => narrowQuery.removeEventListener('change', onViewportChange));
+// 窄屏导航改为抽屉，主内容不再永久让出图标栏宽度。
+const narrow = useNarrow();
+const collapsed = ref(narrow.value);
+watch(narrow, value => { collapsed.value = value; });
 watch(
   () => route.path,
   () => {
-    if (narrowQuery.matches) collapsed.value = true;
+    if (narrow.value) collapsed.value = true;
   },
 );
 const pwdOpen = ref(false);
@@ -85,9 +89,7 @@ const menusQuery = useQuery({
   queryFn: ({ signal }) => http.get<MenuNode[]>('/api/system/menus', signal),
 });
 const menus = computed(() => localizeMenuTree(menusQuery.data.value ?? [], t));
-watch(menusQuery.error, (error) => {
-  if (error) message.error(t('layout.menuLoadFailed'));
-});
+
 
 async function load(): Promise<void> {
   try {

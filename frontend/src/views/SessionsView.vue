@@ -9,8 +9,9 @@
           style="width: 260px"
           @search="onSearch"
         />
+        <SystemListTools :state="tools" :columns="columns" :loading="loading" :failed="sessionsQuery.isError.value"
+          :stale="!!sessionsQuery.data.value" :total="sessionsQuery.data.value?.length" @refresh="sessionsQuery.refetch()" />
       </template>
-
       <template #actions>
         <a-button
           v-if="selectedKeys.length > 0"
@@ -20,7 +21,6 @@
         >
           {{ t('sessions.revokeSelected', { n: selectedKeys.length }) }}
         </a-button>
-        <a-button :loading="loading" @click="load">{{ t('sessions.refresh') }}</a-button>
       </template>
 
       <a-alert
@@ -32,13 +32,16 @@
 
       <a-table
         v-bind="TABLE_PROPS"
-        :columns="columns"
+        :columns="columns.filter(col => !tools.hidden.includes(col.key))" :size="tools.compact ? 'small' : 'middle'"
         :data-source="rows"
         :loading="loading"
         row-key="id"
         :pagination="false"
         :row-selection="{ selectedRowKeys: selectedKeys, onChange: onSelectChange }"
       >
+        <template #emptyText>
+          <span v-if="!loading && !sessionsQuery.isError.value">{{ t(tools.filtered ? 'systemUi.notFound' : 'systemUi.noData') }}</span>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'createdAt'">{{ formatDateTime(record.createdAt) }}</template>
           <template v-else-if="column.key === 'expiresAt'">{{ formatDateTime(record.expiresAt) }}</template>
@@ -61,6 +64,8 @@
 </template>
 
 <script setup lang="ts">
+import SystemListTools from '../features/system/SystemListTools.vue';
+import { useSystemList } from '../features/system/useSystemList';
 // =============================================================================
 // 在线会话：检索、单个/批量强制下线
 //
@@ -95,12 +100,13 @@ interface SessionVo {
 const { t } = useI18n();
 const queryClient = useQueryClient();
 
-const searchText = ref('');
-const keyword = ref('');
 /** 批量下线选中的会话 id。 */
 const selectedKeys = ref<string[]>([]);
 const revoking = ref(false);
 
+const { tools, keyword, searchText, onSearch } = useSystemList('Sessions');
+// 翻页或改变筛选后不沿用旧页勾选。
+watch([keyword], () => { selectedKeys.value = []; });
 const sessionsQuery = useQuery({
   queryKey: computed(() => ['sessions', keyword.value]),
   queryFn: ({ signal }) => {
@@ -112,10 +118,6 @@ const sessionsQuery = useQuery({
 const rows = computed(() => sessionsQuery.data.value ?? []);
 const loading = computed(() => sessionsQuery.isFetching.value);
 
-watch(sessionsQuery.error, (error) => {
-  if (error) message.error(error instanceof ApiError ? error.message : t('sessions.loadFailed'));
-});
-
 const columns = computed(() => [
   { title: t('sessions.colUser'), dataIndex: 'username', key: 'username' },
   { title: t('sessions.colIp'), dataIndex: 'ip', key: 'ip', width: 140 },
@@ -124,10 +126,6 @@ const columns = computed(() => [
   { title: t('sessions.colExpires'), dataIndex: 'expiresAt', key: 'expiresAt', width: 190 },
   { title: t('sessions.colActions'), key: 'actions', width: 120, fixed: 'right' as const },
 ]);
-
-function load(): void {
-  void sessionsQuery.refetch();
-}
 
 const revokeMutation = useMutation({
   mutationFn: (id: string) => http.delete(`/api/system/sessions/${id}`),
@@ -142,11 +140,6 @@ const revokeMutation = useMutation({
 
 function revoke(record: SessionVo): void {
   revokeMutation.mutate(record.id);
-}
-
-function onSearch(): void {
-  keyword.value = searchText.value;
-  selectedKeys.value = [];
 }
 
 function onSelectChange(keys: (string | number)[]): void {

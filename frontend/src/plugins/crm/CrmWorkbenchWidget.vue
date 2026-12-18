@@ -1,11 +1,14 @@
 <template>
   <a-card :bordered="false" class="widget" :title="t('workbench.crmTitle')">
     <template #extra>
-      <router-link :to="{ name: 'crm-board' }">{{ t('workbench.openBoard') }}</router-link>
+      <router-link v-if="canList" :to="{ name: 'crm-board' }">{{ t('workbench.openBoard') }}</router-link>
     </template>
 
+    <a-alert v-if="summaryQuery.isError.value" type="warning" :message="t(summaryQuery.data.value ? 'common.staleData' : 'common.loadError')">
+      <template #action><a-button @click="summaryQuery.refetch()">{{ t('common.refresh') }}</a-button></template>
+    </a-alert>
     <a-skeleton v-if="summaryQuery.isLoading.value" active :paragraph="{ rows: 3 }" />
-    <template v-else>
+    <template v-else-if="summary">
       <div class="kpis">
         <div class="kpi">
           <div class="kpi-label">{{ t('workbench.monthSigned') }}</div>
@@ -28,10 +31,16 @@
         </div>
       </div>
 
-      <div class="section-title">
-        {{ t('workbench.stuckTitle', { n: stuck.length }) }}
+    </template>
+    <template v-if="canList">
+      <a-alert v-if="stuckQuery.isError.value" type="warning" :message="t(stuckQuery.data.value ? 'common.staleData' : 'common.loadError')">
+        <template #action><a-button @click="stuckQuery.refetch()">{{ t('common.refresh') }}</a-button></template>
+      </a-alert>
+      <a-skeleton v-if="stuckQuery.isLoading.value" active />
+      <div v-if="stuckQuery.data.value" class="section-title">
+        {{ t('workbench.stuckTitle', { n: stuck[0]?.total ?? 0 }) }}
       </div>
-      <a-empty v-if="stuck.length === 0" :image="simpleImage" :description="t('workbench.stuckEmpty')" />
+      <a-empty v-if="stuckQuery.isSuccess.value && stuck.length === 0" :image="simpleImage" :description="t('workbench.stuckEmpty')" />
       <ul v-else class="todo-list">
         <li v-for="item in stuck.slice(0, 5)" :key="item.opportunityId">
           <router-link :to="{ name: 'crm-opportunity-detail', params: { id: item.opportunityId } }">
@@ -58,6 +67,8 @@ import { computed } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useI18n } from 'vue-i18n';
 import { Empty } from 'ant-design-vue';
+import { hasPerm } from '../../stores/session';
+import { PERMS } from '../../permissions';
 import { http } from '../../api/client';
 import type { components } from '../../types/api';
 import { formatAmount, stageLabel } from './format';
@@ -75,7 +86,9 @@ const summaryQuery = useQuery({
   queryKey: ['workbench-crm-summary'],
   queryFn: ({ signal }) => http.get<DashboardSummary>('/api/crm/dashboard/summary', signal),
 });
+const canList = computed(() => hasPerm(PERMS.OPPORTUNITY_LIST));
 const stuckQuery = useQuery({
+  enabled: canList,
   queryKey: ['workbench-crm-stuck'],
   queryFn: ({ signal }) => http.get<StuckOpportunity[]>('/api/crm/opportunities/stuck?days=14', signal),
 });

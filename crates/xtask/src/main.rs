@@ -36,7 +36,7 @@ fn main() -> ExitCode {
             Some(path) => gen::generate(path, &workspace_root()),
             None => Err("用法: cargo xtask gen <schema.toml>".into()),
         },
-        "openapi" => openapi_cmd::openapi(),
+        "openapi" | "docs" => openapi_cmd::docs(&args[1..]),
         "new-plugin" => match args.get(1) {
             Some(id) => plugin_cmds::new_plugin(id),
             None => {
@@ -66,11 +66,13 @@ fn print_help() {
         r#"卓才智能 工程命令
 
   cargo xtask doctor              检查工具链、默认配置及数据库连接串
-  cargo xtask verify              验收：fmt + clippy + test + arch-check + RLS + 权限与错误码契约 + OpenAPI 漂移
+  cargo xtask verify              验收：fmt + clippy + test + arch-check + RLS + 权限与错误码契约 + 契约及文档漂移 + 依赖门禁
   cargo xtask arch-check          架构规则：内核不得依赖插件，插件之间不得互相引用
   cargo xtask check-perms         权限一致性：后端声明、前端按钮、权限码常量
   cargo xtask new-plugin <id>     生成插件骨架（后端 crate + 迁移 + 注册代码）
-  cargo xtask openapi             导出接口契约到 contracts/openapi.json
+  cargo xtask docs                同步 OpenAPI、数据库表文档、接口文档及目录（openapi 为别名）
+  cargo xtask docs --watch        监听后端源码和迁移，保存后自动同步
+  cargo xtask docs --check        只读检查契约、两份文档与目录
 "#
     );
 }

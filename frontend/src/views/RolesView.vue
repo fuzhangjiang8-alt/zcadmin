@@ -9,13 +9,20 @@
           style="width: 260px"
           @search="onSearch"
         />
+        <SystemListTools :state="tools" :columns="columns" :loading="loading" :failed="rolesQuery.isError.value"
+          :stale="!!rolesQuery.data.value" :total="rolesQuery.data.value?.length" @refresh="rolesQuery.refetch()" />
       </template>
-
       <template #actions>
         <a-button v-perm="PERMS.ROLE_ADD" type="primary" @click="openCreate">{{ t('roles.new') }}</a-button>
       </template>
 
-      <a-table v-bind="TABLE_PROPS" :columns="columns" :data-source="roles" :loading="loading" row-key="id" :pagination="pagination">
+      <a-alert v-if="permissionsQuery.isError.value" type="warning" :message="t('systemUi.roleError')">
+        <template #action><a-button @click="permissionsQuery.refetch()">{{ t('common.refresh') }}</a-button></template>
+      </a-alert>
+      <a-table v-bind="TABLE_PROPS" :columns="columns.filter(col => !tools.hidden.includes(col.key))" :size="tools.compact ? 'small' : 'middle'" :data-source="roles" :loading="loading" row-key="id" :pagination="pagination">
+        <template #emptyText>
+          <span v-if="!loading && !rolesQuery.isError.value">{{ t(tools.filtered ? 'systemUi.notFound' : 'systemUi.noData') }}</span>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'dataScope'">
             <a-tag :color="scopeColor(record.dataScope)">{{ scopeText(record.dataScope, t) }}</a-tag>
@@ -52,14 +59,18 @@
       </a-form>
     </a-modal>
 
-    <RoleScopeModal v-model:open="scopeOpen" :role="scopeRole" />
+    <RoleScopeModal v-if="scopeOpen" v-model:open="scopeOpen" :role="scopeRole" />
     <RoleGrantDrawer v-model:open="grantOpen" :role="grantRole" :permissions="permissions" />
-    <RoleDeptsModal v-model:open="deptOpen" :role="deptRole" />
+    <RoleDeptsModal v-if="deptOpen" v-model:open="deptOpen" :role="deptRole" />
   </div>
 </template>
 
 <script setup lang="ts">
+import SystemListTools from '../features/system/SystemListTools.vue';
+import { useSystemList, useValidPage } from '../features/system/useSystemList';
+import { useCreateEntry } from '../features/system/createEntry';
 import { PERMS } from '../permissions';
+import { hasPerm } from '../stores/session';
 // =============================================================================
 // 角色管理
 //
@@ -71,7 +82,7 @@ import { PERMS } from '../permissions';
 // 注意：内置角色（is_system）不允许授权，避免把超级管理员改坏。
 // =============================================================================
 
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
@@ -84,16 +95,13 @@ import { scopeText } from '../features/roles/types';
 import type { PermissionVo, RoleVo } from '../features/roles/types';
 import PageCard from '../components/layout/PageCard.vue';
 import RowMoreActions from '../components/layout/RowMoreActions.vue';
-import { TABLE_PROPS, localPagination } from '../components/layout/table';
+import { TABLE_PROPS } from '../components/layout/table';
 import type { RowAction } from '../components/layout/table';
 
 const { t } = useI18n();
-/** 客户端分页：数据一次取全，单页时隐藏分页条。 */
-const pagination = localPagination();
 const queryClient = useQueryClient();
-const searchText = ref('');
-const keyword = ref('');
 
+const { tools, page, size, keyword, searchText, onSearch, pagination } = useSystemList('Roles');
 const rolesQuery = useQuery({
   queryKey: computed(() => ['roles', keyword.value] as const),
   queryFn: ({ signal }) => {
@@ -103,22 +111,14 @@ const rolesQuery = useQuery({
   },
 });
 const permissionsQuery = useQuery({
-  queryKey: ['permissions'],
+  queryKey: ['permissions'], enabled: computed(() => hasPerm(PERMS.ROLE_EDIT)),
   queryFn: ({ signal }) => http.get<PermissionVo[]>('/api/system/permissions', signal),
 });
 const roles = computed(() => rolesQuery.data.value ?? []);
 const permissions = computed(() => permissionsQuery.data.value ?? []);
-const loading = computed(
-  () => rolesQuery.isFetching.value || permissionsQuery.isFetching.value,
-);
+const loading = computed(() => rolesQuery.isFetching.value);
 
-watch([rolesQuery.error, permissionsQuery.error], ([roleError, permError]) => {
-  const error = roleError ?? permError;
-  if (error) {
-    message.error(error instanceof ApiError ? error.message : t('roles.loadFailed'));
-  }
-});
-
+useValidPage(page, size, () => rolesQuery.data.value?.length);
 const columns = computed(() => [
   { title: t('roles.colCode'), dataIndex: 'code', key: 'code', width: 180 },
   { title: t('roles.colName'), dataIndex: 'name', key: 'name' },
@@ -131,9 +131,9 @@ const columns = computed(() => [
 /** 行内低频操作：授权/数据范围/部门都收进「更多」，删除仍留独立确认。 */
 function moreActions(record: RoleVo): RowAction[] {
   return [
-    { key: 'grant', label: t('roles.grant'), disabled: record.isSystem },
+    { key: 'grant', label: t('roles.grant'), perm: PERMS.ROLE_EDIT, disabled: record.isSystem || !permissionsQuery.isSuccess.value },
     { key: 'scope', label: t('roles.scope') },
-    { key: 'depts', label: t('roles.depts') },
+    ...(hasPerm(PERMS.USER_LIST) ? [{ key: 'depts', label: t('roles.depts'), perm: PERMS.ROLE_EDIT }] : []),
   ];
 }
 
@@ -141,10 +141,6 @@ function onRowAction(record: RoleVo, key: string): void {
   if (key === 'grant') openGrant(record);
   else if (key === 'scope') openScope(record);
   else if (key === 'depts') void openDepts(record);
-}
-
-function onSearch(): void {
-  keyword.value = searchText.value;
 }
 
 function scopeColor(scope: string): string {
@@ -245,12 +241,14 @@ function onDelete(record: RoleVo): void {
 }
 
 async function submitCreate(): Promise<void> {
+  if (submitting.value || !formRef.value) return;
+  submitting.value = true;
   try {
-    await formRef.value?.validate();
+    await formRef.value.validate();
   } catch {
+    submitting.value = false;
     return;
   }
-  submitting.value = true;
   createMutation.mutate();
 }
 
@@ -272,6 +270,7 @@ function openScope(role: RoleVo): void {
   scopeOpen.value = true;
 }
 
+useCreateEntry('/system/roles', openCreate);
 </script>
 
 <style scoped>

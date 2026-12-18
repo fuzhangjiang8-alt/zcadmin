@@ -51,3 +51,11 @@ test('环比：上月为 0 无法计算，其余四舍五入为整数百分比',
   assert.equal(monthOverMonth(50, 100), -50);
   assert.equal(monthOverMonth(100, 300), -67);
 });
+
+test('工作台新建动作需要同时具备目标路由的访问权限', () => {
+  const crm = { ...plugins[0], routes: [{ path: 'crm/customers', name: 'crm-customers', component: load,
+    meta: { perm: 'crm:customer:list' } }] };
+  const enabled = new Set(['crm']);
+  assert.deepEqual(visibleActions([crm], enabled, code => code === 'crm:customer:add'), []);
+  assert.equal(visibleActions([crm], enabled, () => true).length, 1);
+});

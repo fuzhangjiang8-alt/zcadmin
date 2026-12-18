@@ -44,20 +44,23 @@ function filterTree<T extends TreeItem<T>>(
  *
  * @param source 源树（如接口返回的部门/菜单树）
  * @param match 节点是否命中关键字的判断函数（关键字已转为小写）
+ * @param keyword 可传入当前会话恢复的筛选词；搜索中的折叠不覆盖完整树的偏好。
  */
 export function useTreeFilter<T extends TreeItem<T>>(
   source: Ref<T[]>,
   match: (node: T, kw: string) => boolean,
+  keyword = ref(''),
 ) {
-  const keyword = ref('');
   const expandedKeys = ref<string[]>([]);
   const touched = ref(false);
   const filtered = computed(() =>
     filterTree(source.value, keyword.value.trim().toLowerCase(), match),
   );
-  const effectiveExpandedKeys = computed(() =>
-    keyword.value.trim() ? collectKeys(filtered.value) : expandedKeys.value,
-  );
+  const searchKeys = ref<string[]>([]);
+  watch(filtered, nodes => {
+    if (keyword.value.trim()) searchKeys.value = collectKeys(nodes);
+  }, { immediate: true });
+  const effectiveExpandedKeys = computed(() => keyword.value.trim() ? searchKeys.value : expandedKeys.value);
   watch(
     source,
     (nodes) => {
@@ -66,14 +69,17 @@ export function useTreeFilter<T extends TreeItem<T>>(
     { immediate: true },
   );
   function expandAll(): void {
-    touched.value = true;
-    expandedKeys.value = collectKeys(source.value);
+    onExpandedChange(collectKeys(filtered.value));
   }
   function collapseAll(): void {
-    touched.value = true;
-    expandedKeys.value = [];
+    onExpandedChange([]);
   }
+  // 搜索结果的临时展开状态与原树隔离。
   function onExpandedChange(keys: (string | number)[]): void {
+    if (keyword.value.trim()) {
+      searchKeys.value = keys.map(String);
+      return;
+    }
     touched.value = true;
     expandedKeys.value = keys.map(String);
   }

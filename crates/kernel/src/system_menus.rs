@@ -92,9 +92,10 @@ async fn list_menus(
     let has_children: std::collections::HashSet<Uuid> =
         rows.iter().filter_map(|m| m.parent_id).collect();
 
-    // 第一步：权限过滤
+    // 即使菜单管理修改了权限字段，内部文档入口仍限平台超管。
     let allowed: Vec<MenuRow> = rows
         .into_iter()
+        .filter(|m| m.path != "/system/documents" || user.is_super_admin())
         .filter(|m| match &m.perm {
             None => true,
             Some(p) => user.has_permission(p),

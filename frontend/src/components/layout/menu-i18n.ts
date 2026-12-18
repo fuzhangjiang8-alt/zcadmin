@@ -26,6 +26,7 @@ export const BUILTIN_MENUS: Record<string, [string, string]> = {
   '/system/posts': ['岗位管理', 'nav.posts'],
   '/system/ops': ['运维大屏', 'nav.ops'],
   '/system/sessions': ['在线会话', 'nav.sessions'],
+  '/system/documents': ['系统文档', 'nav.documents'],
   '/system/security': ['安全中心', 'nav.security'],
   '/crm': ['客户关系', 'nav.crm'],
   '/crm/dashboard': ['经营看板', 'nav.crmDashboard'],

@@ -1,3 +1,4 @@
+//! 经营汇总：趋势按签约、回款业务时间统计，月份采用数据库会话时区。
 use axum::extract::State;
 use kernel::prelude::*;
 
@@ -109,15 +110,15 @@ pub async fn dashboard_summary(
         .fetch_one(&mut *tx)
         .await?;
 
-    // 近 6 个月合同额
+    // 月度签约只计已生效或已完成且实际填写签约时间的合同，不猜测历史签约日期。
     let contract_month_sql = format!(
         r#"
-        SELECT to_char(date_trunc('month', c.created_at), 'YYYY-MM') AS m,
+        SELECT to_char(date_trunc('month', c.signed_at), 'YYYY-MM') AS m,
                COALESCE(sum(c.amount_cents), 0)::bigint
         FROM crm.contract c
         WHERE c.deleted_at IS NULL AND c.tenant_id = $1
-          AND c.status <> 'void'
-          AND c.created_at >= date_trunc('month', now()) - interval '5 months'
+          AND c.status IN ('active', 'completed')
+          AND c.signed_at >= date_trunc('month', now()) - interval '5 months'
           {}
         GROUP BY 1
         "#,
@@ -149,11 +150,11 @@ pub async fn dashboard_summary(
     } else {
         let payment_month_sql = format!(
             r#"
-            SELECT to_char(date_trunc('month', c.created_at), 'YYYY-MM') AS m,
+            SELECT to_char(date_trunc('month', COALESCE(c.paid_at, c.created_at)), 'YYYY-MM') AS m,
                    COALESCE(sum(c.amount_cents), 0)::bigint
             FROM crm.payment c
             WHERE c.deleted_at IS NULL AND c.tenant_id = $1
-              AND c.created_at >= date_trunc('month', now()) - interval '5 months'
+              AND COALESCE(c.paid_at, c.created_at) >= date_trunc('month', now()) - interval '5 months'
               {}
             GROUP BY 1
             "#,
@@ -168,11 +169,13 @@ pub async fn dashboard_summary(
             .await?
     };
 
+    let now: chrono::NaiveDate = sqlx::query_scalar("SELECT CURRENT_DATE")
+        .fetch_one(&mut *tx)
+        .await?;
     tx.commit().await?;
 
     // 生成最近 6 个月的标签（从早到晚）
-    use chrono::{Datelike, Months, Utc};
-    let now = Utc::now();
+    use chrono::{Datelike, Months};
     let mut months = Vec::with_capacity(6);
     for i in (0..6).rev() {
         let d = now

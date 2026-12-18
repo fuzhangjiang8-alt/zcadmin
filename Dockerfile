@@ -22,6 +22,7 @@ COPY plugins/workflow/Cargo.toml plugins/workflow/Cargo.toml
 COPY apps/server/Cargo.toml apps/server/Cargo.toml
 
 # 拷贝源码并编译（xtask 是工作区成员，目录必须存在）
+COPY docs ./docs
 COPY crates ./crates
 COPY plugins ./plugins
 COPY apps ./apps

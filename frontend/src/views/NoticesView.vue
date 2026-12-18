@@ -16,8 +16,9 @@
           style="width: 140px"
           @change="onFilterChange"
         />
+        <SystemListTools :state="tools" :columns="columns" :loading="loading" :failed="query.isError.value"
+          :stale="!!query.data.value" :total="query.data.value?.page.total" @refresh="query.refetch()" />
       </template>
-
       <template #actions>
         <a-button
           v-if="selectedKeys.length > 0"
@@ -37,7 +38,7 @@
       </template>
 
       <a-table v-bind="TABLE_PROPS"
-        :columns="columns"
+        :columns="columns.filter(col => !tools.hidden.includes(col.key))" :size="tools.compact ? 'small' : 'middle'"
         :data-source="notices"
         :loading="loading"
         row-key="id"
@@ -51,6 +52,9 @@
         }"
         @change="onTableChange"
       >
+        <template #emptyText>
+          <span v-if="!loading && !query.isError.value">{{ t(tools.filtered ? 'systemUi.notFound' : 'systemUi.noData') }}</span>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'level'">
             <a-tag :color="levelColor(record.level)">{{ levelText(record.level) }}</a-tag>
@@ -98,6 +102,9 @@
 </template>
 
 <script setup lang="ts">
+import SystemListTools from '../features/system/SystemListTools.vue';
+import { useSystemList, useValidPage } from '../features/system/useSystemList';
+import { useCreateEntry } from '../features/system/createEntry';
 // =============================================================================
 // 通知公告
 //
@@ -107,7 +114,7 @@
 // =============================================================================
 
 import { computed, ref, watch } from 'vue';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message, Modal } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { TablePaginationConfig } from 'ant-design-vue';
@@ -139,10 +146,6 @@ const queryClient = useQueryClient();
 const { hasPerm } = useSession();
 const canManage = computed(() => hasPerm(PERMS.NOTICE_ADD));
 
-const page = ref(1);
-const size = ref(20);
-const searchText = ref('');
-const keyword = ref('');
 /** 管理视角默认连草稿一起看；普通用户只能看已发布，后端也会拦住越权查询。 */
 const statusFilter = ref<'all' | 'published' | 'draft'>(canManage.value ? 'all' : 'published');
 
@@ -152,6 +155,7 @@ const statusOptions = computed(() => [
   { label: t('notices.statusDraft'), value: 'draft' },
 ]);
 
+const { tools, page, size, keyword, searchText, onSearch } = useSystemList('Notices', { statusFilter });
 const query = useQuery({
   queryKey: computed(
     () => ['notices', page.value, size.value, keyword.value, statusFilter.value] as const,
@@ -165,19 +169,15 @@ const query = useQuery({
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
     return http.get<PageResult<NoticeVo>>(`/api/system/notices?${params.toString()}`, signal);
   },
-  placeholderData: keepPreviousData,
+  // 仅同条件翻页沿用旧行，切换筛选时不显示上次的操作对象。
+  placeholderData: (previous, previousQuery) => previousQuery?.queryKey[3] === keyword.value && previousQuery?.queryKey[4] === statusFilter.value ? previous : undefined,
 });
 
 const notices = computed(() => query.data.value?.data ?? []);
 const total = computed(() => query.data.value?.page.total ?? 0);
 const loading = computed(() => query.isFetching.value);
 
-watch(query.error, (error) => {
-  if (error) {
-    message.error(error instanceof ApiError ? error.message : t('notices.loadFailed'));
-  }
-});
-
+useValidPage(page, size, () => query.isPlaceholderData.value ? undefined : query.data.value?.page.total);
 const columns = computed(() => [
   { title: t('notices.colTitle'), dataIndex: 'title', key: 'title' },
   { title: t('notices.colLevel'), dataIndex: 'level', key: 'level', width: 100 },
@@ -207,18 +207,14 @@ function onTableChange(pagination: TablePaginationConfig): void {
   size.value = pagination.pageSize ?? 20;
 }
 
-function onSearch(): void {
-  page.value = 1;
-  keyword.value = searchText.value;
-  selectedKeys.value = [];
-}
-
 function onFilterChange(): void {
   page.value = 1;
   selectedKeys.value = [];
 }
 
 const selectedKeys = ref<string[]>([]);
+// 翻页或改变筛选后不沿用旧页勾选。
+watch([page, size, keyword, statusFilter], () => { selectedKeys.value = []; });
 const deleting = ref(false);
 
 function onSelectChange(keys: (string | number)[]): void {
@@ -293,5 +289,6 @@ function openDetail(record: NoticeVo): void {
   activeNotice.value = record;
   detailOpen.value = true;
 }
+useCreateEntry('/system/notices', () => { createOpen.value = true; });
 </script>
 

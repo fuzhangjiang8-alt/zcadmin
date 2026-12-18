@@ -18,6 +18,9 @@ pub struct PaymentVo {
     pub id: Uuid,
     /// contract_id（列表展示）
     pub contract_id: Uuid,
+    /// 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。
+    #[sqlx(default)]
+    pub contract_name: Option<String>,
     /// payment_no（列表展示）
     pub payment_no: String,
     /// amount_cents（列表展示）

@@ -1,15 +1,15 @@
-//! OpenAPI 契约导出与漂移检查。
+//! OpenAPI、目录与两份 Markdown 参考文档的统一生成、监听和只读检查。
 //!
 //! 通过 server 的 --dump-openapi 模式生成：它知道全部插件，
 //! 而 xtask 不应该依赖任何插件（否则每加一个插件都要改 xtask）。
 
-use std::fs;
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 use crate::workspace_root;
 
 /// 生成 OpenAPI JSON 字符串（不写文件），供导出与漂移比对共用。
-pub fn openapi_json() -> Result<String, String> {
+fn openapi_json() -> Result<String, String> {
     let output = Command::new("cargo")
         .args(["run", "-q", "-p", "server", "--", "--dump-openapi"])
         .current_dir(workspace_root())
@@ -33,31 +33,32 @@ pub fn openapi_json() -> Result<String, String> {
     Ok(json)
 }
 
-/// 导出 OpenAPI 契约到 `contracts/openapi.json`（入库以便在 PR 中看到契约 diff）。
-pub fn openapi() -> Result<(), String> {
+/// 根据参数生成或只读检查契约、表字典及接口文档。监听模式持续运行直至中断。
+/// 导出失败、迁移失败、校验不通过或未知参数均返回错误，不回退到旧契约。
+pub fn docs(args: &[String]) -> Result<(), String> {
+    let script = "scripts/reference-docs.mjs";
+    let mode = match args {
+        [] => "--write",
+        [flag] if flag == "--check" => "--check",
+        [flag] if flag == "--watch" => return crate::verify::run("node", &[script, "--watch"]),
+        _ => return Err("用法: cargo xtask docs [--check|--watch]".into()),
+    };
     let json = openapi_json()?;
-    let out_dir = workspace_root().join("contracts");
-    fs::create_dir_all(&out_dir).map_err(|e| format!("创建 contracts 目录失败: {e}"))?;
-    let out = out_dir.join("openapi.json");
-    fs::write(&out, json).map_err(|e| format!("写入 {} 失败: {e}", out.display()))?;
-
-    println!("✅ 已生成接口契约: {}", out.display());
-    Ok(())
-}
-
-/// 只读漂移比对：生成结果与已入库契约不一致即失败（不修改工作区文件）。
-/// 与 `cargo xtask openapi` 后比对 git diff 等价，但本地 verify 可直接执行。
-pub fn check_drift() -> Result<(), String> {
-    let generated = openapi_json()?;
-    let out = workspace_root().join("contracts").join("openapi.json");
-    let existing =
-        fs::read_to_string(&out).map_err(|e| format!("读取 {} 失败: {e}", out.display()))?;
-    if generated.trim_end() != existing.trim_end() {
-        return Err(format!(
-            "{} 与当前代码不一致，请本地执行 `cargo xtask openapi` 并提交",
-            out.display()
-        ));
+    let mut child = Command::new("node")
+        .args([script, mode])
+        .current_dir(workspace_root())
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("启动文档生成器失败: {e}"))?;
+    let written = child
+        .stdin
+        .take()
+        .ok_or_else(|| "无法打开文档生成器输入流".to_owned())?
+        .write_all(json.as_bytes());
+    let status = child.wait().map_err(|e| format!("等待生成器失败: {e}"))?;
+    written.map_err(|e| format!("传输 OpenAPI 失败: {e}"))?;
+    if !status.success() {
+        return Err(format!("文档生成或检查失败: {status}"));
     }
-    println!("  OpenAPI 契约与代码一致");
     Ok(())
 }

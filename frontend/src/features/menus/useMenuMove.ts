@@ -1,11 +1,12 @@
 // =============================================================================
 // 菜单同级排序（上移 / 下移）
 //
-// 职责：找到同级兄弟，交换目标顺序后按 10 的步长重排 sort 并逐条保存。
+// 职责：找到同级兄弟，交换目标顺序后由后端在一个事务中重排 sort。
 // 边界：只发菜单更新接口，不直接改查询缓存；完成后 invalidate 列表查询。
 // 关键约束：重排会消除同级重复 sort，保证前后端按 sort,id 排序一致。
 // =============================================================================
 
+import { refreshMenus } from './queries';
 import { computed, ref } from 'vue';
 import type { Ref } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
@@ -57,6 +58,7 @@ export function useMenuMove(tree: Ref<MenuNode[]>) {
   }
 
   async function moveMenu(row: MenuRow, dir: -1 | 1): Promise<void> {
+    if (movingId.value) return;
     const siblings = siblingsOf(row);
     const index = siblings.findIndex((item) => item.id === row.id);
     const target = index + dir;
@@ -67,26 +69,17 @@ export function useMenuMove(tree: Ref<MenuNode[]>) {
     reordered[target] = current;
     movingId.value = row.id;
     try {
-      for (let i = 0; i < reordered.length; i += 1) {
-        const item = reordered[i];
-        const nextSort = (i + 1) * 10;
-        if (item.sort === nextSort) continue;
-        await http.put<MenuRow>(`/api/system/menus/${item.id}`, {
-          parentId: item.parentId,
-          title: item.title,
-          path: item.path,
-          icon: item.icon,
-          perm: item.perm,
-          sort: nextSort,
-          visible: item.visible,
-        });
-      }
+      await http.put<number>('/api/system/menus/reorder', {
+        parentId: row.parentId,
+        expectedIds: siblings.map(item => item.id),
+        orderedIds: reordered.map(item => item.id),
+      });
       message.success(t('menus.sorted'));
     } catch (error) {
       message.error(error instanceof ApiError ? error.message : t('menus.saveFailed'));
     } finally {
+      await refreshMenus(queryClient);
       movingId.value = null;
-      void queryClient.invalidateQueries({ queryKey: ['menus-all'] });
     }
   }
 

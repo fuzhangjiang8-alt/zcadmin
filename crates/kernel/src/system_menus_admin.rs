@@ -23,6 +23,11 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/menus", axum::routing::post(create_menu))
         .route("/menus/all", get(admin_list_menus))
+        .route("/menus/reorder", put(crate::system_menu_actions::reorder))
+        .route(
+            "/menus/{id}/visibility",
+            put(crate::system_menu_actions::visibility),
+        )
         .route("/menus/{id}", put(update_menu).delete(delete_menu))
 }
 
@@ -109,6 +114,7 @@ pub(crate) async fn create_menu(
     Json(req): Json<MenuRequest>,
 ) -> Result<ApiResponse<MenuAdminVo>, AppError> {
     require_perm(&user, crate::perms::MENU_ADD)?;
+    crate::system_menu_actions::lock_menu(&mut tx, user.tenant_id).await?;
     validate_menu(&req)?;
 
     if let Some(parent_id) = req.parent_id {
@@ -163,6 +169,7 @@ pub(crate) async fn update_menu(
     Json(req): Json<MenuRequest>,
 ) -> Result<ApiResponse<MenuAdminVo>, AppError> {
     require_perm(&user, crate::perms::MENU_EDIT)?;
+    crate::system_menu_actions::lock_menu(&mut tx, user.tenant_id).await?;
     validate_menu(&req)?;
 
     if let Some(parent_id) = req.parent_id {
@@ -215,6 +222,7 @@ pub(crate) async fn delete_menu(
     Path(id): Path<Uuid>,
 ) -> Result<ApiResponse<()>, AppError> {
     require_perm(&user, crate::perms::MENU_DELETE)?;
+    crate::system_menu_actions::lock_menu(&mut tx, user.tenant_id).await?;
     let has_child: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM sys.sys_menu WHERE parent_id = $1 AND tenant_id = $2)",
     )

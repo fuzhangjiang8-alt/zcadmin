@@ -11,18 +11,22 @@
     <header class="column-head" :style="{ '--stage': color }">
       <span class="dot" />
       <span class="stage">{{ label }}</span>
-      <span class="count">{{ column.cards.length }}</span>
-      <span class="amount">{{ formatAmount(column.amountCents) }}</span>
+      <span class="count">{{ summary.count }}</span>
+      <span class="amount">{{ formatAmount(summary.amountCents) }}</span>
     </header>
 
     <div class="cards">
-      <a-empty v-if="column.cards.length === 0" :image="simpleImage" :description="t('crmBoard.emptyColumn')" />
+      <a-skeleton v-if="query.isLoading.value" active />
+      <a-alert v-else-if="query.isError.value" type="error" :message="t('common.loadError')">
+        <template #action><a-button @click="query.refetch()">{{ t('common.refresh') }}</a-button></template>
+      </a-alert>
+      <a-empty v-else-if="!cards.length" :image="simpleImage" :description="t('crmBoard.emptyColumn')" />
       <article
-        v-for="card in column.cards"
+        v-for="card in cards"
         :key="card.id"
         class="card"
-        :class="{ stuck: isStuck(card, stuckIds), saving: savingId === card.id }"
-        :draggable="draggable && savingId !== card.id"
+        :class="{ stuck: card.isStuck, saving: pending?.card.id === card.id }"
+        :draggable="draggable"
         tabindex="0"
         @dragstart="onDragStart($event, card)"
         @dragend="emit('drag-end')"
@@ -31,13 +35,18 @@
         <router-link class="card-name" :to="{ name: 'crm-opportunity-detail', params: { id: card.id } }">
           {{ card.name }}
         </router-link>
-        <div class="card-customer">{{ customerName(card.customerId) }}</div>
+        <div class="card-customer">{{ card.customerName ?? '—' }}</div>
         <div class="card-foot">
           <span class="card-amount">{{ card.amountCents == null ? '-' : formatAmount(card.amountCents) }}</span>
-          <a-tag v-if="isStuck(card, stuckIds)" color="red" class="stuck-tag">{{ t('crmBoard.stuck') }}</a-tag>
+          <a-tag v-if="card.isStuck" color="red" class="stuck-tag">{{ t('crmBoard.stuck') }}</a-tag>
           <span v-else-if="card.expectedClose" class="card-date">{{ card.expectedClose.slice(0, 10) }}</span>
         </div>
+        <a-select v-if="draggable" size="small" :aria-label="t('crm.moveStage')" :placeholder="t('crm.moveStage')"
+          :value="undefined" style="width: 100%" @keydown.stop @change="(stage: unknown) => emit('move', card, String(stage))">
+          <a-select-option v-for="s in BOARD_STAGES.filter(s => s !== card.stage)" :key="s" :value="s">{{ stageLabel(s, t) }}</a-select-option>
+        </a-select>
       </article>
+      <a-button v-if="summary.count && query.hasNextPage.value" :loading="query.isFetchingNextPage.value" :disabled="query.isFetching.value" @click="query.fetchNextPage()">{{ t('common.loadMore') }}</a-button>
     </div>
   </section>
 </template>
@@ -46,30 +55,34 @@
 // =============================================================================
 // 商机看板的一列：列头汇总 + 卡片 + 原生 HTML5 拖放落点
 //
-// 职责：展示、拖拽事件转发；不发请求、不改数据（由 OpportunityBoardView 统一提交与回滚）。
+// 职责：单列独立分页与交互事件；父组件统一执行写请求和乐观回滚。
 // 关键约束：拖拽只在有编辑权限时开启（draggable=false 时卡片仍可点击进入详情）；
 //          dataTransfer 只传商机 id，避免把业务数据放进跨窗口可读的拖放载荷。
 // =============================================================================
 
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import { useInfiniteQuery } from '@tanstack/vue-query';
+import { http } from '../../api/client';
+import type { PageResult } from '../../types/page';
+import type { components } from '../../types/api';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { Empty } from 'ant-design-vue';
-import { formatAmount } from './format';
-import { isStuck } from './board';
-import type { BoardCard, BoardColumn } from './board';
+import { formatAmount, stageLabel } from './format';
+import { BOARD_STAGES } from './board';
+import type { BoardCard } from './board';
 
-defineProps<{
-  column: BoardColumn;
+const props = defineProps<{
+  summary: components['schemas']['StageStat'];
+  keyword: string;
+  pending: { card: BoardCard; to: string; keyword: string } | null;
   label: string;
   color: string;
-  stuckIds: ReadonlySet<string>;
-  customerName: (id: string) => string;
   draggable: boolean;
   dropActive: boolean;
-  savingId: string | null;
 }>();
 const emit = defineEmits<{
+  (event: 'move', card: BoardCard, stage: string): void;
   (event: 'drop-card', id: string): void;
   (event: 'drag-start', card: BoardCard): void;
   (event: 'drag-end'): void;
@@ -77,6 +90,27 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const router = useRouter();
+const query = useInfiniteQuery({
+  queryKey: computed(() => ['crm-board', 'column', props.summary.stage, props.keyword] as const),
+  initialPageParam: 1,
+  enabled: computed(() => props.summary.count > 0),
+  queryFn: ({ queryKey: [, , stage, keyword], pageParam, signal }) => {
+    const params = new URLSearchParams({ stage, keyword, page: String(pageParam), size: '20' });
+    return http.get<PageResult<BoardCard>>('/api/crm/opportunities?' + params, signal);
+  },
+  getNextPageParam: last => last.page.hasNext ? last.page.page + 1 : undefined,
+});
+// 只在当前关键字下叠加待提交卡片；不改共享分页缓存，失败时移除叠加即可。
+const cards = computed(() => {
+  const pages = props.summary.count ? query.data.value?.pages ?? [] : [];
+  const items = new Map(pages.flatMap(p => p.data).map(c => [c.id, c]));
+  const move = props.pending;
+  if (move && move.keyword === props.keyword) {
+    items.delete(move.card.id);
+    if (move.to === props.summary.stage) return [{ ...move.card, stage: move.to, isStuck: false }, ...items.values()];
+  }
+  return [...items.values()];
+});
 const isOver = ref(false);
 const simpleImage = Empty.PRESENTED_IMAGE_SIMPLE;
 const MIME = 'application/x-zcadmin-opportunity';

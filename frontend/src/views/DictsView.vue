@@ -8,6 +8,8 @@
           allow-clear
           style="width: 240px"
         />
+        <SystemListTools :state="tools" :columns="typeColumns" :loading="loading" :failed="query.isError.value"
+          :stale="!!query.data.value" :total="query.data.value ? filteredTypes.length : undefined" @refresh="query.refetch()" />
       </template>
       <template #actions>
         <a-button v-perm="PERMS.DICT_ADD" type="primary" @click="openCreateType">
@@ -17,12 +19,15 @@
 
       <a-table
         v-bind="TABLE_PROPS"
-        :columns="typeColumns"
+        :columns="typeColumns.filter(col => !tools.hidden.includes(col.key))" :size="tools.compact ? 'small' : 'middle'"
         :data-source="filteredTypes"
         :loading="loading"
         row-key="id"
         :pagination="pagination"
       >
+        <template #emptyText>
+          <span v-if="!loading && !query.isError.value">{{ t(tools.filtered ? 'systemUi.notFound' : 'systemUi.noData') }}</span>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'itemCount'">
             <a-tag>{{ t('dicts.itemsCount', { n: record.itemCount }) }}</a-tag>
@@ -65,6 +70,9 @@
 </template>
 
 <script setup lang="ts">
+import SystemListTools from '../features/system/SystemListTools.vue';
+import { useSystemList, useValidPage } from '../features/system/useSystemList';
+import { useCreateEntry } from '../features/system/createEntry';
 // =============================================================================
 // 字典管理（类型 CRUD + 打开字典项抽屉）
 //
@@ -81,23 +89,22 @@ import { ApiError, http } from '../api/client';
 import { PERMS } from '../permissions';
 import DictItemsDrawer from '../features/dicts/DictItemsDrawer.vue';
 import PageCard from '../components/layout/PageCard.vue';
-import { TABLE_PROPS, localPagination } from '../components/layout/table';
+import { TABLE_PROPS } from '../components/layout/table';
 import type { components } from '../types/api';
 
 type DictTypeVo = components['schemas']['DictTypeVo'];
 
 const { t } = useI18n();
-/** 客户端分页：字典类型数据一次取全，单页时隐藏分页条。 */
-const pagination = localPagination();
 const queryClient = useQueryClient();
+const { tools, page, size, keyword, pagination } = useSystemList('Dicts');
 const query = useQuery({
   queryKey: ['dicts'],
   queryFn: ({ signal }) => http.get<DictTypeVo[]>('/api/system/dicts', signal),
 });
 const dictTypes = computed(() => query.data.value ?? []);
 const loading = computed(() => query.isFetching.value);
-const keyword = ref('');
 /** 客户端过滤字典类型：数据一次取全，按编码/名称/备注模糊匹配。 */
+watch(keyword, () => { page.value = 1; });
 const filteredTypes = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
   if (!kw) return dictTypes.value;
@@ -105,10 +112,8 @@ const filteredTypes = computed(() => {
     [row.code, row.name, row.remark ?? ''].some((text) => text.toLowerCase().includes(kw)),
   );
 });
-watch(query.error, (error) => {
-  if (error) message.error(error instanceof ApiError ? error.message : t('dicts.loadFailed'));
-});
 
+useValidPage(page, size, () => query.data.value ? filteredTypes.value.length : undefined);
 const typeColumns = computed(() => [
   { title: t('dicts.colCode'), dataIndex: 'code', key: 'code', width: 200 },
   { title: t('dicts.colName'), dataIndex: 'name', key: 'name', width: 180 },
@@ -202,4 +207,5 @@ async function submitType(): Promise<void> {
     typeSaving.value = false;
   }
 }
+useCreateEntry('/system/dicts', openCreateType);
 </script>

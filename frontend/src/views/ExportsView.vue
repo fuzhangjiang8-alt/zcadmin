@@ -1,6 +1,10 @@
 <template>
   <div class="page">
     <PageCard :title="t('exports.title')" :description="t('pages.exports')">
+      <template #filters>
+        <SystemListTools :state="tools" :columns="columns" :loading="loading" :failed="query.isError.value"
+          :stale="!!query.data.value" :total="query.data.value?.page.total" @refresh="query.refetch()" />
+      </template>
       <template #actions>
         <a-button
           v-if="selectedKeys.length > 0"
@@ -11,11 +15,10 @@
           {{ t('exports.deleteSelected', { n: selectedKeys.length }) }}
         </a-button>
         <a-tag v-if="hasRunning" color="processing">{{ t('exports.running') }}</a-tag>
-        <a-button :loading="loading" @click="reload">{{ t('exports.refresh') }}</a-button>
       </template>
 
       <a-table v-bind="TABLE_PROPS"
-        :columns="columns"
+        :columns="columns.filter(col => !tools.hidden.includes(col.key))" :size="tools.compact ? 'small' : 'middle'"
         :data-source="tasks"
         :loading="loading"
         row-key="id"
@@ -29,6 +32,9 @@
         }"
         @change="onTableChange"
       >
+        <template #emptyText>
+          <span v-if="!loading && !query.isError.value">{{ t(tools.filtered ? 'systemUi.notFound' : 'systemUi.noData') }}</span>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'kind'">{{ kindText(record.kind) }}</template>
           <template v-else-if="column.key === 'status'">
@@ -73,6 +79,8 @@
 </template>
 
 <script setup lang="ts">
+import SystemListTools from '../features/system/SystemListTools.vue';
+import { useSystemList, useValidPage } from '../features/system/useSystemList';
 // =============================================================================
 // 导出任务列表
 //
@@ -108,12 +116,11 @@ import type { PageResult } from '../types/page';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
-const page = ref(1);
-const size = ref(20);
 const filterOpen = ref(false);
 const filterText = ref('');
 const hasRunning = ref(false);
 
+const { tools, page, size } = useSystemList('Exports');
 const query = useQuery({
   queryKey: computed(() => ['export-tasks', page.value, size.value] as const),
   queryFn: ({ signal }) =>
@@ -138,12 +145,7 @@ watch(
   { immediate: true },
 );
 
-watch(query.error, (error) => {
-  if (error) {
-    message.error(error instanceof ApiError ? error.message : t('exports.loadFailed'));
-  }
-});
-
+useValidPage(page, size, () => query.isPlaceholderData.value ? undefined : query.data.value?.page.total);
 const columns = computed(() => [
   { title: t('exports.colKind'), dataIndex: 'kind', key: 'kind', width: 140 },
   { title: t('exports.colKeyword'), dataIndex: 'keyword', key: 'keyword', width: 140 },
@@ -164,10 +166,6 @@ const statusText = (status: string): string =>
 const statusColor = (status: string): string =>
   ({ pending: 'default', running: 'processing', success: 'green', failed: 'red' })[status] ??
   'default';
-
-function reload(): void {
-  void query.refetch();
-}
 
 function onTableChange(pagination: TablePaginationConfig): void {
   page.value = pagination.current ?? 1;
@@ -199,6 +197,8 @@ function onDelete(task: ExportTaskVo): void {
 }
 
 const selectedKeys = ref<string[]>([]);
+// 翻页或改变筛选后不沿用旧页勾选。
+watch([page, size], () => { selectedKeys.value = []; });
 const deleting = ref(false);
 const retryingId = ref<string | null>(null);
 

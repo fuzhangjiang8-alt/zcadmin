@@ -1,0 +1,31 @@
+/* 仅作用于系统管理内容区。窄屏让内容自然滚动，不让分页和固定操作列挤占整张表。 */
+.system-page .page-card-head { align-items: center; gap: 12px; }
+.system-page .page-card-text { flex: 1 1 auto; }
+.system-page .page-card-title { font-size: 18px; letter-spacing: .01em; }
+.system-page .page-card-actions { flex: 0 1 auto; min-width: 0; }
+.system-page .page-card-filters { background: #fafbfd; border-bottom: 1px solid var(--ad-border); }
+.system-page .page-card-filters .ant-input-search { max-width: 100%; }
+.system-page .page-card-body { padding-top: 10px; }
+.system-page .page-card-body > .ant-alert { flex: none; margin-bottom: 10px; }
+.system-page .ant-table-wrapper .ant-table-thead > tr > th { font-size: 13px; }
+.system-page .ant-table-wrapper .ant-table-tbody > tr > td { font-variant-numeric: tabular-nums; }
+.system-page .ant-table-wrapper .ant-table-pagination { align-items: center; margin-bottom: 0; }
+.system-page .ant-table-wrapper .ant-pagination-total-text { margin-right: auto; color: var(--ad-color-text-secondary); }
+.system-page .ant-table-wrapper .ant-btn-link { padding-inline: 5px; }
+.system-page .ant-table-wrapper .ant-table-small .ant-table-cell { padding-block: 5px; }
+@media (max-width: 768px), (max-height: 540px) {
+  .content-inner.system-page:has(.page-card) { height: auto; min-height: 100%; }
+  .system-page .page-card-body > .ant-table-wrapper .ant-table-content { max-height: 70dvh; }
+  .system-page .page-card-body > .ant-table-wrapper .ant-table-pagination { flex-wrap: wrap; row-gap: 6px; }
+  .system-page .page-card-actions { justify-content: flex-start; }
+}
+@media (max-width: 768px) {
+  .system-page .page-card-head { align-items: stretch; }
+  .system-page .page-card-filters .ant-picker { max-width: 100%; }
+  .system-page .page-card-actions > .ant-btn { padding-inline: 9px; }
+  .system-page .page-card-filters .ant-input-search { width: 100% !important; }
+  .system-page .page-card-desc { font-size: 12px; }
+  .system-page .ant-table-cell-fix-right { position: static !important; }
+  .system-page .ant-table-cell-fix-right-first::after { display: none; }
+  .system-page .ant-table-wrapper .ant-pagination-total-text { display: none; }
+}

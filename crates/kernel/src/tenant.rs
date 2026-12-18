@@ -65,6 +65,23 @@ impl TenantTx {
         Ok(Self { tx })
     }
 
+    /// 为导出创建指定租户的只读快照；必须先设隔离级别再执行任何查询。
+    /// 返回的事务在表读取完成后提交，连接或上下文初始化失败则返回数据库错误。
+    pub(crate) async fn export_snapshot(
+        pool: &sqlx::PgPool,
+        tenant_id: Uuid,
+    ) -> Result<Self, AppError> {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(tenant_id.to_string())
+            .execute(&mut *tx)
+            .await?;
+        Ok(Self { tx })
+    }
+
     /// 开启事务并注入租户 + 用户上下文。
     pub async fn begin(
         pool: &sqlx::PgPool,

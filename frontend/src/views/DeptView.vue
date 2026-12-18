@@ -10,6 +10,8 @@
         />
         <a-button size="small" @click="expandAll">{{ t('common.expandAll') }}</a-button>
         <a-button size="small" @click="collapseAll">{{ t('common.collapseAll') }}</a-button>
+        <SystemListTools :state="tools" :columns="columns" :loading="loading" :failed="query.isError.value"
+          :stale="!!query.data.value" @refresh="query.refetch()" />
       </template>
       <template #actions>
         <a-button v-perm="PERMS.DEPT_ADD" type="primary" @click="openCreate()">
@@ -18,7 +20,7 @@
       </template>
 
       <a-table v-bind="TABLE_PROPS"
-        :columns="columns"
+        :columns="columns.filter(col => !tools.hidden.includes(col.key))" :size="tools.compact ? 'small' : 'middle'"
         :data-source="filteredDepts"
         :loading="loading"
         row-key="id"
@@ -26,6 +28,9 @@
         :expanded-row-keys="effectiveExpandedKeys"
         @expanded-rows-change="onExpandedChange"
       >
+        <template #emptyText>
+          <span v-if="!loading && !query.isError.value">{{ t(tools.filtered ? 'systemUi.notFound' : 'systemUi.noData') }}</span>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'actions'">
             <a-space>
@@ -65,6 +70,9 @@
 </template>
 
 <script setup lang="ts">
+import SystemListTools from '../features/system/SystemListTools.vue';
+import { useSystemList } from '../features/system/useSystemList';
+import { useCreateEntry } from '../features/system/createEntry';
 import { PERMS } from '../permissions';
 // =============================================================================
 // 部门管理（树形）
@@ -72,7 +80,7 @@ import { PERMS } from '../permissions';
 // 数据权限的划分依据：用户挂到部门后，角色的 data_scope 才能生效。
 // =============================================================================
 
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
@@ -92,6 +100,7 @@ interface DeptNode {
 const { t } = useI18n();
 const queryClient = useQueryClient();
 
+const { tools, keyword } = useSystemList('Dept');
 const query = useQuery({
   queryKey: ['depts'],
   queryFn: ({ signal }) => http.get<DeptNode[]>('/api/system/depts', signal),
@@ -99,15 +108,9 @@ const query = useQuery({
 const depts = computed(() => query.data.value ?? []);
 const loading = computed(() => query.isFetching.value);
 
-watch(query.error, (error) => {
-  if (error) {
-    message.error(error instanceof ApiError ? error.message : t('dept.loadFailed'));
-  }
-});
-
 // 树形筛选与展开状态（部门名匹配，搜索时自动展开命中路径）。
-const { keyword, filtered: filteredDepts, effectiveExpandedKeys, expandAll, collapseAll, onExpandedChange } =
-  useTreeFilter(depts, (node, kw) => node.name.toLowerCase().includes(kw));
+const { filtered: filteredDepts, effectiveExpandedKeys, expandAll, collapseAll, onExpandedChange } =
+  useTreeFilter(depts, (node, kw) => node.name.toLowerCase().includes(kw), keyword);
 
 const columns = computed(() => [
   { title: t('dept.colName'), dataIndex: 'name', key: 'name' },
@@ -190,5 +193,6 @@ const deleteMutation = useMutation({
 function onDelete(node: DeptNode): void {
   deleteMutation.mutate(node.id);
 }
+useCreateEntry('/system/depts', openCreate);
 </script>
 

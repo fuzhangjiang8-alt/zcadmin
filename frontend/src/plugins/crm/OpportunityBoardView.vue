@@ -9,8 +9,7 @@
           style="width: 240px"
           @search="keyword = searchText"
         />
-        <a-tag color="blue">{{ t('crmBoard.summary', { n: cards.length, amount: formatAmount(openAmount) }) }}</a-tag>
-        <a-tag v-if="truncated" color="orange">{{ t('crmBoard.truncated', { n: BOARD_LIMIT }) }}</a-tag>
+        <a-tag v-if="summary.data.value" color="blue">{{ t('crmBoard.summary', { n: total, amount: formatAmount(openAmount) }) }}</a-tag>
       </template>
       <template #actions>
         <a-button :loading="loading" @click="reload">{{ t('crm.refresh') }}</a-button>
@@ -21,20 +20,21 @@
         <a-button @click="goBack">{{ t('common.back') }}</a-button>
       </template>
 
-      <a-spin :spinning="loading && cards.length === 0">
-        <div class="board" role="list">
+      <a-alert v-if="summary.isError.value" type="error" :message="t(summary.data.value ? 'common.staleData' : 'common.loadError')" />
+      <a-spin :spinning="loading && !summary.data.value">
+        <div v-if="summary.data.value" class="board" role="list">
           <OpportunityBoardColumn
             v-for="column in columns"
             :key="column.stage"
-            :column="column"
+            :summary="column"
+            :keyword="keyword.trim()"
+            :pending="pending"
             :label="stageLabel(column.stage, t)"
             :color="STAGE_COLORS[column.stage] ?? '#94a3b8'"
-            :stuck-ids="stuckIds"
-            :customer-name="customerName"
-            :draggable="canEdit"
+            :draggable="canEdit && !pending"
             :drop-active="dragging !== null && canMove(dragging.stage, column.stage)"
-            :saving-id="savingId"
-            @drop-card="(id) => onDrop(id, column.stage)"
+            @drop-card="(id) => dragging?.id === id && onDrop(dragging, column.stage)"
+            @move="onDrop"
             @drag-start="(card) => (dragging = card)"
             @drag-end="dragging = null"
           />
@@ -53,10 +53,10 @@
 // 职责：拉取可见商机、拖拽改阶段（乐观更新 + 失败回滚）、停滞标红、赢单后引导建合同。
 // 边界：阶段写入复用 PATCH /api/crm/opportunities/{id}，带 expectedVersion 防并发覆盖；
 //       数据权限、阶段校验与阶段历史记录均由后端完成，前端只做交互预判。
-// 关键约束：一次最多拉 BOARD_LIMIT 条（后端分页上限 200），超出时明确提示改用列表筛选。
+// 汇总按全量匹配结果计算，各列按相同关键字独立分页。
 // =============================================================================
 
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { Modal, message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
@@ -66,19 +66,16 @@ import { PERMS } from '../../permissions';
 import { hasPerm } from '../../stores/session';
 import PageCard from '../../components/layout/PageCard.vue';
 import type { components } from '../../types/api';
-import type { PageResult } from '../../types/page';
+import { refreshCrm } from './invalidate';
 import { formatAmount, stageLabel } from './format';
-import { STAGE_COLORS, canMove, groupByStage, moveCard, needsConfirm } from './board';
+import { BOARD_STAGES, STAGE_COLORS, canMove, needsConfirm } from './board';
 import type { BoardCard } from './board';
 import OpportunityBoardColumn from './OpportunityBoardColumn.vue';
 import OpportunityEditModal from './OpportunityEditModal.vue';
 import { useQueryAction } from '../../composables/useQueryAction';
 
 type OpportunityVo = components['schemas']['OpportunityVo'];
-type StuckOpportunity = components['schemas']['StuckOpportunity'];
-type CustomerVo = components['schemas']['CustomerVo'];
-
-const BOARD_LIMIT = 200;
+type StageStat = components['schemas']['StageStat'];
 
 const { t } = useI18n();
 const router = useRouter();
@@ -86,52 +83,24 @@ const queryClient = useQueryClient();
 const searchText = ref('');
 const keyword = ref('');
 const dragging = ref<BoardCard | null>(null);
-const savingId = ref<string | null>(null);
+const pending = ref<{ card: BoardCard; to: string; keyword: string } | null>(null);
 const createOpen = ref(false);
-useQueryAction('create', () => (createOpen.value = true));
+useQueryAction('create', () => (createOpen.value = hasPerm(PERMS.OPPORTUNITY_ADD)));
 const canEdit = computed(() => hasPerm(PERMS.OPPORTUNITY_EDIT));
 
-const boardKey = computed(() => ['crm-board', keyword.value] as const);
-const boardQuery = useQuery({
-  queryKey: boardKey,
-  queryFn: ({ signal }) => {
-    const params = new URLSearchParams({ page: '1', size: String(BOARD_LIMIT) });
-    if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
-    return http.get<PageResult<OpportunityVo>>(`/api/crm/opportunities?${params.toString()}`, signal);
-  },
+const summary = useQuery({
+  queryKey: computed(() => ['crm-board', 'summary', keyword.value.trim()] as const),
+  queryFn: ({ signal, queryKey }) => http.get<StageStat[]>('/api/crm/opportunities/stats?' + new URLSearchParams({ keyword: queryKey[2] }), signal),
 });
-const stuckQuery = useQuery({
-  queryKey: ['crm-board-stuck'],
-  queryFn: ({ signal }) => http.get<StuckOpportunity[]>('/api/crm/opportunities/stuck?days=14', signal),
+const loading = computed(() => summary.isFetching.value);
+const columns = computed(() => {
+  const stats = new Map((summary.data.value ?? []).map(s => [s.stage, s]));
+  const stages = new Set([...BOARD_STAGES, ...stats.keys()]);
+  return [...stages].map(stage => stats.get(stage) ?? { stage, count: 0, amountCents: 0 });
 });
-// 卡片只显示客户名；与列表页同口径一次取前 200 个客户做映射，取不到时显示 ID 前缀。
-const customersQuery = useQuery({
-  queryKey: ['crm-board-customers'],
-  queryFn: ({ signal }) => http.get<PageResult<CustomerVo>>('/api/crm/customers?page=1&size=200', signal),
-  staleTime: 60_000,
-});
-
-const cards = computed<BoardCard[]>(() => boardQuery.data.value?.data ?? []);
-const truncated = computed(() => (boardQuery.data.value?.page.total ?? 0) > cards.value.length);
-const columns = computed(() => groupByStage(cards.value));
-const stuckIds = computed(() => new Set((stuckQuery.data.value ?? []).map((s) => s.opportunityId)));
-const loading = computed(() => boardQuery.isFetching.value);
-const openAmount = computed(() =>
-  cards.value.filter((c) => c.stage !== 'won' && c.stage !== 'lost').reduce((sum, c) => sum + (c.amountCents ?? 0), 0),
-);
-
-watch(boardQuery.error, (error) => {
-  if (error) message.error(error instanceof ApiError ? error.message : t('crm.loadFailed'));
-});
-
-function customerName(id: string): string {
-  return customersQuery.data.value?.data.find((c) => c.id === id)?.name ?? id.slice(0, 8);
-}
-
-function reload(): void {
-  void queryClient.invalidateQueries({ queryKey: ['crm-board'] });
-  void queryClient.invalidateQueries({ queryKey: ['crm-board-stuck'] });
-}
+const total = computed(() => columns.value.reduce((n, c) => n + c.count, 0));
+const openAmount = computed(() => columns.value.reduce((n, c) => ['won', 'lost'].includes(c.stage) ? n : n + c.amountCents, 0));
+function reload() { return refreshCrm(queryClient, 'opportunity'); }
 
 /** 有应用内历史时后退；直接打开/刷新看板时无可退页面，回到首页工作台。 */
 function goBack(): void {
@@ -140,10 +109,9 @@ function goBack(): void {
 }
 
 /** 落卡：校验 → （终态）二次确认 → 乐观更新 → 提交；失败回滚并提示。 */
-function onDrop(id: string, to: string): void {
-  const card = cards.value.find((c) => c.id === id);
+function onDrop(card: BoardCard, to: string): void {
   dragging.value = null;
-  if (!card || !canMove(card.stage, to) || savingId.value) return;
+  if (!canEdit.value || !canMove(card.stage, to) || pending.value) return;
   if (!needsConfirm(card.stage, to)) {
     void commitMove(card, to);
     return;
@@ -156,26 +124,22 @@ function onDrop(id: string, to: string): void {
 }
 
 async function commitMove(card: BoardCard, to: string): Promise<void> {
-  const key = boardKey.value;
-  const previous = queryClient.getQueryData<PageResult<OpportunityVo>>(key);
-  if (previous) {
-    queryClient.setQueryData(key, { ...previous, data: moveCard(previous.data, card.id, to) as OpportunityVo[] });
-  }
-  savingId.value = card.id;
+  if (pending.value) return;
+  pending.value = { card, to, keyword: keyword.value.trim() };
   try {
     await http.patch<OpportunityVo>(`/api/crm/opportunities/${card.id}`, {
       stage: to,
       expectedVersion: card.version,
     });
     message.success(t('crmBoard.moved', { stage: stageLabel(to, t) }));
-    if (to === 'won') promptContract(card);
+    if (to === 'won' && hasPerm(PERMS.CONTRACT_ADD)) promptContract(card);
   } catch (error) {
-    if (previous) queryClient.setQueryData(key, previous);
+    pending.value = null;
     const conflict = error instanceof ApiError && error.status === 409;
     message.error(conflict ? t('crmBoard.conflict') : error instanceof ApiError ? error.message : t('crm.saveFailed'));
   } finally {
-    savingId.value = null;
-    reload();
+    await reload();
+    pending.value = null;
   }
 }
 

@@ -123,7 +123,9 @@ async fn export_import_errors(
 #[utoipa::path(
     post,
     path = "/api/system/users/import",
+    request_body(content = String, content_type = "multipart/form-data", description = "取首个带文件名的文件字段，建议使用 file，上传 xlsx，请求体上限 10 MiB、最多 500 行"),
     tag = "system",
+    params(("dryRun" = Option<bool>, Query, description = "仅预检，默认 false")),
     responses((status = 200, description = "导入结果", body = ApiResponse<UserImportResult>))
 )]
 async fn import_users(

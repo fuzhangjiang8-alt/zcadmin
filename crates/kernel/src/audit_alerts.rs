@@ -72,6 +72,7 @@ pub struct AuditAlertQuery {
     get,
     path = "/api/system/audit-alerts",
     tag = "system",
+    params(("page" = Option<u64>, Query), ("size" = Option<u64>, Query), ("unacked" = Option<bool>, Query, description = "仅未确认，默认 true")),
     responses((status = 200, description = "告警分页", body = ApiResponse<Page<AlertVo>>))
 )]
 async fn list_audit_alerts(
@@ -163,6 +164,7 @@ async fn ack_audit_alert(
     get,
     path = "/api/system/audit-alerts/subscribed",
     tag = "system",
+    params(("page" = Option<u64>, Query), ("size" = Option<u64>, Query)),
     responses((status = 200, description = "订阅告警分页", body = ApiResponse<Page<AlertVo>>))
 )]
 pub(crate) async fn list_subscribed_alerts(

@@ -5,7 +5,8 @@ frontend/dist
 data
 .git
 .github
-docs
 *.md
+!docs/**/*.md
+!docs/*.md
 *.png
 *.log

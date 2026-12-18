@@ -21,13 +21,17 @@
       <a-tab-pane key="overview" :tab="t('workbench.tabOverview')" />
     </a-tabs>
 
-    <template v-if="tab === 'work'">
+    <a-alert v-if="pluginsQuery.isError.value" type="warning" :message="t(pluginsQuery.data.value ? 'common.staleData' : 'common.loadError')">
+      <template #action><a-button @click="pluginsQuery.refetch()">{{ t('common.refresh') }}</a-button></template>
+    </a-alert>
+    <a-skeleton v-if="pluginsQuery.isLoading.value" active />
+    <template v-else-if="tab === 'work'">
       <a-row v-if="widgets.length > 0" :gutter="[16, 16]">
         <a-col v-for="widget in widgets" :key="widget.key" :xs="24" :xl="widget.span === 'full' ? 24 : 12">
           <component :is="widgetComponents[widget.key]" />
         </a-col>
       </a-row>
-      <a-card v-else :bordered="false">
+      <a-card v-else-if="pluginsQuery.isSuccess.value" :bordered="false">
         <a-empty :description="t('workbench.noWidgets')" />
       </a-card>
     </template>
@@ -99,7 +103,8 @@ watch(
   { immediate: true },
 );
 
-const today = new Date().toISOString().slice(0, 10);
+// 使用本地日历，避免 UTC 零点前后显示错误日期。
+const today = new Intl.DateTimeFormat('sv-SE').format(new Date());
 </script>
 
 <style scoped>

@@ -29,6 +29,7 @@ pub(crate) fn router() -> Router<AppState> {
     post,
     path = "/api/system/audit-config/preview",
     tag = "system",
+    params(("sections" = Option<String>, Query, description = "配置分区，多个用逗号分隔")),
     request_body = AuditConfigBundle,
     responses((status = 200, description = "差异", body = ApiResponse<AuditConfigDiffVo>))
 )]

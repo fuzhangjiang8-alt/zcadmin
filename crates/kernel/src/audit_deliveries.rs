@@ -184,6 +184,7 @@ pub struct DeliveryQuery {
     get,
     path = "/api/system/audit-deliveries",
     tag = "system",
+    params(("page" = Option<u64>, Query), ("size" = Option<u64>, Query), ("status" = Option<String>, Query)),
     responses((status = 200, description = "投递分页", body = ApiResponse<Page<DeliveryVo>>))
 )]
 async fn list_audit_deliveries(

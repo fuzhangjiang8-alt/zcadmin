@@ -7,7 +7,8 @@
   <div class="ops-cards">
     <a-row :gutter="16" class="ops-cards-row">
       <a-col v-for="probe in probes" :key="probe.key" :xs="12" :md="12" :lg="6">
-        <div class="probe-card" :class="`is-${probe.status}`" @click="emit('drill', probe.key)">
+        <div class="probe-card" :class="`is-${probe.status}`" role="button" tabindex="0" @click="emit('drill', probe.key)"
+          @keydown.enter="emit('drill', probe.key)" @keydown.space.prevent="emit('drill', probe.key)">
           <div class="probe-header">
             <span class="probe-name">{{ probe.name }}</span>
             <span class="status-dot" :class="probe.status"></span>
@@ -21,7 +22,8 @@
 
     <a-row :gutter="16" class="ops-cards-row">
       <a-col v-for="card in cards" :key="card.key" :xs="12" :lg="4">
-        <div class="metric-card clickable" @click="emit('drill', card.section)">
+        <div class="metric-card clickable" role="button" tabindex="0" @click="emit('drill', card.section)"
+          @keydown.enter="emit('drill', card.section)" @keydown.space.prevent="emit('drill', card.section)">
           <div class="metric-label">{{ card.label }}</div>
           <div class="metric-value" :class="card.tone">{{ card.value }}</div>
           <a-progress

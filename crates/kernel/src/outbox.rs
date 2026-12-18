@@ -7,7 +7,7 @@
 //! - 幂等：投递成功同事务写 `sys_outbox_inbox` 去重账本（`(tenant, subscriber, event)`）；
 //!   handler 仍须幂等（崩溃窗口内至少一次），可用 [`already_processed`] 自行短路；
 //! - 全部订阅者成功 → 事件 `published`；任一死信 → 事件 `dead`；其余退避重试。
-//! - 到期租户发现走 `sys.fn_due_tenant_ids`（SECURITY DEFINER）∪ wakeup 提示表，免全租户空扫。
+//! - 到期租户发现走 事务内维护的 wakeup 提示表，免全租户空扫。
 //!
 //! 内核不认识任何 topic；插件通过注册表接入，不直接互相调用（见 ADR-0009/0013）。
 
@@ -206,8 +206,7 @@ pub(crate) async fn due_tenants(pool: &PgPool, kind: &str) -> anyhow::Result<Vec
     )
     .bind(kind)
     .fetch_all(pool)
-    .await
-    .unwrap_or_default();
+    .await?;
     Ok(tenants)
 }
 
@@ -241,6 +240,17 @@ pub async fn dispatch_pending_with(pool: &PgPool, disabled: &[String]) -> anyhow
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 连接池不可用时调度器应收到错误，不能误报空队列。
+    #[tokio::test]
+    async fn discovery_propagates_database_failure() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .expect("lazy");
+        pool.close().await;
+        assert!(due_tenants(&pool, "outbox").await.is_err());
+        assert!(due_tenants(&pool, "notify").await.is_err());
+    }
 
     fn noop<'a>(_pool: &'a PgPool, _event: &'a OutboxEvent) -> OutboxFuture<'a> {
         Box::pin(async { Ok(()) })

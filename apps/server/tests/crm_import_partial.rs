@@ -177,9 +177,21 @@ async fn assert_opportunity_pagination(app: &kernel::app::App, cookie: &str, cus
     .expect("seed matching text for another customer");
     tx.commit().await.expect("commit fixtures");
 
+    // 汇总使用与看板相同的名称条件，不能被明细分页上限截断。
+    let (status, result) = call(
+        &app.router,
+        "GET",
+        "/api/crm/opportunities/stats?keyword=Lookup-20",
+        cookie,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["data"][0]["count"], 7);
     let path = format!("/api/crm/opportunities?customerId={customer}");
     let cases = [
         ("page=7&size=30", 205, 25, "Lookup-25"),
+        ("stage=initial&page=11&size=20", 205, 5, "Lookup-5"),
         ("keyword=Lookup-1&page=1&size=1", 111, 1, "Lookup-199"),
     ];
     for (query, total, row_count, first_name) in cases {
@@ -190,6 +202,8 @@ async fn assert_opportunity_pagination(app: &kernel::app::App, cookie: &str, cus
         let rows = body["data"]["data"].as_array().expect("rows");
         assert_eq!(rows.len(), row_count);
         assert_eq!(rows[0]["name"], first_name);
+        assert!(rows[0]["customerName"].is_string());
+        assert!(rows[0]["version"].is_number());
         assert!(rows
             .iter()
             .all(|row| row["customerId"] == customer.to_string()));

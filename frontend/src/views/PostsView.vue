@@ -9,8 +9,9 @@
           style="width: 240px"
           @search="onSearch"
         />
+        <SystemListTools :state="tools" :columns="columns" :loading="loading" :failed="query.isError.value"
+          :stale="!!query.data.value" :total="query.data.value?.page.total" @refresh="query.refetch()" />
       </template>
-
       <template #actions>
         <a-button v-perm="PERMS.POST_ADD" type="primary" @click="openCreate">
           {{ t('posts.new') }}
@@ -18,7 +19,7 @@
       </template>
 
       <a-table v-bind="TABLE_PROPS"
-        :columns="columns"
+        :columns="columns.filter(col => !tools.hidden.includes(col.key))" :size="tools.compact ? 'small' : 'middle'"
         :data-source="posts"
         :loading="loading"
         row-key="id"
@@ -31,6 +32,9 @@
         }"
         @change="onTableChange"
       >
+        <template #emptyText>
+          <span v-if="!loading && !query.isError.value">{{ t(tools.filtered ? 'systemUi.notFound' : 'systemUi.noData') }}</span>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 'active' ? 'green' : 'default'">
@@ -81,6 +85,9 @@
 </template>
 
 <script setup lang="ts">
+import SystemListTools from '../features/system/SystemListTools.vue';
+import { useSystemList, useValidPage } from '../features/system/useSystemList';
+import { useCreateEntry } from '../features/system/createEntry';
 import { PERMS } from '../permissions';
 // =============================================================================
 // 岗位管理
@@ -88,8 +95,8 @@ import { PERMS } from '../permissions';
 // 岗位是职责标签，与部门（组织归属）正交；用户可绑定多个岗位。
 // =============================================================================
 
-import { computed, reactive, ref, watch } from 'vue';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { computed, reactive, ref } from 'vue';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance, TablePaginationConfig } from 'ant-design-vue';
@@ -110,11 +117,8 @@ import type { PageResult } from '../types/page';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
-const searchText = ref('');
-const keyword = ref('');
-const page = ref(1);
-const size = ref(20);
 
+const { tools, page, size, keyword, searchText, onSearch } = useSystemList('Posts');
 const query = useQuery({
   queryKey: computed(() => ['posts', page.value, size.value, keyword.value] as const),
   queryFn: async ({ signal }) => {
@@ -122,24 +126,20 @@ const query = useQuery({
     if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
     return http.get<PageResult<PostVo>>(`/api/system/posts?${params.toString()}`, signal);
   },
-  placeholderData: keepPreviousData,
+  // 仅同条件翻页沿用旧行，切换筛选时不显示上次的操作对象。
+  placeholderData: (previous, previousQuery) => previousQuery?.queryKey[3] === keyword.value ? previous : undefined,
 });
 
 const posts = computed(() => query.data.value?.data ?? []);
 const total = computed(() => query.data.value?.page.total ?? 0);
 const loading = computed(() => query.isFetching.value);
 
-watch(query.error, (error) => {
-  if (error) {
-    message.error(error instanceof ApiError ? error.message : t('posts.loadFailed'));
-  }
-});
-
 const statusOptions = computed(() => [
   { label: t('posts.active'), value: 'active' },
   { label: t('posts.disabled'), value: 'disabled' },
 ]);
 
+useValidPage(page, size, () => query.isPlaceholderData.value ? undefined : query.data.value?.page.total);
 const columns = computed(() => [
   { title: t('posts.colCode'), dataIndex: 'code', key: 'code', width: 180 },
   { title: t('posts.colName'), dataIndex: 'name', key: 'name', width: 180 },
@@ -148,12 +148,6 @@ const columns = computed(() => [
   { title: t('posts.colRemark'), dataIndex: 'remark', key: 'remark' },
   { title: t('posts.colActions'), key: 'actions', width: 150, fixed: 'right' as const },
 ]);
-
-function onSearch(): void {
-  page.value = 1;
-  keyword.value = searchText.value;
-  void queryClient.invalidateQueries({ queryKey: ['posts'] });
-}
 
 function onTableChange(pagination: TablePaginationConfig): void {
   page.value = pagination.current ?? 1;
@@ -241,5 +235,6 @@ const deleteMutation = useMutation({
 function onDelete(vo: PostVo): void {
   deleteMutation.mutate(vo.id);
 }
+useCreateEntry('/system/posts', openCreate);
 </script>
 

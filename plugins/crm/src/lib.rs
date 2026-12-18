@@ -241,6 +241,7 @@ pub fn router() -> Router<AppState> {
         api::opportunity_stats,
         api::contract_payments, api::dashboard_summary, api::top_customers,
         excel::export, excel::import,
+        customer_transfer::transfer, customer_transfer::release, customer_transfer::claim,
         sensitive::backfill_handler
     ),
     components(schemas(
@@ -250,6 +251,7 @@ pub fn router() -> Router<AppState> {
         model::CreateCustomerRequest,
         model::UpdateCustomerRequest,
         excel::ImportResult,
+        customer_transfer::TransferCustomersRequest,
         excel::ImportError,
         contact::ContactVo,
         contact::CreateContactRequest,

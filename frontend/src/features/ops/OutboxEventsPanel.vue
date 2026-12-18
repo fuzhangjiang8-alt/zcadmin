@@ -7,7 +7,6 @@
           :placeholder="t('outboxAdmin.statusFilter')"
           allow-clear
           style="width: 160px"
-          @change="onFilterChange"
         >
           <a-select-option value="pending">{{ t('outboxAdmin.statusPending') }}</a-select-option>
           <a-select-option value="dead">{{ t('outboxAdmin.statusDead') }}</a-select-option>
@@ -16,7 +15,8 @@
         <a-button :loading="isFetching" @click="() => query.refetch()">{{ t('common.refresh') }}</a-button>
       </a-space>
     </template>
-    <a-table
+    <a-alert v-if="query.isError.value" type="warning" show-icon :message="t(query.data.value ? 'common.staleData' : 'common.loadError')" />
+    <a-table v-if="query.data.value || isFetching" :scroll="{ x: 'max-content' }"
       :columns="columns"
       :data-source="events"
       :loading="isFetching"
@@ -92,7 +92,6 @@ function statusLabel(status: string): string {
     : status === 'processing' ? t('outboxAdmin.statusProcessing')
     : t('outboxAdmin.statusPending');
 }
-function onFilterChange(): void { void query.refetch(); }
 
 const retryMutation = useMutation({
   mutationFn: (id: string) => http.post(`/api/system/outbox/events/${id}/retry`),

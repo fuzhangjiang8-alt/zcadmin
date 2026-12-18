@@ -238,6 +238,14 @@ pub async fn ensure_default_menus(pool: &sqlx::PgPool) -> anyhow::Result<()> {
         WHERE p.tenant_id = $1 AND p.path = '/system'
           AND NOT EXISTS (SELECT 1 FROM sys.sys_menu m WHERE m.tenant_id = $1 AND m.path = '/system/security')
         "#,
+        // 内部技术资料只向持有平台通配权限的用户提供；已有菜单的排序与显隐由管理员保留。
+        r#"
+        INSERT INTO sys.sys_menu (id, tenant_id, parent_id, title, path, icon, perm, sort)
+        SELECT gen_random_uuid(), $1, p.id, '系统文档', '/system/documents', 'book', '*', 25
+        FROM sys.sys_menu p
+        WHERE p.tenant_id = $1 AND p.path = '/system'
+          AND NOT EXISTS (SELECT 1 FROM sys.sys_menu m WHERE m.tenant_id = $1 AND m.path = '/system/documents')
+        "#,
     ];
 
     // 每个租户一个事务：注入 app.tenant_id 后写菜单，RLS 才能通过

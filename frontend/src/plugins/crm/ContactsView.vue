@@ -2,6 +2,7 @@
   <div class="page">
     <PageCard :title="t('crm.contactsTitle')" :description="t('pages.crmContacts')">
       <template #actions>
+        <ListOptions v-model:hidden="hidden" :columns="columns" @reset="resetList" />
         <a-space>
           <a-input-search
             v-model:value="searchText"
@@ -21,7 +22,7 @@
       </template>
 
       <a-table v-bind="TABLE_PROPS"
-        :columns="columns"
+        :columns="columns.filter(col => !hidden.includes(col.key))"
         :data-source="contacts"
         :loading="loading"
         row-key="id"
@@ -36,7 +37,7 @@
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'customer'">
-            <CrmEntityLink kind="customer" :id="record.customerId" />
+            <CrmEntityLink kind="customer" :label="record.customerName" :id="record.customerId" />
           </template>
           <template v-else-if="column.key === 'isPrimary'">
             <a-tag v-if="record.isPrimary" color="blue">{{ t('crm.primary') }}</a-tag>
@@ -92,6 +93,9 @@
 </template>
 
 <script setup lang="ts">
+import ListOptions from '../../components/layout/ListOptions.vue';
+import { useListState } from '../../composables/useListState';
+import { refreshCrm } from './invalidate';
 import { PERMS } from '../../permissions';
 // =============================================================================
 // CRM 联系人
@@ -126,11 +130,8 @@ import type { PageResult } from '../../types/page';
 
 const { t } = useI18n();
 const queryClient = useQueryClient();
-const searchText = ref('');
-const keyword = ref('');
-const page = ref(1);
-const size = ref(20);
 
+const { page, size, keyword, searchText, hidden, resetList } = useListState('Contacts');
 const query = useQuery({
   queryKey: computed(() => ['crm-contacts', page.value, size.value, keyword.value] as const),
   queryFn: ({ signal }) => {
@@ -154,12 +155,12 @@ const { importing, importFile } = useImport('crm.contacts');
 function onSearch(): void {
   page.value = 1;
   keyword.value = searchText.value;
-  void queryClient.invalidateQueries({ queryKey: ['crm-contacts'] });
+  void refreshCrm(queryClient, 'contact');
 }
 
 function onImport(file: File): boolean {
   void importFile(file).then((ok) => {
-    if (ok) void queryClient.invalidateQueries({ queryKey: ['crm-contacts'] });
+    if (ok) void refreshCrm(queryClient, 'contact');
   });
   return false;
 }
@@ -250,7 +251,7 @@ async function submit(): Promise<void> {
     }
     message.success(t('crm.saved'));
     editOpen.value = false;
-    void queryClient.invalidateQueries({ queryKey: ['crm-contacts'] });
+    void refreshCrm(queryClient, 'contact');
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : t('crm.saveFailed'));
   } finally {
@@ -262,7 +263,7 @@ const deleteMutation = useMutation({
   mutationFn: (id: string) => http.delete(`/api/crm/contacts/${id}`),
   onSuccess: () => {
     message.success(t('crm.deleted'));
-    void queryClient.invalidateQueries({ queryKey: ['crm-contacts'] });
+    void refreshCrm(queryClient, 'contact');
   },
   onError: (error) => {
     message.error(error instanceof ApiError ? error.message : t('crm.deleteFailed'));

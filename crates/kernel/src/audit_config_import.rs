@@ -30,6 +30,8 @@ pub(crate) fn router() -> Router<AppState> {
     put,
     path = "/api/system/audit-config/import",
     tag = "system",
+    params(("sections" = Option<String>, Query, description = "配置分区，多个用逗号分隔"),
+        ("mode" = Option<String>, Query, description = "rollback 表示回滚")),
     request_body = AuditConfigBundle,
     responses((status = 200, description = "导入后的配置", body = ApiResponse<AuditConfigBundle>))
 )]

@@ -11,6 +11,8 @@
 export interface BoardCard {
   id: string;
   customerId: string;
+  customerName?: string | null;
+  isStuck?: boolean | null;
   name: string;
   amountCents?: number | null;
   stage: string;

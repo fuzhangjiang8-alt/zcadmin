@@ -219,6 +219,19 @@ async fn countersign_requires_every_approver(pool: PgPool) {
     assert_eq!(steps[0]["approvalTotal"], 2);
     assert_eq!(steps[0]["signMode"], "all");
 
+    // 同一步仍在会签，但只剩 a2 有待办；列表动作和写端判定必须一致。
+    for (actor, count) in [(&a1t, 0), (&a2t, 1)] {
+        let (status, page) = call(&router, "GET", "/requests?view=todo", actor, None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["data"]["page"]["total"], count);
+        let (status, detail) = call(&router, "GET", &format!("/requests/{rid}"), actor, None).await;
+        assert_eq!(status, StatusCode::OK, "{detail}");
+        let actions = detail["data"]["availableActions"]
+            .as_array()
+            .expect("actions");
+        assert_eq!(actions.contains(&json!("approve")), count == 1);
+    }
+
     // a1 不可重复表态
     let (s, _) = decide(&router, &rid, &a1t, "approve").await;
     assert_eq!(s, StatusCode::FORBIDDEN);

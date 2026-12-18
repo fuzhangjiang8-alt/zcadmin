@@ -8,8 +8,21 @@
         </a-space>
       </template>
 
+      <template #extra>
+        <a-space v-if="customer" wrap>
+          <a-button v-if="hasPerm(PERMS.OPPORTUNITY_ADD)" @click="newOpportunity = true">{{ t('crm.newOpportunity') }}</a-button>
+          <a-button v-if="hasPerm(PERMS.CONTRACT_ADD)" @click="newContract = true">{{ t('crm.newContract') }}</a-button>
+        </a-space>
+      </template>
+      <a-alert v-if="query.isError.value" type="warning" :message="t(query.data.value ? 'common.staleData' : 'common.loadError')">
+        <template #action><a-button @click="query.refetch()">{{ t('common.refresh') }}</a-button></template>
+      </a-alert>
+      <a-alert v-for="section in failed" :key="section.name" type="warning"
+        :message="t('crm.' + section.name + 'Section', { n: section.result.data.value?.length ?? '—' }) + ' · ' + t(section.result.data.value ? 'common.staleData' : 'common.loadError')">
+        <template #action><a-button @click="section.result.refetch()">{{ t('common.refresh') }}</a-button></template>
+      </a-alert>
       <a-spin :spinning="loading">
-        <a-row v-if="customer" :gutter="16" class="kpi-row">
+        <a-row v-if="customer && canContracts" :gutter="16" class="kpi-row">
           <a-col :span="6">
             <a-card size="small" :bordered="false" class="kpi">
               <div class="kpi-label">{{ t('crm.contractTotal') }}</div>
@@ -49,6 +62,7 @@
           <a-descriptions-item :label="t('crm.colRemark')" :span="3">{{ customer.remark ?? '-' }}</a-descriptions-item>
         </a-descriptions>
 
+        <template v-if="customer && canContacts">
         <a-divider orientation="left">{{ t('crm.contactsSection', { n: contacts.length }) }}</a-divider>
         <a-table
           size="small"
@@ -65,6 +79,8 @@
           </template>
         </a-table>
 
+        </template>
+        <template v-if="customer && canOpportunities">
         <a-divider orientation="left">{{ t('crm.opportunitiesSection', { n: opportunities.length }) }}</a-divider>
         <a-table
           size="small"
@@ -74,13 +90,16 @@
           :pagination="false"
         >
           <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
+            <router-link v-if="column.key === 'name'" :to="{ name: 'crm-opportunity-detail', params: { id: record.id } }">{{ record.name }}</router-link>
+            <template v-else-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
             <template v-else-if="column.key === 'stage'">
               <a-tag :color="stageColor(record.stage)">{{ stageText(record.stage) }}</a-tag>
             </template>
           </template>
         </a-table>
 
+        </template>
+        <template v-if="customer && canContracts">
         <a-divider orientation="left">{{ t('crm.contractsSection', { n: contracts.length }) }}</a-divider>
         <div class="contract-summary">
           {{ t('crm.contractTotal') }} <strong>{{ formatAmount(contractTotal) }}</strong>
@@ -95,7 +114,8 @@
           :pagination="false"
         >
           <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
+            <router-link v-if="column.key === 'contractNo'" :to="{ name: 'crm-contract-detail', params: { id: record.id } }">{{ record.contractNo }}</router-link>
+            <template v-else-if="column.key === 'amount'">{{ formatAmount(record.amountCents) }}</template>
             <template v-else-if="column.key === 'paid'">{{ formatAmount(record.paidCents) }}</template>
             <template v-else-if="column.key === 'status'">
               <a-tag :color="contractStatusColor(record.status)">
@@ -104,91 +124,46 @@
             </template>
           </template>
         </a-table>
+        </template>
       </a-spin>
+      <OpportunityEditModal v-model:open="newOpportunity" :customer-id="id" :opportunity="null" @saved="refreshCrm(client, 'opportunity')" />
+      <ContractEditModal v-model:open="newContract" :customer-id="id" :contract="null" @saved="refreshCrm(client, 'contract')" />
     </a-card>
   </div>
 </template>
 
 <script setup lang="ts">
 // =============================================================================
-// 客户详情：客户信息 + 联系人 + 商机
+// 客户详情：档案、联系人、商机、合同与快捷新建
 //
 // 数据权限：联系人/商机接口会先校验客户是否在当前用户的数据范围内，
 // 越权访问返回 404（不是 403，避免暴露资源是否存在）。
 // =============================================================================
 
-import { computed, watch } from 'vue';
-import { useQuery } from '@tanstack/vue-query';
+import { computed, ref } from 'vue';
+import { useQueryClient } from '@tanstack/vue-query';
 import { useRoute, useRouter } from 'vue-router';
-import { message } from 'ant-design-vue';
+import { PERMS } from '../../permissions';
+import { hasPerm } from '../../stores/session';
+import { refreshCrm } from './invalidate';
+import ContractEditModal from './ContractEditModal.vue';
+import OpportunityEditModal from './OpportunityEditModal.vue';
 import { useI18n } from 'vue-i18n';
-import { ApiError, http } from '../../api/client';
+import { useCustomerOverview } from './useCustomerOverview';
 import { useCustomerDicts } from './useCustomerDicts';
 
-interface CustomerVo {
-  id: string;
-  code: string;
-  name: string;
-  level: string;
-  source: string | null;
-  industry: string | null;
-  status: string;
-  phone: string | null;
-  email: string | null;
-  remark: string | null;
-}
-
-interface ContactVo {
-  id: string;
-  name: string;
-  phone: string | null;
-  email: string | null;
-  isPrimary: boolean;
-}
-
-interface OpportunityVo {
-  id: string;
-  name: string;
-  amountCents: number | null;
-  stage: string;
-}
-
-interface ContractVo {
-  id: string;
-  contractNo: string;
-  name: string;
-  amountCents: number;
-  paidCents: number;
-  status: string;
-}
-
+const client = useQueryClient();
+const newOpportunity = ref(false);
+const newContract = ref(false);
 const route = useRoute();
 const router = useRouter();
-const id = String(route.params.id);
+const id = computed(() => String(route.params.id));
 
 const { t } = useI18n();
 /** 客户分级展示走字典，与列表页/新建弹窗共用同一套文案。 */
 const { levelText, sourceText, industryText } = useCustomerDicts();
-const query = useQuery({
-  queryKey: ['crm-customer-detail', id],
-  queryFn: async ({ signal }) => {
-    const [customer, contacts, opportunities, contracts] = await Promise.all([
-      http.get<CustomerVo>(`/api/crm/customers/${id}`, signal),
-      http.get<ContactVo[]>(`/api/crm/customers/${id}/contacts`, signal),
-      http.get<OpportunityVo[]>(`/api/crm/customers/${id}/opportunities`, signal),
-      http.get<ContractVo[]>(`/api/crm/customers/${id}/contracts`, signal),
-    ]);
-    return { customer, contacts, opportunities, contracts };
-  },
-});
-const customer = computed(() => query.data.value?.customer ?? null);
-const contacts = computed(() => query.data.value?.contacts ?? []);
-const opportunities = computed(() => query.data.value?.opportunities ?? []);
-const contracts = computed(() => query.data.value?.contracts ?? []);
-const loading = computed(() => query.isFetching.value);
-watch(query.error, (error) => {
-  if (error) message.error(error instanceof ApiError ? error.message : t('crm.loadFailed'));
-});
+const { query, customer, failed, loading, contacts, opportunities, contracts,
+  canContacts, canContracts, canOpportunities } = useCustomerOverview(id);
 
 const contactColumns = computed(() => [
   { title: t('crm.colName'), dataIndex: 'name', key: 'name' },
@@ -205,8 +180,9 @@ const contractColumns = computed(() => [
   { title: t('crm.colStatus'), dataIndex: 'status', key: 'status', width: 90 },
 ]);
 
-const contractTotal = computed(() => contracts.value.reduce((sum, c) => sum + c.amountCents, 0));
-const paidTotal = computed(() => contracts.value.reduce((sum, c) => sum + c.paidCents, 0));
+const effectiveContracts = computed(() => contracts.value.filter(c => c.status !== 'void'));
+const contractTotal = computed(() => effectiveContracts.value.reduce((sum, c) => sum + c.amountCents, 0));
+const paidTotal = computed(() => effectiveContracts.value.reduce((sum, c) => sum + c.paidCents, 0));
 const collectionRate = computed(() => {
   if (contractTotal.value === 0) return '—';
   return `${Math.round((paidTotal.value / contractTotal.value) * 100)}%`;
@@ -238,7 +214,7 @@ const stageColor = (stage: string): string =>
     stage
   ] ?? 'default';
 
-function formatAmount(cents: number | null): string {
+function formatAmount(cents?: number | null): string {
   if (cents == null) return '-';
   return `¥${(cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;
 }

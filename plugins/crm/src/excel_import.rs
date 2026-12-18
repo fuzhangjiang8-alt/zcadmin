@@ -38,6 +38,7 @@ pub struct ImportError {
 #[utoipa::path(
     post,
     path = "/api/crm/customers/import",
+    request_body(content = String, content_type = "multipart/form-data", description = "取首个带文件名的文件字段，建议使用 file，上传 xlsx"),
     tag = "crm",
     responses((status = 200, description = "导入结果", body = ApiResponse<ImportResult>))
 )]

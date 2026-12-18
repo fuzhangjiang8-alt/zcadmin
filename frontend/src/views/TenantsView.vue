@@ -13,10 +13,10 @@
           v-model:checked="showDeleted"
           :checked-children="t('tenants.includeDeleted')"
           :un-checked-children="t('tenants.onlyActive')"
-          @change="onToggleDeleted"
         />
+        <SystemListTools :state="tools" :columns="columns" :loading="loading" :failed="query.isError.value"
+          :stale="!!query.data.value" :total="query.data.value?.length" @refresh="query.refetch()" />
       </template>
-
       <template #actions>
         <TenantsBillingMenu @bills="billsOpen = true" @recon="reconOpen = true" />
         <TenantPurgeButton @purged="invalidateTenants" />
@@ -25,7 +25,10 @@
         </a-button>
       </template>
 
-      <a-table v-bind="TABLE_PROPS" :data-source="tenants" :columns="columns" :loading="loading" row-key="id">
+      <a-table v-bind="TABLE_PROPS" :data-source="tenants" :columns="columns.filter(col => !tools.hidden.includes(col.key))" :size="tools.compact ? 'small' : 'middle'" :loading="loading" row-key="id" :pagination="pagination">
+        <template #emptyText>
+          <span v-if="!loading && !query.isError.value">{{ t(tools.filtered ? 'systemUi.notFound' : 'systemUi.noData') }}</span>
+        </template>
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'status'">
             <a-tag :color="record.status === 'active' ? 'green' : record.status === 'suspended' ? 'red' : 'default'">
@@ -84,6 +87,9 @@
 </template>
 
 <script setup lang="ts">
+import SystemListTools from '../features/system/SystemListTools.vue';
+import { useSystemList, useValidPage } from '../features/system/useSystemList';
+import { useCreateEntry } from '../features/system/createEntry';
 // =============================================================================
 // 租户管理页
 //
@@ -91,7 +97,7 @@
 // 拆到 features/tenants，每个弹窗自己负责加载与保存。
 // =============================================================================
 
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message, Modal } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
@@ -118,9 +124,8 @@ import type { RowAction } from '../components/layout/table';
 const { t } = useI18n();
 const queryClient = useQueryClient();
 const showDeleted = ref(false);
-const searchText = ref('');
-const keyword = ref('');
 
+const { tools, page, size, keyword, searchText, onSearch, pagination } = useSystemList('Tenants', { showDeleted });
 const query = useQuery({
   queryKey: computed(() => ['tenants', showDeleted.value, keyword.value] as const),
   queryFn: ({ signal }) => {
@@ -134,12 +139,6 @@ const query = useQuery({
 const tenants = computed(() => query.data.value ?? []);
 const loading = computed(() => query.isFetching.value);
 
-watch(query.error, (error) => {
-  if (error) {
-    message.error(error instanceof ApiError ? error.message : t('tenants.loadFailed'));
-  }
-});
-
 const createOpen = ref(false);
 const detailOpen = ref(false);
 const billsOpen = ref(false);
@@ -148,6 +147,7 @@ const billingOpen = ref(false);
 const quotaOpen = ref(false);
 const activeTenant = ref<TenantVo | null>(null);
 
+useValidPage(page, size, () => query.data.value?.length);
 const columns = computed(() => [
   { title: t('tenants.colCode'), dataIndex: 'code', key: 'code', width: 160 },
   { title: t('tenants.colName'), dataIndex: 'name', key: 'name' },
@@ -205,14 +205,6 @@ function confirmToggle(record: TenantVo): void {
     okButtonProps: disabling ? { danger: true } : undefined,
     onOk: () => toggleStatus(record),
   });
-}
-
-function onSearch(): void {
-  keyword.value = searchText.value;
-}
-
-function onToggleDeleted(): void {
-  void queryClient.invalidateQueries({ queryKey: ['tenants'] });
 }
 
 function reload(): void {
@@ -291,5 +283,6 @@ function toggleStatus(tenant: TenantVo): void {
   statusMutation.mutate(tenant);
 }
 
+useCreateEntry('/system/tenants', () => { createOpen.value = true; });
 </script>
 

@@ -1,6 +1,6 @@
 //! 全量验收流水线（cargo xtask verify）与权限/错误码一致性检查（check-perms）。
 //!
-//! verify 的步骤与 CI backend job 对齐，另含 OpenAPI 漂移比对（只读比对，
+//! verify 的步骤与 CI backend job 对齐，包含契约与文档漂移比对（只读比对，
 //! 不改工作区文件），避免本地绿灯但契约已漂移。
 
 use std::process::Command;
@@ -40,8 +40,8 @@ pub fn verify() -> Result<(), String> {
     println!("\n== 6/8 权限与错误码契约 ==");
     check_perms()?;
 
-    println!("\n== 7/8 OpenAPI 契约漂移 ==");
-    crate::openapi_cmd::check_drift()?;
+    println!("\n== 7/8 OpenAPI、数据库表文档、接口文档及目录漂移 ==");
+    crate::openapi_cmd::docs(&["--check".to_owned()])?;
 
     // 依赖许可证/来源门禁（deny.toml）。advisories 需联网拉取 RustSec 公告库，
     // 本地 verify 只跑离线三项；CI 用完整 `cargo deny check`（含 advisories）。

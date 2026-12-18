@@ -2,10 +2,12 @@
   <a-modal
     :open="open"
     :title="opportunity ? t('crm.editOpportunity') : t('crm.newOpportunity')"
-    :confirm-loading="submitting"
+    :mask-closable="false" :closable="!submitting" :keyboard="!submitting" :cancel-button-props="{ disabled: submitting }"
+    :confirm-loading="submitting" :ok-button-props="{ disabled: conflicted }"
     @ok="submit"
     @update:open="emit('update:open', $event)"
   >
+    <a-alert v-if="conflicted" type="warning" :message="t('crm.editConflict')" />
     <a-form ref="formRef" :model="form" :rules="rules" layout="vertical">
       <a-form-item :label="t('crm.customer')" name="customerId">
         <RelationSelect
@@ -42,23 +44,22 @@ import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance } from 'ant-design-vue';
 import { ApiError, http } from '../../api/client';
+import { useQueryClient } from '@tanstack/vue-query';
+import { refreshCrm } from './invalidate';
 import RelationSelect from './RelationSelect.vue';
 
-interface OpportunityVo {
-  id: string;
-  customerId: string;
-  name: string;
-  amountCents: number | null;
-  stage: string;
-}
+import type { components } from '../../types/api';
+type OpportunityVo = components['schemas']['OpportunityVo'];
 
-const props = defineProps<{ open: boolean; opportunity: OpportunityVo | null }>();
+const props = defineProps<{ open: boolean; opportunity: OpportunityVo | null; customerId?: string }>();
 const emit = defineEmits<{
   (e: 'update:open', v: boolean): void;
   (e: 'saved', value: OpportunityVo): void;
 }>();
 
 const { t } = useI18n();
+const client = useQueryClient();
+const conflicted = ref(false);
 const submitting = ref(false);
 const formRef = ref<FormInstance>();
 
@@ -82,13 +83,16 @@ const rules = {
   name: [{ required: true, max: 128, message: t('crm.oppNameRule') }],
 };
 
+// 校验也属于提交过程，防止连续点击产生两次创建或更新。
 async function submit(): Promise<void> {
+  if (submitting.value || conflicted.value || !formRef.value) return;
+  submitting.value = true;
   try {
-    await formRef.value?.validate();
+    await formRef.value.validate();
   } catch {
+    submitting.value = false;
     return;
   }
-  submitting.value = true;
   try {
     const payload = {
       customerId: form.customerId,
@@ -101,12 +105,18 @@ async function submit(): Promise<void> {
           name: payload.name,
           amountCents: payload.amountCents,
           stage: payload.stage,
+          expectedVersion: props.opportunity.version,
         })
       : await http.post<OpportunityVo>('/api/crm/opportunities', payload);
     message.success(t('crm.saved'));
     emit('update:open', false);
     emit('saved', saved);
   } catch (error) {
+    if (props.opportunity && error instanceof ApiError && error.status === 409) {
+      conflicted.value = true;
+      void refreshCrm(client, 'opportunity');
+      return;
+    }
     message.error(error instanceof ApiError ? error.message : t('crm.saveFailed'));
   } finally {
     submitting.value = false;
@@ -117,7 +127,8 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return;
-    form.customerId = props.opportunity?.customerId ?? undefined;
+    conflicted.value = false;
+    form.customerId = props.opportunity?.customerId ?? props.customerId;
     form.name = props.opportunity?.name ?? '';
     form.amount = (props.opportunity?.amountCents ?? 0) / 100;
     form.stage = props.opportunity?.stage ?? 'initial';

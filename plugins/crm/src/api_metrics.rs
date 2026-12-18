@@ -22,17 +22,26 @@ pub struct StageStat {
     pub amount_cents: i64,
 }
 
+/// 与列表共用名称模糊查询语义，不分页统计。
+#[derive(Deserialize)]
+pub struct StageFilter {
+    /// 商机名关键字。
+    pub keyword: Option<String>,
+}
+
 /// 商机漏斗：按阶段汇总数量与金额（受数据权限约束）。
 #[utoipa::path(
     get,
     path = "/api/crm/opportunities/stats",
     tag = "crm",
+    params(("keyword" = Option<String>, Query, description="商机名称")),
     responses((status = 200, description = "各阶段汇总", body = ApiResponse<Vec<StageStat>>))
 )]
 pub async fn opportunity_stats(
     State(_state): State<AppState>,
     user: CurrentUser,
     mut tx: TenantTx,
+    Query(filter): Query<StageFilter>,
 ) -> ApiResult<Vec<StageStat>> {
     crate::perm::require(&user, crate::perm::OPPORTUNITY_LIST)?;
     let sql = format!(
@@ -42,6 +51,7 @@ pub async fn opportunity_stats(
                COALESCE(sum(c.amount_cents), 0)::bigint AS amount_cents
         FROM crm.opportunity c
         WHERE c.deleted_at IS NULL AND c.tenant_id = $1
+          AND ($5::text IS NULL OR c.name ILIKE $5)
           {}
         GROUP BY c.stage
         "#,
@@ -53,6 +63,14 @@ pub async fn opportunity_stats(
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)
+        .bind(
+            filter
+                .keyword
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| format!("%{s}%")),
+        )
         .fetch_all(&mut *tx)
         .await?;
 
@@ -97,7 +115,9 @@ pub struct PaymentQuery {
     get,
     path = "/api/crm/contracts/{id}/payments",
     tag = "crm",
-    params(("id" = Uuid, Path, description = "合同 id")),
+    params(("id" = Uuid, Path, description = "合同 id"),
+        ("page" = Option<u32>, Query, description = "页码，默认 1"),
+        ("size" = Option<u32>, Query, description = "每页条数，默认 50、上限 200")),
     responses((status = 200, description = "回款汇总", body = ApiResponse<ContractPaymentsVo>))
 )]
 pub async fn contract_payments(

@@ -41,6 +41,10 @@ export function visibleActions(
 ): WorkbenchAction[] {
   return plugins
     .filter((plugin) => enabledIds.has(plugin.id))
-    .flatMap((plugin) => plugin.actions ?? [])
-    .filter((action) => hasPerm(action.perm));
+    .flatMap(plugin => (plugin.actions ?? []).filter(action => {
+      // 新建权限与落地页的列表权限独立，不能展示跳转后立即被路由守卫拦截的动作。
+      const target = plugin.routes.find(route => route.name === action.to.name);
+      const routePerm = target?.meta?.perm;
+      return hasPerm(action.perm) && (typeof routePerm !== 'string' || hasPerm(routePerm));
+    }));
 }

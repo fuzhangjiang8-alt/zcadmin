@@ -193,6 +193,8 @@ pub struct StuckOpportunity {
     pub amount_cents: Option<i32>,
     /// 在当前阶段停留天数。
     pub days_in_stage: f64,
+    /// 全部符合条件的可见记录数，不受展示上限影响。
+    pub total: i64,
 }
 
 /// 停留超时查询参数。
@@ -231,21 +233,24 @@ pub async fn stuck_opportunities(
         )
         SELECT c.id AS opportunity_id,
                c.name,
-               cu.name AS customer_name,
+               count(*) OVER () AS total,
+               COALESCE(cu.name, '—') AS customer_name,
                c.stage,
                c.amount_cents,
                (EXTRACT(EPOCH FROM (now() - l.changed_at)) / 86400.0)::float8 AS days_in_stage
         FROM last_change l
         JOIN crm.opportunity c ON c.id = l.opportunity_id
-        JOIN crm.customer cu ON cu.id = c.customer_id
+        LEFT JOIN crm.customer cu ON cu.id = c.customer_id AND cu.tenant_id = c.tenant_id
+          AND cu.deleted_at IS NULL AND $6::boolean {customer_scope}
         WHERE c.deleted_at IS NULL AND c.tenant_id = $1
           AND c.stage NOT IN ('won', 'lost')
           AND l.changed_at < now() - make_interval(days => $2::int)
           {}
-        ORDER BY days_in_stage DESC
+        ORDER BY days_in_stage DESC, c.id
         LIMIT 50
         "#,
-        scope_filter("$3", "$4", "$5")
+        scope_filter("$3", "$4", "$5"),
+        customer_scope = kernel::scope::condition("cu", "$3", "$4", "$5")
     );
     let rows = sqlx::query_as::<_, StuckOpportunity>(&sql)
         .bind(user.tenant_id)
@@ -253,6 +258,7 @@ pub async fn stuck_opportunities(
         .bind(&user.data_scope)
         .bind(user.user_id)
         .bind(user.dept_id)
+        .bind(user.has_permission(crate::perm::CUSTOMER_GET))
         .fetch_all(&mut *tx)
         .await?;
     tx.commit().await?;

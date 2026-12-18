@@ -2,6 +2,7 @@
   <a-modal
     :open="open"
     :title="contract ? t('crm.editContract') : t('crm.newContract')"
+    :mask-closable="false" :closable="!submitting" :keyboard="!submitting" :cancel-button-props="{ disabled: submitting }"
     :confirm-loading="submitting"
     @ok="submit"
     @update:open="emit('update:open', $event)"
@@ -41,6 +42,9 @@
       <a-form-item :label="t('crm.status')" name="status">
         <a-select v-model:value="form.status" :options="statusOptions" />
       </a-form-item>
+      <a-form-item :label="t('crm.signedAt')">
+        <a-date-picker v-model:value="form.signedAt" show-time value-format="YYYY-MM-DDTHH:mm:ssZ" :allow-clear="!contract?.signedAt" />
+      </a-form-item>
     </a-form>
   </a-modal>
 </template>
@@ -67,9 +71,10 @@ interface ContractVo {
   name: string;
   amountCents: number;
   status: string;
+  signedAt?: string | null;
 }
 
-const props = defineProps<{ open: boolean; contract: ContractVo | null }>();
+const props = defineProps<{ open: boolean; contract: ContractVo | null; customerId?: string }>();
 const emit = defineEmits<{
   (e: 'update:open', v: boolean): void;
   (e: 'saved'): void;
@@ -93,6 +98,7 @@ const form = reactive({
   name: '',
   amount: 0,
   status: 'draft',
+  signedAt: undefined as string | undefined,
 });
 
 const rules = {
@@ -101,13 +107,16 @@ const rules = {
   name: [{ required: true, max: 128, message: t('crm.oppNameRule') }],
 };
 
+// 校验也属于提交过程，防止连续点击产生两次创建或更新。
 async function submit(): Promise<void> {
+  if (submitting.value || !formRef.value) return;
+  submitting.value = true;
   try {
-    await formRef.value?.validate();
+    await formRef.value.validate();
   } catch {
+    submitting.value = false;
     return;
   }
-  submitting.value = true;
   try {
     if (props.contract) {
       await http.patch(`/api/crm/contracts/${props.contract.id}`, {
@@ -116,6 +125,7 @@ async function submit(): Promise<void> {
         name: form.name.trim(),
         amountCents: Math.round(form.amount * 100),
         status: form.status,
+        signedAt: form.signedAt || undefined,
       });
     } else {
       await http.post('/api/crm/contracts', {
@@ -125,6 +135,7 @@ async function submit(): Promise<void> {
         name: form.name.trim(),
         amountCents: Math.round(form.amount * 100),
         status: form.status,
+        signedAt: form.signedAt || undefined,
       });
     }
     message.success(t('crm.saved'));
@@ -141,7 +152,8 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return;
-    form.customerId = props.contract?.customerId ?? undefined;
+    form.customerId = props.contract?.customerId ?? props.customerId;
+    form.signedAt = props.contract?.signedAt ?? undefined;
     form.opportunityId = props.contract?.opportunityId ?? undefined;
     form.contractNo = props.contract?.contractNo ?? '';
     form.name = props.contract?.name ?? '';

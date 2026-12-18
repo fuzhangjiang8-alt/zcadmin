@@ -43,7 +43,8 @@ for (const file of files) {
     if (/^(https?:|mailto:|#)/.test(targetRaw)) continue;
     const [rel] = targetRaw.split('#');
     if (!rel) continue;
-    const resolved = path.resolve(path.dirname(file), rel);
+    // 目录链接中的空格、括号等使用 URL 转义；仓库文件名按解码后的路径核对。
+    const resolved = path.resolve(path.dirname(file), decodeURIComponent(rel));
     if (!fs.existsSync(resolved)) {
       broken.push(`${path.relative(root, file)} -> ${targetRaw}`);
     }

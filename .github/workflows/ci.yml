@@ -72,7 +72,7 @@ jobs:
       - name: Permission checks (backend / frontend / constants / error codes)
         run: cargo xtask check-perms
 
-      - name: Dependency gates (cargo-deny: advisories/licenses/bans/sources)
+      - name: "Dependency gates (cargo-deny: advisories/licenses/bans/sources)"
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
@@ -80,11 +80,18 @@ jobs:
       - name: Run cargo-deny (full check incl. advisories)
         run: cargo deny check
 
-      - name: OpenAPI contract is up to date
+      - name: Prepare PostgreSQL binaries for isolated documentation replay
         run: |
-          cargo xtask openapi
-          git diff --exit-code contracts/openapi.json \
-            || (echo "::error::contracts/openapi.json 与代码不一致，请本地执行 cargo xtask openapi 并提交" && exit 1)
+          if [ ! -x /usr/lib/postgresql/18/bin/postgres ]; then
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y postgresql-18
+          fi
+          echo "PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+
+      - name: Check OpenAPI and reference documents without rewriting files
+        run: |
+          node --test scripts/reference.test.mjs
+          cargo xtask docs --check
 
   # ---------------------------------------------------------------------------
   # 集成：真库冒烟（含 RLS FORCE）

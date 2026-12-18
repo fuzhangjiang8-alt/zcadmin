@@ -26,18 +26,24 @@ pub async fn customer_contacts(
 ) -> ApiResult<Vec<crate::contact::ContactVo>> {
     crate::perm::require(&user, crate::perm::CONTACT_LIST)?;
     ensure_customer_visible(&mut tx, &user, id).await?;
-    let rows = sqlx::query_as::<_, crate::sensitive::ContactRow>(
+    // 客户或商机可见并不代表其下每一条关联记录均可见。
+    let rows_sql = format!(
         r#"
         SELECT id, customer_id, name, phone, phone_enc, phone_blind, email, email_enc, email_blind, is_primary, owner_id, dept_id, created_at, updated_at
-        FROM crm.contact
-        WHERE customer_id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+        FROM crm.contact c
+        WHERE customer_id = $1 AND tenant_id = $2 AND deleted_at IS NULL {}
         ORDER BY is_primary DESC, created_at DESC
         "#,
-    )
-    .bind(id)
-    .bind(user.tenant_id)
-    .fetch_all(&mut *tx)
-    .await?;
+        scope_filter("$3", "$4", "$5")
+    );
+    let rows = sqlx::query_as::<_, crate::sensitive::ContactRow>(&rows_sql)
+        .bind(id)
+        .bind(user.tenant_id)
+        .bind(&user.data_scope)
+        .bind(user.user_id)
+        .bind(user.dept_id)
+        .fetch_all(&mut *tx)
+        .await?;
     tx.commit().await?;
     // 详情页的联系人列表同样带手机号/邮箱，必须与联系人列表一致地脱敏。
     let rows: Vec<crate::contact::ContactVo> = rows
@@ -63,18 +69,24 @@ pub async fn customer_opportunities(
 ) -> ApiResult<Vec<crate::opportunity::OpportunityVo>> {
     crate::perm::require(&user, crate::perm::OPPORTUNITY_LIST)?;
     ensure_customer_visible(&mut tx, &user, id).await?;
-    let rows = sqlx::query_as::<_, crate::opportunity::OpportunityVo>(
+    // 客户或商机可见并不代表其下每一条关联记录均可见。
+    let rows_sql = format!(
         r#"
         SELECT id, customer_id, name, amount_cents, stage, expected_close, owner_id, dept_id, created_at, updated_at, version
-        FROM crm.opportunity
-        WHERE customer_id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+        FROM crm.opportunity c
+        WHERE customer_id = $1 AND tenant_id = $2 AND deleted_at IS NULL {}
         ORDER BY created_at DESC
         "#,
-    )
-    .bind(id)
-    .bind(user.tenant_id)
-    .fetch_all(&mut *tx)
-    .await?;
+        scope_filter("$3", "$4", "$5")
+    );
+    let rows = sqlx::query_as::<_, crate::opportunity::OpportunityVo>(&rows_sql)
+        .bind(id)
+        .bind(user.tenant_id)
+        .bind(&user.data_scope)
+        .bind(user.user_id)
+        .bind(user.dept_id)
+        .fetch_all(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(ApiResponse::new(rows))
 }
@@ -95,19 +107,25 @@ pub async fn customer_contracts(
 ) -> ApiResult<Vec<crate::contract::ContractVo>> {
     crate::perm::require(&user, crate::perm::CONTRACT_LIST)?;
     ensure_customer_visible(&mut tx, &user, id).await?;
-    let rows = sqlx::query_as::<_, crate::contract::ContractVo>(
+    // 客户或商机可见并不代表其下每一条关联记录均可见。
+    let rows_sql = format!(
         r#"
         SELECT id, customer_id, opportunity_id, contract_no, name, amount_cents, paid_cents, status,
                signed_at, owner_id, dept_id, created_at, updated_at
-        FROM crm.contract
-        WHERE customer_id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+        FROM crm.contract c
+        WHERE customer_id = $1 AND tenant_id = $2 AND deleted_at IS NULL {}
         ORDER BY created_at DESC
         "#,
-    )
-    .bind(id)
-    .bind(user.tenant_id)
-    .fetch_all(&mut *tx)
-    .await?;
+        scope_filter("$3", "$4", "$5")
+    );
+    let rows = sqlx::query_as::<_, crate::contract::ContractVo>(&rows_sql)
+        .bind(id)
+        .bind(user.tenant_id)
+        .bind(&user.data_scope)
+        .bind(user.user_id)
+        .bind(user.dept_id)
+        .fetch_all(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(ApiResponse::new(rows))
 }
@@ -147,19 +165,25 @@ pub async fn opportunity_contracts(
         return Err(AppError::NotFound);
     }
 
-    let rows = sqlx::query_as::<_, crate::contract::ContractVo>(
+    // 客户或商机可见并不代表其下每一条关联记录均可见。
+    let rows_sql = format!(
         r#"
         SELECT id, customer_id, opportunity_id, contract_no, name, amount_cents, paid_cents,
                status, signed_at, owner_id, dept_id, created_at, updated_at
-        FROM crm.contract
-        WHERE opportunity_id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+        FROM crm.contract c
+        WHERE opportunity_id = $1 AND tenant_id = $2 AND deleted_at IS NULL {}
         ORDER BY created_at DESC
         "#,
-    )
-    .bind(id)
-    .bind(user.tenant_id)
-    .fetch_all(&mut *tx)
-    .await?;
+        scope_filter("$3", "$4", "$5")
+    );
+    let rows = sqlx::query_as::<_, crate::contract::ContractVo>(&rows_sql)
+        .bind(id)
+        .bind(user.tenant_id)
+        .bind(&user.data_scope)
+        .bind(user.user_id)
+        .bind(user.dept_id)
+        .fetch_all(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(ApiResponse::new(rows))
 }

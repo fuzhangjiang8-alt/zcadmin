@@ -5,6 +5,7 @@
     :footer="null"
     @update:open="emit('update:open', $event)"
   >
+    <a-alert v-if="dryRun" type="info" show-icon :message="t('systemUi.savedCheck')" style="margin-bottom: 12px" />
     <a-button
       v-if="result && result.errors.length > 0"
       v-perm="PERMS.USER_ADD"
@@ -16,7 +17,7 @@
     </a-button>
     <a-descriptions :column="3" size="small">
       <a-descriptions-item :label="t('users.totalRows')">{{ result?.total ?? 0 }}</a-descriptions-item>
-      <a-descriptions-item :label="t('users.success')">{{ result?.success ?? 0 }}</a-descriptions-item>
+      <a-descriptions-item :label="t(dryRun ? 'systemUi.validated' : 'users.success')">{{ result?.success ?? 0 }}</a-descriptions-item>
       <a-descriptions-item :label="t('users.failed')">{{ result?.failed ?? 0 }}</a-descriptions-item>
     </a-descriptions>
     <a-table
@@ -48,7 +49,7 @@ import { http } from '../../api/client';
 import type { ImportResult } from './types';
 
 const { t } = useI18n();
-const props = defineProps<{ open: boolean; result: ImportResult | null }>();
+const props = defineProps<{ open: boolean; dryRun: boolean; result: ImportResult | null }>();
 const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>();
 
 async function exportErrors(): Promise<void> {

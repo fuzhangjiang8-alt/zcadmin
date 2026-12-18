@@ -89,6 +89,10 @@ pub struct SnapshotQuery {
     get,
     path = "/api/system/audit-config/snapshots",
     tag = "system",
+    params(("page" = Option<u64>, Query), ("size" = Option<u64>, Query),
+        ("sections" = Option<String>, Query), ("createdBy" = Option<String>, Query),
+        ("from" = Option<String>, Query, description = "起始日期 YYYY-MM-DD"),
+        ("to" = Option<String>, Query, description = "结束日期 YYYY-MM-DD")),
     responses((status = 200, description = "快照分页", body = ApiResponse<Page<SnapshotVo>>))
 )]
 async fn list_config_snapshots(

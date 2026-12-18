@@ -454,6 +454,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crm/customers/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 批量转移客户负责人。 */
+        post: operations["transfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crm/customers/{id}": {
         parameters: {
             query?: never;
@@ -471,6 +488,23 @@ export interface paths {
         head?: never;
         /** 更新客户（部分更新，传 null 表示不修改）。 */
         patch: operations["update"];
+        trace?: never;
+    };
+    "/api/crm/customers/{id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 认领公海客户（改归当前用户；已被认领返回 409）。 */
+        post: operations["claim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/crm/customers/{id}/contacts": {
@@ -518,6 +552,23 @@ export interface paths {
         get: operations["customer_opportunities"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crm/customers/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 释放到公海池。 */
+        post: operations["release"];
         delete?: never;
         options?: never;
         head?: never;
@@ -798,6 +849,23 @@ export interface paths {
          * @description 软删保留记录，租户达到物理清理条件后由租户清理流程处理。
          */
         delete: operations["delete_item"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/demo/ping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 插件探活：需要登录，返回 pong。 */
+        get: operations["ping"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1469,6 +1537,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 系统文档库：平台超级管理员一次读取当前版本，供浏览器本地全文检索。 */
+        get: operations["system_documents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/export-tasks": {
         parameters: {
             query?: never;
@@ -1683,6 +1768,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/menus/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 提交当前用户所属租户的完整同级顺序；成功记一条审计，返回更新数量。 */
+        put: operations["reorder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/menus/{id}": {
         parameters: {
             query?: never;
@@ -1696,6 +1798,23 @@ export interface paths {
         post?: never;
         /** 删除菜单（有子菜单时拒绝，避免误删整棵子树）。 */
         delete: operations["delete_menu"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/menus/{id}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 按租户和菜单 ID 更新显隐，找不到返回 404，成功审计并返回最终状态。 */
+        put: operations["visibility"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2164,6 +2283,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/security-center/key-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 密钥版本态势盘点（P0-2）：旧版本计数未清零前禁止下线旧 KEK。 */
+        get: operations["key_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/sessions": {
         parameters: {
             query?: never;
@@ -2504,6 +2640,23 @@ export interface paths {
         /** 更新租户计费单价。 */
         put: operations["update_tenant_billing"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/tenants/{id}/export-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 导出指定租户的全部数据（JSON 附件下载）。 */
+        post: operations["export_tenant_data"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3398,6 +3551,8 @@ export interface components {
                  * @description customer_id（列表展示）
                  */
                 customerId: string;
+                /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+                customerName?: string | null;
                 /** @description name（列表展示） */
                 name: string;
                 /** @description phone（列表展示） */
@@ -3480,6 +3635,8 @@ export interface components {
                  * @description customer_id（列表展示）
                  */
                 customerId: string;
+                /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+                customerName?: string | null;
                 /**
                  * Format: uuid
                  * @description 来源商机（可空）
@@ -3928,6 +4085,21 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_KeyVersionsVo: {
+            /** @description 密钥版本态势总览。 */
+            data: {
+                /**
+                 * Format: int32
+                 * @description 当前主密钥版本。
+                 */
+                currentVersion: number;
+                /** @description 各列版本分布；全部迁移到当前版本（且无明文）前禁止下线旧 KEK。 */
+                versions: components["schemas"]["KeyVersionVo"][];
+                /** @description 是否所有已登记列均已收敛到当前版本。 */
+                converged: boolean;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_LoginPolicyVo: {
             /** @description 登录风控策略视图。 */
             data: {
@@ -4185,6 +4357,8 @@ export interface components {
                  * @description customer_id（列表展示）
                  */
                 customerId: string;
+                /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+                customerName?: string | null;
                 /** @description name（列表展示） */
                 name: string;
                 /**
@@ -4224,6 +4398,8 @@ export interface components {
                  * @description 乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。
                  */
                 version: number;
+                /** @description 看板分列查询按最近一次变更计算是否超过 14 天。 */
+                isStuck?: boolean | null;
             };
         };
         /** @description 成功响应包装器。 */
@@ -4462,6 +4638,8 @@ export interface components {
                      * @description customer_id（列表展示）
                      */
                     customerId: string;
+                    /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+                    customerName?: string | null;
                     /** @description name（列表展示） */
                     name: string;
                     /** @description phone（列表展示） */
@@ -4511,6 +4689,8 @@ export interface components {
                      * @description customer_id（列表展示）
                      */
                     customerId: string;
+                    /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+                    customerName?: string | null;
                     /**
                      * Format: uuid
                      * @description 来源商机（可空）
@@ -4801,6 +4981,8 @@ export interface components {
                      * @description customer_id（列表展示）
                      */
                     customerId: string;
+                    /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+                    customerName?: string | null;
                     /** @description name（列表展示） */
                     name: string;
                     /**
@@ -4840,6 +5022,8 @@ export interface components {
                      * @description 乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。
                      */
                     version: number;
+                    /** @description 看板分列查询按最近一次变更计算是否超过 14 天。 */
+                    isStuck?: boolean | null;
                 }[];
                 /** @description 分页元信息。 */
                 page: components["schemas"]["PageMeta"];
@@ -4861,6 +5045,8 @@ export interface components {
                      * @description contract_id（列表展示）
                      */
                     contractId: string;
+                    /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+                    contractName?: string | null;
                     /** @description payment_no（列表展示） */
                     paymentNo: string;
                     /**
@@ -5084,6 +5270,8 @@ export interface components {
                     createdByName?: string | null;
                     /** @description 终审处理人显示名（列表/详情查询补全）。 */
                     decidedByName?: string | null;
+                    /** @description 列表与详情的可用动作提示，写请求仍须在事务中重新判定。 */
+                    availableActions: string[];
                 }[];
                 /** @description 分页元信息。 */
                 page: components["schemas"]["PageMeta"];
@@ -5130,6 +5318,8 @@ export interface components {
                  * @description contract_id（列表展示）
                  */
                 contractId: string;
+                /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+                contractName?: string | null;
                 /** @description payment_no（列表展示） */
                 paymentNo: string;
                 /**
@@ -5391,6 +5581,10 @@ export interface components {
                  */
                 steppedUpAt: string;
             };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_String: {
+            data: string;
         };
         /** @description 成功响应包装器。 */
         ApiResponse_SubscriptionConfigVo: {
@@ -5818,6 +6012,8 @@ export interface components {
                  * @description customer_id（列表展示）
                  */
                 customerId: string;
+                /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+                customerName?: string | null;
                 /** @description name（列表展示） */
                 name: string;
                 /** @description phone（列表展示） */
@@ -5861,6 +6057,8 @@ export interface components {
                  * @description customer_id（列表展示）
                  */
                 customerId: string;
+                /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+                customerName?: string | null;
                 /**
                  * Format: uuid
                  * @description 来源商机（可空）
@@ -6146,6 +6344,8 @@ export interface components {
                  * @description customer_id（列表展示）
                  */
                 customerId: string;
+                /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+                customerName?: string | null;
                 /** @description name（列表展示） */
                 name: string;
                 /**
@@ -6185,6 +6385,8 @@ export interface components {
                  * @description 乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。
                  */
                 version: number;
+                /** @description 看板分列查询按最近一次变更计算是否超过 14 天。 */
+                isStuck?: boolean | null;
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -6536,6 +6738,11 @@ export interface components {
                  * @description 在当前阶段停留天数。
                  */
                 daysInStage: number;
+                /**
+                 * Format: int64
+                 * @description 全部符合条件的可见记录数，不受展示上限影响。
+                 */
+                total: number;
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -6543,6 +6750,15 @@ export interface components {
             data: {
                 /** @description 动作模式。 */
                 actionPattern: string;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Vec_SystemDocument: {
+            data: {
+                /** @description 相对 docs 根目录的唯一文档路径。 */
+                path: string;
+                /** @description Markdown 正文，客户端不得作为原始 HTML 执行。 */
+                content: string;
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -6838,6 +7054,8 @@ export interface components {
                 createdByName?: string | null;
                 /** @description 终审处理人显示名（列表/详情查询补全）。 */
                 decidedByName?: string | null;
+                /** @description 列表与详情的可用动作提示，写请求仍须在事务中重新判定。 */
+                availableActions: string[];
             };
         };
         /** @description 成功响应包装器。 */
@@ -6870,6 +7088,15 @@ export interface components {
                  */
                 cancelled: number;
             };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_bool: {
+            data: boolean;
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_i64: {
+            /** Format: int64 */
+            data: number;
         };
         /** @description 成功响应包装器。 */
         ApiResponse_u64: {
@@ -7326,6 +7553,8 @@ export interface components {
              * @description customer_id（列表展示）
              */
             customerId: string;
+            /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+            customerName?: string | null;
             /** @description name（列表展示） */
             name: string;
             /** @description phone（列表展示） */
@@ -7402,6 +7631,8 @@ export interface components {
              * @description customer_id（列表展示）
              */
             customerId: string;
+            /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+            customerName?: string | null;
             /**
              * Format: uuid
              * @description 来源商机（可空）
@@ -8316,6 +8547,32 @@ export interface components {
             /** @description 错误明细（最多 50 条）。 */
             errors: string[];
         };
+        /** @description 单列的密文版本分布（KEK 轮换态势）。 */
+        KeyVersionVo: {
+            /** @description 表名（内部常量）。 */
+            table: string;
+            /** @description 列名（内部常量）。 */
+            column: string;
+            /** @description 密文版本前缀（如 `v1`）；`plain` 表示遗留明文。 */
+            version: string;
+            /**
+             * Format: int64
+             * @description 当前租户下的行数。
+             */
+            count: number;
+        };
+        /** @description 密钥版本态势总览。 */
+        KeyVersionsVo: {
+            /**
+             * Format: int32
+             * @description 当前主密钥版本。
+             */
+            currentVersion: number;
+            /** @description 各列版本分布；全部迁移到当前版本（且无明文）前禁止下线旧 KEK。 */
+            versions: components["schemas"]["KeyVersionVo"][];
+            /** @description 是否所有已登记列均已收敛到当前版本。 */
+            converged: boolean;
+        };
         /** @description 登录风控按天统计。 */
         LoginDayStat: {
             /** @description 日期。 */
@@ -8642,6 +8899,8 @@ export interface components {
              * @description customer_id（列表展示）
              */
             customerId: string;
+            /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+            customerName?: string | null;
             /** @description name（列表展示） */
             name: string;
             /**
@@ -8681,6 +8940,8 @@ export interface components {
              * @description 乐观锁版本号：更新时作为 `expectedVersion` 回传，失配返回 409（如看板拖拽推进）。
              */
             version: number;
+            /** @description 看板分列查询按最近一次变更计算是否超过 14 天。 */
+            isStuck?: boolean | null;
         };
         /** @description 运维大屏点击下钻详情视图。 */
         OpsDetailVo: {
@@ -8848,6 +9109,8 @@ export interface components {
              * @description contract_id（列表展示）
              */
             contractId: string;
+            /** @description 列表中的关联名称；无目标查看权限、不可见或非列表响应时为空。 */
+            contractName?: string | null;
             /** @description payment_no（列表展示） */
             paymentNo: string;
             /**
@@ -9044,6 +9307,18 @@ export interface components {
              * @description 未收（分）。
              */
             outstandingCents: number;
+        };
+        /** @description 同级排序，根菜单的 parentId 为 null。 */
+        Reorder: {
+            /**
+             * Format: uuid
+             * @description 同级菜单的父节点。
+             */
+            parentId?: string | null;
+            /** @description 客户端打开页面时的顺序，避免覆盖并行修改。 */
+            expectedIds: string[];
+            /** @description 调整后的完整顺序。 */
+            orderedIds: string[];
         };
         /** @description 全量替换告警规则请求。 */
         ReplaceRulesRequest: {
@@ -9616,6 +9891,11 @@ export interface components {
              * @description 在当前阶段停留天数。
              */
             daysInStage: number;
+            /**
+             * Format: int64
+             * @description 全部符合条件的可见记录数，不受展示上限影响。
+             */
+            total: number;
         };
         /** @description 停留超时查询参数。 */
         StuckQuery: {
@@ -9656,6 +9936,13 @@ export interface components {
         SubscriptionVo: {
             /** @description 动作模式。 */
             actionPattern: string;
+        };
+        /** @description 一份可在后台检索的 Markdown 文档；不包含服务器绝对路径。 */
+        SystemDocument: {
+            /** @description 相对 docs 根目录的唯一文档路径。 */
+            path: string;
+            /** @description Markdown 正文，客户端不得作为原始 HTML 执行。 */
+            content: string;
         };
         /** @description 租户审计摘要。 */
         TenantAuditBrief: {
@@ -10098,6 +10385,18 @@ export interface components {
              */
             maxLatencyMs: number;
         };
+        /** @description 负责人转移请求。 */
+        TransferCustomersRequest: {
+            /** @description 客户 id 列表（1~200）。 */
+            customerIds: string[];
+            /**
+             * Format: uuid
+             * @description 目标负责人用户 id。
+             */
+            toUserId: string;
+            /** @description 是否级联转移未终态（非 won/lost）商机负责人。 */
+            cascadeOpportunities?: boolean | null;
+        };
         /** @description 转交当前步骤审批请求。 */
         TransferStepRequest: {
             /**
@@ -10441,6 +10740,11 @@ export interface components {
              */
             createdAt: string;
         };
+        /** @description 仅切换菜单显示状态，不提交名称、排序或权限字段。 */
+        Visibility: {
+            /** @description 是否可见。 */
+            visible: boolean;
+        };
         /** @description 更新 Webhook 请求。 */
         WebhookRequest: {
             /** @description 回调地址。 */
@@ -10533,6 +10837,8 @@ export interface components {
             createdByName?: string | null;
             /** @description 终审处理人显示名（列表/详情查询补全）。 */
             decidedByName?: string | null;
+            /** @description 列表与详情的可用动作提示，写请求仍须在事务中重新判定。 */
+            availableActions: string[];
         };
         /** @description 审批单按状态汇总统计视图（供审批中心看板卡片展示）。 */
         WorkflowStatsVo: {
@@ -11087,6 +11393,8 @@ export interface operations {
     list: {
         parameters: {
             query?: {
+                /** @description 搜索关键词 */
+                keyword?: string;
                 /** @description 页码 */
                 page?: number;
                 /** @description 每页条数 */
@@ -11207,6 +11515,8 @@ export interface operations {
     list: {
         parameters: {
             query?: {
+                /** @description 搜索关键词 */
+                keyword?: string;
                 /** @description 页码 */
                 page?: number;
                 /** @description 每页条数 */
@@ -11326,7 +11636,12 @@ export interface operations {
     };
     contract_payments: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 页码，默认 1 */
+                page?: number;
+                /** @description 每页条数，默认 50、上限 200 */
+                size?: number;
+            };
             header?: never;
             path: {
                 /** @description 合同 id */
@@ -11440,7 +11755,12 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description 取首个带文件名的文件字段，建议使用 file，上传 xlsx */
+        requestBody: {
+            content: {
+                "multipart/form-data": string;
+            };
+        };
         responses: {
             /** @description 导入结果 */
             200: {
@@ -11449,6 +11769,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ImportResult"];
+                };
+            };
+        };
+    };
+    transfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferCustomersRequest"];
+            };
+        };
+        responses: {
+            /** @description 转移完成数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_i64"];
                 };
             };
         };
@@ -11524,6 +11868,34 @@ export interface operations {
             };
         };
     };
+    claim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 客户 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 认领成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 已被认领或不在公海池 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     customer_contacts: {
         parameters: {
             query?: never;
@@ -11593,6 +11965,27 @@ export interface operations {
             };
         };
     };
+    release: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 客户 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已释放到公海池 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     dashboard_summary: {
         parameters: {
             query?: never;
@@ -11645,6 +12038,8 @@ export interface operations {
                 size?: number;
                 /** @description 商机名称模糊匹配 */
                 keyword?: string;
+                /** @description 仅此商机阶段 */
+                stage?: string;
                 /** @description 所属客户 */
                 customerId?: string;
             };
@@ -11731,7 +12126,10 @@ export interface operations {
     };
     opportunity_stats: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 商机名称 */
+                keyword?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11892,6 +12290,12 @@ export interface operations {
     list: {
         parameters: {
             query?: {
+                /** @description 搜索关键词 */
+                keyword?: string;
+                /** @description 回款日期起（含），YYYY-MM-DD */
+                paidFrom?: string;
+                /** @description 回款日期止（含），YYYY-MM-DD */
+                paidTo?: string;
                 /** @description 页码 */
                 page?: number;
                 /** @description 每页条数 */
@@ -12119,6 +12523,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    ping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description pong */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_String"];
+                };
             };
         };
     };
@@ -12440,7 +12864,12 @@ export interface operations {
     };
     list_audit_alerts: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                size?: number;
+                /** @description 仅未确认，默认 true */
+                unacked?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12483,7 +12912,10 @@ export interface operations {
     };
     list_subscribed_alerts: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                size?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12565,7 +12997,12 @@ export interface operations {
     };
     import_audit_config: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 配置分区，多个用逗号分隔 */
+                sections?: string;
+                /** @description rollback 表示回滚 */
+                mode?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12589,7 +13026,10 @@ export interface operations {
     };
     preview_audit_config: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 配置分区，多个用逗号分隔 */
+                sections?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12613,7 +13053,16 @@ export interface operations {
     };
     list_config_snapshots: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                size?: number;
+                sections?: string;
+                createdBy?: string;
+                /** @description 起始日期 YYYY-MM-DD */
+                from?: string;
+                /** @description 结束日期 YYYY-MM-DD */
+                to?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12750,7 +13199,11 @@ export interface operations {
     };
     list_audit_deliveries: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                size?: number;
+                status?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13379,6 +13832,33 @@ export interface operations {
             };
         };
     };
+    system_documents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前版本的文档清单与正文 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_SystemDocument"];
+                };
+            };
+            /** @description 仅平台超级管理员可见 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_tasks: {
         parameters: {
             query?: {
@@ -13504,7 +13984,12 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description 取首个带文件名的文件字段，建议使用 file */
+        requestBody: {
+            content: {
+                "multipart/form-data": string;
+            };
+        };
         responses: {
             /** @description 上传成功 */
             200: {
@@ -13741,6 +14226,37 @@ export interface operations {
             };
         };
     };
+    reorder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reorder"];
+            };
+        };
+        responses: {
+            /** @description 更新数量 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_u64"];
+                };
+            };
+            /** @description 顺序已变化 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     update_menu: {
         parameters: {
             query?: never;
@@ -13786,6 +14302,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    visibility: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 菜单 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Visibility"];
+            };
+        };
+        responses: {
+            /** @description 当前显隐 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_bool"];
+                };
             };
         };
     };
@@ -14730,6 +15273,26 @@ export interface operations {
             };
         };
     };
+    key_versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 密钥版本态势 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_KeyVersionsVo"];
+                };
+            };
+        };
+    };
     list_sessions: {
         parameters: {
             query?: {
@@ -15276,6 +15839,27 @@ export interface operations {
             };
         };
     };
+    export_tenant_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 租户 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description JSON 数据包下载（zcadmin-tenant-export-v1）：format、exportedAt、tenant、tableCounts、tables、files；总行数上限 200000 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     update_tenant_quota: {
         parameters: {
             query?: never;
@@ -15458,12 +16042,20 @@ export interface operations {
     };
     import_users: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 仅预检，默认 false */
+                dryRun?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description 取首个带文件名的文件字段，建议使用 file，上传 xlsx，请求体上限 10 MiB、最多 500 行 */
+        requestBody: {
+            content: {
+                "multipart/form-data": string;
+            };
+        };
         responses: {
             /** @description 导入结果 */
             200: {
