@@ -16,6 +16,9 @@ esp_err_t zc_telemetry_start_with_sync(void (*sync)(int));
 /// 仅向已绑定设备的同步入口提交 JSON。返回 HTTP 状态码，传输失败返回零。
 int zc_sync_http(const char *body, char *response, size_t capacity);
 
+/// 非阻塞请求一次即时同步。重复请求自动合并，不改变常规采样频率。
+void zc_request_sync(void);
+
 /// 为新的语音意图生成 UUID，设备侧重试应沿用首次结果。
 void zc_voice_id(char id[37]);
 

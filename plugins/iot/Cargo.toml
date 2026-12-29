@@ -9,7 +9,12 @@ description = "设备监测与阈值告警"
 
 [dependencies]
 kernel = { workspace = true }
-axum = { workspace = true }
+axum = { workspace = true, features = ["ws"] }
+tokio = { workspace = true }
+tracing = { workspace = true }
+rumqttc = "0.25.1"
+webpki-roots = "1"
+anyhow = { workspace = true }
 sqlx = { workspace = true }
 serde = { workspace = true }
 uuid = { workspace = true }

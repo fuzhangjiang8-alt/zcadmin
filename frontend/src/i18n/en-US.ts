@@ -1292,6 +1292,8 @@ export default {
     goBack: 'Go back',
   },
   control: {
+    push: "Live notifications connected",
+    poll: "Polling",
     title: "Device console",
     online: "Online",
     offline: "Offline",

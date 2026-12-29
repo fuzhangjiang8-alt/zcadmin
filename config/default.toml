@@ -112,3 +112,10 @@ heavy_per_min = 30
 # 被禁用的插件将跳过 schema 初始化、数据库迁移、权限与菜单同步以及路由挂载。
 disabled = []
 
+# 可选实时通知。仅 TLS，默认仍用 HTTPS。账号和口令只通过环境变量注入。
+# IOT_MQTT_ENABLED / IOT_MQTT_HOST / IOT_MQTT_PORT / IOT_MQTT_USERNAME / IOT_MQTT_PASSWORD
+[plugins.mqtt]
+enabled = false
+host = ""
+port = 8883
+

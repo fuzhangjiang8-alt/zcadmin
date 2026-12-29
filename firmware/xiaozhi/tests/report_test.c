@@ -30,6 +30,18 @@ int main(void) {
     assert(!zc_endpoint(&cfg, url, auth));
     assert(zc_retryable(0) && zc_retryable(408) && zc_retryable(429) && zc_retryable(503));
     assert(!zc_retryable(200) && !zc_retryable(302) && !zc_retryable(401) && !zc_retryable(409));
-    puts("Report format and retry policy passed");
+    char topic[64];
+    cfg.device[0] = 'A';
+    assert(zc_wake_topic(cfg.device, cfg.host, topic));
+    assert(!strcmp(topic, "zc/v1/device/a0000000-0000-4000-8000-000000000000/wake"));
+    assert(zc_is_wake(topic, topic, strlen(topic), "sync", 4, false));
+    assert(!zc_is_wake(topic, topic, strlen(topic), "sync", 4, true));
+    assert(!zc_is_wake(topic, topic, strlen(topic), "sync", 3, false));
+    assert(!zc_is_wake(topic, topic, strlen(topic), "open", 4, false));
+    assert(!zc_is_wake(topic, "zc/v1/device/other/wake", 23, "sync", 4, false));
+    assert(!zc_wake_topic(cfg.device, "mqtt://host", topic));
+    cfg.device[0] = '#';
+    assert(!zc_wake_topic(cfg.device, cfg.host, topic));
+    puts("Report, retry policy and MQTT wake checks passed");
     return 0;
 }

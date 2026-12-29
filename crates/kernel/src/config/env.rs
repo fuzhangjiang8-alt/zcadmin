@@ -24,6 +24,12 @@ impl Config {
             &mut self.server.shutdown_grace_secs,
         )?;
         override_bool(&get, "EXPOSE_API_DOCS", &mut self.server.expose_api_docs)?;
+        let mq = &mut self.plugins.mqtt;
+        override_bool(&get, "IOT_MQTT_ENABLED", &mut mq.enabled)?;
+        override_value(&get, "IOT_MQTT_HOST", &mut mq.host)?;
+        override_value(&get, "IOT_MQTT_PORT", &mut mq.port)?;
+        override_value(&get, "IOT_MQTT_USERNAME", &mut mq.username)?;
+        override_value(&get, "IOT_MQTT_PASSWORD", &mut mq.password)?;
         self.apply_database_env(&get)?;
         self.apply_auth_env(&get)?;
         self.apply_storage_env(&get)?;

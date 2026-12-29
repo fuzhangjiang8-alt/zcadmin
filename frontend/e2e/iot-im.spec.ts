@@ -303,3 +303,26 @@ test('手工读数和 USB 采样不显示为在线设备', async ({ page }) => {
   await expect(panel.getByText('提交指令')).toHaveCount(0);
   await expect(panel.getByText('登记版本')).toBeDisabled();
 });
+
+test('控制台只接受 WebSocket 刷新提示，断开后继续定时读取', async ({page}) => {
+  let battery = 47;
+  let channel: import('@playwright/test').WebSocketRoute | undefined;
+  await page.routeWebSocket('**/api/iot/devices/m/events', ws => { channel = ws; });
+  await setup(page, (route, url) => {
+    if (url.pathname === '/api/iot/devices') return ok(route, { has_next: false,
+      items: [{ id: 'm', name: '小智', code: 'BOARD', metric: 'free_sram', unit: 'B', upper_limit: 99 }] });
+    if (url.pathname.endsWith('/console')) return ok(route, {
+      health: { online: true, capabilities: [], battery }, jobs: [], releases: [],
+    });
+  });
+  await page.goto('/iot/devices');
+  await page.getByText('设备控制台', { exact: true }).click();
+  const panel = page.locator('.ant-drawer-body');
+  await expect(panel).toContainText('实时通知已连接');
+  await expect(panel).toContainText('47%');
+  battery = 46;
+  channel!.send('changed');
+  await expect(panel).toContainText('46%', { timeout: 3500 });
+  await channel!.close();
+  await expect(panel).toContainText('定时刷新');
+});

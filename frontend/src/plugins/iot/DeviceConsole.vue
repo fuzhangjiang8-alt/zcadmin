@@ -5,6 +5,7 @@
     <a-space wrap>
       <a-tag :color="h?.online ? 'green' : 'default'">{{ t('control.' + (h?.online ? 'online' : h?.heartbeat_at ? 'offline' : 'unseen')) }}</a-tag>
       {{ device.code }}
+      <a-tag :color="connected ? 'blue' : 'default'">{{ t(connected ? 'control.push' : 'control.poll') }}</a-tag>
       <a-button size="small" :loading="isFetching" @click="refetch()">{{ t('common.refresh') }}</a-button>
     </a-space>
     <a-alert v-if="isError" type="error" :message="t('common.loadError')" />
@@ -78,6 +79,7 @@ import { runWithStepUp } from '../../composables/useStepUp';
 import { hasPerm, useSession } from '../../stores/session';
 import { PERMS } from '../../permissions';
 import type { components } from '../../types/api';
+import { useDeviceEvents } from './useDeviceEvents';
 import { requestId } from '../request-id';
 
 type Schema = components['schemas'];
@@ -90,6 +92,9 @@ const path = '/api/iot/devices/' + props.device.id;
 const { data, isFetching, isLoading, isError, refetch } = useQuery({
   queryKey: ['iot', 'console', props.device.id], staleTime: 0, refetchInterval: 10000,
   queryFn: ({ signal }) => http.get<Schema['DeviceConsole']>(path + '/console', signal),
+});
+const connected = useDeviceEvents(path, () => {
+  if (currentUser.value === identity) void refetch();
 });
 const h = computed(() => data.value?.health);
 const saving = ref(false), kind = ref(''), number = ref<number>(30), toggle = ref('off');

@@ -1,5 +1,5 @@
 //! HTTP 入口仅负责提取身份、声明权限与映射响应，事务交由服务层管理。
-use crate::{console, control_types::*, model::*, perm, service};
+use crate::{console, control_types::*, model::*, perm, service, socket};
 use kernel::{audit::RequestOrigin, client_ip::ClientMeta, prelude::*};
 
 /// 筛选设备和活动告警。
@@ -145,6 +145,7 @@ pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/alarms", get(list_alarms))
         .route("/devices/{id}/console", get(console::console_snapshot))
+        .route("/devices/{id}/events", get(socket::events))
         .route("/devices/{id}/commands", post(console::queue_command))
         .route(
             "/devices/{id}/commands/{job}/decision",
@@ -164,6 +165,7 @@ pub(super) fn router() -> Router<AppState> {
 #[derive(utoipa::OpenApi)]
 #[openapi(
     paths(
+        socket::events,
         console::console_snapshot,
         console::queue_command,
         console::command_decision,

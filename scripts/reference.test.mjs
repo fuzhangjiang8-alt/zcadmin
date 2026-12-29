@@ -32,6 +32,7 @@ test('分页嵌套、权限与文件上传可检索，锚点缺失或重复即�
   const md = interfaces(contract(), {});
   assert.match(md, /data\.data.*schema-UserVo/);
   assert.match(md, /system:user:list/);
+  assert.match(md, /101 .*切换通信协议.*WebSocket/);
   assert.match(md, /multipart\/form-data/);
   assert.throws(() => finish(['[link](#absent)']), /缺失文档锚点/);
   assert.throws(() => finish(['<a id="a"></a>', '<a id="a"></a>']), /重复文档锚点/);

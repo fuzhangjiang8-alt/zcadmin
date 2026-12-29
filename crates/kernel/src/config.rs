@@ -3,7 +3,6 @@
 //! 边界：本文件声明配置结构与默认值；读取与校验在 `loading`，环境变量覆盖在 `env`。
 
 use serde::Deserialize;
-
 /// 应用总配置。
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -36,7 +35,6 @@ pub struct Config {
     #[serde(default)]
     pub rate_limit: RateLimitConfig,
 }
-
 /// 插件启停配置（运行期可插拔）。
 ///
 /// 内部系统不需要某些可选业务模块时，可通过 `config/default.toml` 的 `[plugins]`
@@ -47,6 +45,9 @@ pub struct PluginsConfig {
     /// 禁用的插件 id 列表（如 `["workflow", "demo"]`）。
     #[serde(default)]
     pub disabled: Vec<String>,
+    /// 可选的消息通知通道，默认关闭。
+    #[serde(default)]
+    pub mqtt: mqtt::MqttConfig,
 }
 
 /// 租户清理配置。
@@ -291,6 +292,8 @@ impl Default for AuthConfig {
 pub use rate_limit::RateLimitConfig;
 mod env;
 mod loading;
+/// 可选 MQTT 通知配置。
+pub mod mqtt;
 mod rate_limit;
 mod security;
 #[cfg(test)]

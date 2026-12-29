@@ -2,6 +2,8 @@
 // API 客户端：进程内会话和统一错误处理。
 // =============================================================================
 
+import 'dart:async';
+import 'dart:io' show WebSocket, IOException;
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -12,6 +14,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 part 'operations/api.dart';
+part 'operations/device_events.dart';
 
 /// 后端地址：真机调试时改成局域网 IP。
 const String apiBase = String.fromEnvironment(

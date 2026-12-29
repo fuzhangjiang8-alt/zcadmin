@@ -1,0 +1,9 @@
+menu "ZC IoT"
+    config ZC_IOT_MQTT
+        bool "Enable ZC MQTT notifications over TLS"
+        depends on MBEDTLS_CERTIFICATE_BUNDLE
+        default n
+        help
+            Enable only with ESP-MQTT installed and per-device credentials provisioned.
+            HTTPS heartbeat and authenticated delivery remain active.
+endmenu

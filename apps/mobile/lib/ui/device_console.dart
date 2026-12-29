@@ -44,11 +44,17 @@ class _DeviceConsoleState extends State<DeviceConsole> {
   bool loading = false, saving = false;
   String? error;
   late final Timer timer;
+  late final VoidCallback stopEvents;
 
   @override
   void initState() {
     super.initState();
     _load();
+    stopEvents = widget.api.watchDevice(id, () {
+      if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _load();
+      }
+    });
     timer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (ModalRoute.of(context)?.isCurrent == true &&
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
@@ -59,6 +65,7 @@ class _DeviceConsoleState extends State<DeviceConsole> {
 
   @override
   void dispose() {
+    stopEvents();
     timer.cancel();
     super.dispose();
   }

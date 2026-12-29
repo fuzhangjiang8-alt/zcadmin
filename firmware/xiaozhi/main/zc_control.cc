@@ -102,6 +102,7 @@ void deliver(const cJSON* data) {
         }
         std::lock_guard<std::mutex> lock(guard);
         receipt = {item.id,"update_rejected",false,false};
+        zc_request_sync();
         return;
     }
     {
@@ -115,6 +116,7 @@ void deliver(const cJSON* data) {
         std::lock_guard<std::mutex> lock(guard);
         receipt = {item.id,result.empty() ? (ok ? "ok" : "unsupported") : result,ok,false};
         executing = false;
+        zc_request_sync();
     });
 }
 
@@ -204,6 +206,7 @@ void register_voice() {
             zc_voice_id(id);
             voice = {id,k,v};
             voice_until = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+            zc_request_sync();
             return Str("等待同步和人工审批，尚未执行");
         });
 }

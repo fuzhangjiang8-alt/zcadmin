@@ -67,6 +67,7 @@ function models(schemas, names) {
 // 无显式响应模型时只推导已知的 Rust 包装类型；重定向、下载不套 JSON 信封。
 function resultType(response, status, signature, names) {
   if (response.content) return Object.entries(response.content).map(([type, value]) => code(type) + ' ' + describe(value.schema, names)).join('；');
+  if (status === '101') return '切换通信协议';
   if (status === '204') return '无响应体';
   if (status === '200' && /Api(?:Response|Result)<\(\)>/.test(signature)) return code('{"data":null}');
   if (status === '200' && signature.includes('ApiResponse<HashMap<String, String>>')) return 'data 为字符串键值表';

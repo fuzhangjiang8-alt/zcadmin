@@ -9,8 +9,11 @@ mod control_db;
 mod control_types;
 mod model;
 mod perm;
+mod realtime;
 mod repository;
 mod service;
+mod socket;
+pub use realtime::attach;
 
 use kernel::plugin::MenuDef;
 use kernel::prelude::*;

@@ -1292,6 +1292,8 @@ export default {
     goBack: '返回上一页',
   },
   control: {
+    push: "实时通知已连接",
+    poll: "定时刷新",
     title: "设备控制台",
     online: "在线",
     offline: "离线",

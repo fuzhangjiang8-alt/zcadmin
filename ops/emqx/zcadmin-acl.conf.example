@@ -1,0 +1,7 @@
+%% 专用 EMQX 实例的授权规则示例。先配置 TLS、强制认证和拒绝未匹配请求。
+%% 平台独立用户名 zc-notifier，替换时同时修改 IOT_MQTT_USERNAME。
+{allow, {username, "zc-notifier"}, {publish, [{qos, 1}, {retain, false}]}, ["zc/v1/device/+/wake", "zc/v1/changed/+/+"]}.
+{allow, {username, "zc-notifier"}, subscribe, [{eq, "zc/v1/changed/+/+"}]}.
+%% 设备用户名由管理员分配，为设备 UUID 小写形式。只读自己的通知主题。
+{allow, {username, {re, "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}}, subscribe, ["zc/v1/device/${username}/wake"]}.
+{deny, all}.

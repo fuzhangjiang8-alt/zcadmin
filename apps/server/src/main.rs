@@ -67,6 +67,10 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("应用装配失败")?;
 
+    // 仅在插件已装配时挂载事件通道，后台连接随应用统一停机。
+    #[cfg(feature = "plugin-iot")]
+    let app = plugin_iot::attach(app)?;
+
     let listener = tokio::net::TcpListener::bind(&config.server.bind)
         .await
         .with_context(|| format!("端口绑定失败: {}", config.server.bind))?;

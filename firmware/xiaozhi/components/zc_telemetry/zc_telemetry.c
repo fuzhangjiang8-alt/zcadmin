@@ -9,6 +9,10 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
+#if CONFIG_ZC_IOT_MQTT
+#include "mqtt_wake.h"
+#endif
 #include "nvs.h"
 #include <string.h>
 #include <time.h>
@@ -19,6 +23,8 @@ static char url[224], authorization[208];
 static bool started;
 static void (*sync_device)(int);
 static char sync_url[224];
+// 队列随固件常驻，通知只占一格，网络任务异常结束也不会悬挂任务句柄。
+static QueueHandle_t wake;
 
 typedef struct {
     char *data;
@@ -86,11 +92,22 @@ static int post_once(const char *endpoint, const char *body, response_t *respons
 // 首次等待原固件完成启动。仅在已关联 Wi-Fi 且时钟基本有效时采样，不影响配网。
 static void run(void *unused) {
     (void)unused;
+    const TickType_t period = pdMS_TO_TICKS(60000);
+    TickType_t last = xTaskGetTickCount();
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(60000));
+        TickType_t elapsed = xTaskGetTickCount() - last;
+        TickType_t wait = elapsed >= period ? 0 : period - elapsed;
+        uint8_t signal;
+        if (wake) xQueueReceive(wake, &signal, wait);
+        else vTaskDelay(wait);
+        bool due = xTaskGetTickCount() - last >= period;
+        if (due) last = xTaskGetTickCount();
+        // 通知突发时合并并限频，避免重复 TLS 握手挤占语音内存。
+        if (!due) vTaskDelay(pdMS_TO_TICKS(250));
         wifi_ap_record_t ap;
         if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK || time(NULL) < 1704067200) continue;
         if (sync_device) sync_device(ap.rssi);
+        if (!due) continue;
         uint8_t entropy[16];
         char body[96];
         esp_fill_random(entropy, sizeof(entropy));
@@ -110,6 +127,13 @@ static void run(void *unused) {
     }
 }
 #endif
+
+void zc_request_sync(void) {
+#if CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
+    uint8_t signal = 1;
+    if (wake) xQueueOverwrite(wake, &signal);
+#endif
+}
 
 void zc_voice_id(char id[37]) {
     uint8_t entropy[16];
@@ -141,8 +165,16 @@ esp_err_t zc_telemetry_start_with_sync(void (*sync)(int)) {
     esp_err_t err = read_config();
     if (err != ESP_OK) return err;
     sync_device = sync;
-    if (xTaskCreate(run, "zc_report", sync ? 12288 : 8192, NULL, 1, NULL) != pdPASS) return ESP_ERR_NO_MEM;
+    if (sync) wake = xQueueCreate(1, sizeof(uint8_t));
+    if (xTaskCreate(run, "zc_report", sync ? 12288 : 8192, NULL, 1, NULL) != pdPASS) {
+        if (wake) { vQueueDelete(wake); wake = NULL; }
+        return ESP_ERR_NO_MEM;
+    }
     started = true;
+#if CONFIG_ZC_IOT_MQTT
+    if (sync && (!wake || zc_mqtt_start() != ESP_OK))
+        ESP_LOGW(TAG, "MQTT unavailable, retaining HTTPS sync");
+#endif
     return ESP_OK;
 #else
     return ESP_ERR_NOT_SUPPORTED;

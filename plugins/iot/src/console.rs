@@ -1,6 +1,7 @@
 //! 小智控制台与固件直连接口。用户只提交意图，真实执行以设备回执为准。
+use crate::realtime::Live;
 use crate::{control, control_types::*, perm};
-use axum::http::HeaderMap;
+use axum::{http::HeaderMap, Extension};
 use kernel::prelude::*;
 
 /// 查看授权设备的实时状态、最近任务及可管理的固件。
@@ -23,6 +24,7 @@ pub(crate) async fn console_snapshot(
  (status=404,description="不可见"),(status=409,description="离线、忙或不支持"),(status=422,description="参数无效")))]
 pub(crate) async fn queue_command(
     State(s): State<AppState>,
+    live: Option<Extension<Live>>,
     user: CurrentUser,
     tx: TenantTx,
     Path(id): Path<Uuid>,
@@ -30,6 +32,9 @@ pub(crate) async fn queue_command(
 ) -> ApiResult<Uuid> {
     perm::require(&user, perm::DEVICE_LIST)?;
     let job = control::create(tx, &user, id, a).await?;
+    if let Some(live) = live {
+        live.changed(user.tenant_id, id, true);
+    }
     audit(&s, &user, job, "iot.command.create").await;
     Ok(ApiResponse::new(job))
 }
@@ -40,6 +45,7 @@ pub(crate) async fn queue_command(
  responses((status=200,description="已处理"),(status=403,description="权限不足或需近期认证"),(status=404,description="不可见"),(status=409,description="状态变化")))]
 pub(crate) async fn command_decision(
     State(s): State<AppState>,
+    live: Option<Extension<Live>>,
     user: CurrentUser,
     tx: TenantTx,
     Path((id, job)): Path<(Uuid, Uuid)>,
@@ -47,6 +53,9 @@ pub(crate) async fn command_decision(
 ) -> ApiResult<()> {
     perm::require(&user, perm::DEVICE_LIST)?;
     control::decide(tx, &user, id, job, q.approve).await?;
+    if let Some(live) = live {
+        live.changed(user.tenant_id, id, q.approve);
+    }
     audit(
         &s,
         &user,
@@ -76,14 +85,17 @@ pub(crate) async fn device_sync(
     user: CurrentUser,
     tx: TenantTx,
     headers: HeaderMap,
+    live: Option<Extension<Live>>,
     Path(id): Path<Uuid>,
     Json(p): Json<DevicePulse>,
 ) -> ApiResult<Option<DeviceDelivery>> {
     perm::require(&user, perm::DEVICE_LIST)?;
     perm::require(&user, perm::DEVICE_SYNC)?;
-    control::sync(tx, &user, id, &headers, p)
-        .await
-        .map(ApiResponse::new)
+    let delivery = control::sync(tx, &user, id, &headers, p).await?;
+    if let Some(live) = live {
+        live.changed(user.tenant_id, id, false);
+    }
+    Ok(ApiResponse::new(delivery))
 }
 
 /// 登记目标设备的签名固件元数据，不接受下载地址。需要已登录会话及近期认证。
@@ -93,6 +105,7 @@ pub(crate) async fn device_sync(
  (status=404,description="不可见"),(status=409,description="板型不符或版本重复"),(status=422,description="参数无效")))]
 pub(crate) async fn register_firmware(
     State(s): State<AppState>,
+    live: Option<Extension<Live>>,
     user: CurrentUser,
     tx: TenantTx,
     Path(id): Path<Uuid>,
@@ -101,6 +114,9 @@ pub(crate) async fn register_firmware(
     perm::require(&user, perm::DEVICE_LIST)?;
     perm::require(&user, perm::FIRMWARE_MANAGE)?;
     let release = control::register(tx, &user, id, m).await?;
+    if let Some(live) = live {
+        live.changed(user.tenant_id, id, false);
+    }
     kernel::audit::record_user(
         &s.db,
         &user,

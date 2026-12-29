@@ -76,6 +76,11 @@ services:
       # 应用使用 NOBYPASSRLS 角色连接；zcadmin（超级用户）只用于初始化/运维。
       DATABASE_URL: postgres://zcadmin_app:zcadmin_app@postgres:5432/zcadmin
       BIND_ADDR: 0.0.0.0:8080
+      IOT_MQTT_ENABLED: ${IOT_MQTT_ENABLED:-false}
+      IOT_MQTT_HOST: ${IOT_MQTT_HOST:-}
+      IOT_MQTT_PORT: ${IOT_MQTT_PORT:-8883}
+      IOT_MQTT_USERNAME: ${IOT_MQTT_USERNAME:-}
+      IOT_MQTT_PASSWORD: ${IOT_MQTT_PASSWORD:-}
       WEB_DIST: /app/web
       AUTH_DEV_PASSWORD: ${AUTH_DEV_PASSWORD:-admin123456}
       RUST_LOG: info

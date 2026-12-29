@@ -2876,6 +2876,44 @@
         }
       }
     },
+    "/api/iot/devices/{id}/events": {
+      "get": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "订阅单设备变更信号，禁止应用凭据、跨站 Cookie 和超出数据范围的连接。",
+        "operationId": "events",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备编号",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "WebSocket 升级，文本 changed 表示需重新读取控制台"
+          },
+          "400": {
+            "description": "需要 WebSocket 握手"
+          },
+          "403": {
+            "description": "无权限或来源不合法"
+          },
+          "404": {
+            "description": "不可见"
+          },
+          "503": {
+            "description": "通道不可用或已达容量"
+          }
+        }
+      }
+    },
     "/api/iot/devices/{id}/firmware": {
       "post": {
         "tags": [

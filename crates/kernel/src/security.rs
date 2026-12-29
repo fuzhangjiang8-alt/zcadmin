@@ -36,9 +36,7 @@ pub async fn headers(req: Request<Body>, next: Next) -> Response {
         HeaderValue::from_static("no-referrer"),
     );
     // frame-ancestors 与 X-Frame-Options 双保险（旧浏览器读前者，新浏览器读后者）
-    // connect-src 只放 'self'：源码里没有任何 WebSocket 使用（见 notices.rs 的说明），
-    // 放开 `ws:` / `wss:` 等于允许页面把窃取的数据发到任意 WS 端点。
-    // 将来真正上 WS 网关时，再显式加回具体域名，不要用通配。
+    // 设备控制台的 WebSocket 只连接同源网关，禁止放开任意 ws/wss 端点。
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(

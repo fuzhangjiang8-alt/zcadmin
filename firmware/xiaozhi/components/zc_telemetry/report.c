@@ -1,6 +1,7 @@
 // 受限的上报目标和请求格式，绝不把凭据拼接到 URL。
 #include "report.h"
 #include <stdio.h>
+#include <ctype.h>
 #include <string.h>
 
 static bool uuid_text(const char *text) {
@@ -10,6 +11,22 @@ static bool uuid_text(const char *text) {
         if (hyphen ? text[i] != '-' : !strchr("0123456789abcdefABCDEF", text[i])) return false;
     }
     return true;
+}
+
+bool zc_wake_topic(const char *device, const char *host, char topic[64]) {
+    const char chars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-";
+    if (!uuid_text(device) || !host[0] || host[0] == '.' || host[strlen(host)-1] == '.' ||
+        strspn(host, chars) != strlen(host) || strstr(host, "..")) return false;
+    int n = snprintf(topic, 64, "zc/v1/device/%s/wake", device);
+    if (n <= 0 || n >= 64) return false;
+    for (int i = 0; i < n; ++i) topic[i] = (char)tolower((unsigned char)topic[i]);
+    return true;
+}
+
+bool zc_is_wake(const char *expected, const char *topic, size_t length, const char *data,
+                size_t size, bool retained) {
+    return !retained && topic && data && size == 4 && length == strlen(expected) &&
+           !memcmp(expected, topic, length) && !memcmp(data, "sync", 4);
 }
 
 bool zc_endpoint(const zc_settings_t *cfg, char url[224], char auth[208]) {

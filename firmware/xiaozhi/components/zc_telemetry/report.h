@@ -2,6 +2,14 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
+
+/// 构造按设备隔离的固定主题，拒绝无效域名、通配符及非法编码。
+bool zc_wake_topic(const char *device, const char *host, char topic[64]);
+
+/// 仅接受本机主题的非保留完整 sync 信号，不解析动作值。
+bool zc_is_wake(const char *expected, const char *topic, size_t length, const char *data,
+                size_t size, bool retained);
 
 typedef struct {
     char host[128];

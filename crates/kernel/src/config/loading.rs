@@ -42,6 +42,7 @@ impl Config {
 
     /// 把关闭 SQL 超时、无效容量和反向超时预算挡在启动期，避免线上无限等待。
     pub(super) fn validate(&self) -> anyhow::Result<()> {
+        self.plugins.mqtt.validate()?;
         self.validate_database()?;
         self.validate_runtime()
     }

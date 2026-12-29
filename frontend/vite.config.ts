@@ -25,6 +25,7 @@ export default defineConfig({
       // 所有 /api 请求转发到 Rust 后端
       '/api': {
         target: backendTarget,
+        ws: true,
         changeOrigin: false,
         // 仅代理自身连接出错时返回网关状态，不覆盖后端真实的业务响应。
         configure(proxy) {
