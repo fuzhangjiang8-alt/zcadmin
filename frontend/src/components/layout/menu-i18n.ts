@@ -37,6 +37,8 @@ export const BUILTIN_MENUS: Record<string, [string, string]> = {
   '/crm/pipeline': ['商机漏斗', 'nav.crmPipeline'],
   '/crm/contracts': ['合同', 'nav.crmContracts'],
   '/crm/payments': ['回款', 'nav.crmPayments'],
+  '/iot/devices': ['设备监测', 'iot.title'],
+  '/im/messages': ['站内聊天', 'im.title'],
   '/workflow/requests': ['审批中心', 'nav.workflow'],
 };
 

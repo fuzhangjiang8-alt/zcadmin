@@ -3,7 +3,8 @@
 //! 边界：账单主体/状态在 `tenant_admin`；对账与催收在各自模块。
 //! 关键约束：收款/退款都写流水表，并在收满时自动把账单置为 paid。
 
-use axum::extract::{Path, State};
+use crate::response::{Page, PageQuery};
+use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
@@ -17,6 +18,7 @@ use crate::response::ApiResponse;
 use crate::state::AppState;
 use crate::system::{require_perm, require_platform};
 use crate::tenant::TenantTx;
+use crate::tenant_bill_ledger::{post as post_entry, Entry};
 
 /// 收款/退款路由（挂在 `/api/system` 下）。
 pub(crate) fn router() -> Router<AppState> {
@@ -25,6 +27,7 @@ pub(crate) fn router() -> Router<AppState> {
             "/tenants/bills/{id}/payments",
             get(list_bill_payments).post(create_bill_payment),
         )
+        .route("/tenants/bills/{id}/payments/page", get(page_bill_payments))
         .route("/tenants/bills/{id}/refunds", post(create_bill_refund))
 }
 
@@ -54,6 +57,8 @@ pub struct BillPaymentVo {
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BillPaymentRequest {
+    /// 同一账单每次新操作使用新的 UUID；重试原请求复用，旧客户端可省略。
+    pub request_id: Option<Uuid>,
     /// 金额（分）。
     pub amount_cents: i64,
     /// 方式：bank / cash / other。
@@ -97,12 +102,12 @@ async fn list_bill_payments(
     tag = "system",
     params(("id" = Uuid, Path, description = "账单 id")),
     request_body = BillPaymentRequest,
-    responses((status = 200, description = "已登记", body = ApiResponse<BillPaymentVo>))
+    responses((status = 200, description = "已登记", body = ApiResponse<BillPaymentVo>), (status = 409, description = "请求编号冲突或余额异常"))
 )]
 async fn create_bill_payment(
     State(state): State<AppState>,
     user: CurrentUser,
-    mut tx: TenantTx,
+    tx: TenantTx,
     Path(id): Path<Uuid>,
     Json(req): Json<BillPaymentRequest>,
 ) -> Result<ApiResponse<BillPaymentVo>, AppError> {
@@ -114,52 +119,23 @@ async fn create_bill_payment(
     if req.method.trim().is_empty() {
         return Err(AppError::Validation("收款方式不能为空".into()));
     }
-    let bill: Option<(String, i64, Uuid)> = sqlx::query_as(
-        "SELECT status, total_cents, tenant_id FROM sys.sys_tenant_bill WHERE id = $1",
+    let (vo, created) = post_entry(
+        tx,
+        id,
+        user.user_id,
+        Entry {
+            request_id: req.request_id,
+            kind: "payment",
+            amount: req.amount_cents,
+            method: req.method.trim(),
+            reference: req.reference.as_deref(),
+            note: req.note.as_deref(),
+        },
     )
-    .bind(id)
-    .fetch_optional(&mut *tx)
     .await?;
-    let Some((status, total_cents, tenant_id)) = bill else {
-        return Err(AppError::NotFound);
-    };
-    if status != "issued" {
-        return Err(AppError::Validation("只有已出账账单可以登记收款".into()));
+    if !created {
+        return Ok(ApiResponse::new(vo));
     }
-    let paid: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(sum(CASE WHEN kind = 'refund' THEN -amount_cents ELSE amount_cents END), 0)::bigint
-         FROM sys.sys_tenant_bill_payment WHERE bill_id = $1",
-    )
-    .bind(id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if paid + req.amount_cents > total_cents {
-        return Err(AppError::Validation("收款金额超过未收余额".into()));
-    }
-    let vo: BillPaymentVo = sqlx::query_as(
-        "INSERT INTO sys.sys_tenant_bill_payment
-             (id, bill_id, tenant_id, amount_cents, method, reference, note, created_by)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, bill_id, amount_cents, kind, method, reference, note, created_at",
-    )
-    .bind(id)
-    .bind(tenant_id)
-    .bind(req.amount_cents)
-    .bind(req.method.trim())
-    .bind(&req.reference)
-    .bind(&req.note)
-    .bind(user.user_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if paid + req.amount_cents >= total_cents {
-        sqlx::query(
-            "UPDATE sys.sys_tenant_bill SET status = 'paid', updated_at = now() WHERE id = $1",
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await?;
     crate::audit::record_user(
         &state.db,
         &user,
@@ -167,7 +143,7 @@ async fn create_bill_payment(
         "sys_tenant_bill",
         Some(&id.to_string()),
         Some(serde_json::json!({
-            "amountCents": req.amount_cents,
+            "paymentId": vo.id, "requestId": req.request_id, "amountCents": req.amount_cents,
             "method": req.method,
             "reference": req.reference
         })),
@@ -180,6 +156,8 @@ async fn create_bill_payment(
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BillRefundRequest {
+    /// 同一账单每次新操作使用新的 UUID；重试原请求复用，旧客户端可省略。
+    pub request_id: Option<Uuid>,
     /// 退款金额（分）。
     pub amount_cents: i64,
     /// 退款原因。
@@ -193,12 +171,12 @@ pub struct BillRefundRequest {
     tag = "system",
     params(("id" = Uuid, Path, description = "账单 id")),
     request_body = BillRefundRequest,
-    responses((status = 200, description = "已退款", body = ApiResponse<BillPaymentVo>))
+    responses((status = 200, description = "已退款", body = ApiResponse<BillPaymentVo>), (status = 409, description = "请求编号冲突或余额异常"))
 )]
 async fn create_bill_refund(
     State(state): State<AppState>,
     user: CurrentUser,
-    mut tx: TenantTx,
+    tx: TenantTx,
     Path(id): Path<Uuid>,
     Json(req): Json<BillRefundRequest>,
 ) -> Result<ApiResponse<BillPaymentVo>, AppError> {
@@ -210,50 +188,23 @@ async fn create_bill_refund(
     if req.reason.trim().is_empty() {
         return Err(AppError::Validation("退款原因不能为空".into()));
     }
-    let bill: Option<(String, i64, Uuid)> = sqlx::query_as(
-        "SELECT status, total_cents, tenant_id FROM sys.sys_tenant_bill WHERE id = $1",
+    let (vo, created) = post_entry(
+        tx,
+        id,
+        user.user_id,
+        Entry {
+            request_id: req.request_id,
+            kind: "refund",
+            amount: req.amount_cents,
+            method: "refund",
+            reference: None,
+            note: Some(req.reason.trim()),
+        },
     )
-    .bind(id)
-    .fetch_optional(&mut *tx)
     .await?;
-    let Some((status, total_cents, tenant_id)) = bill else {
-        return Err(AppError::NotFound);
-    };
-    if status != "issued" && status != "paid" {
-        return Err(AppError::Validation("只有已出账/已收款账单可以退款".into()));
+    if !created {
+        return Ok(ApiResponse::new(vo));
     }
-    let paid: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(sum(CASE WHEN kind = 'refund' THEN -amount_cents ELSE amount_cents END), 0)::bigint
-         FROM sys.sys_tenant_bill_payment WHERE bill_id = $1",
-    )
-    .bind(id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if req.amount_cents > paid {
-        return Err(AppError::Validation("退款金额超过已收余额".into()));
-    }
-    let vo: BillPaymentVo = sqlx::query_as(
-        "INSERT INTO sys.sys_tenant_bill_payment
-             (id, bill_id, tenant_id, amount_cents, kind, method, reference, note, created_by)
-         VALUES (gen_random_uuid(), $1, $2, $3, 'refund', 'refund', NULL, $4, $5)
-         RETURNING id, bill_id, amount_cents, kind, method, reference, note, created_at",
-    )
-    .bind(id)
-    .bind(tenant_id)
-    .bind(req.amount_cents)
-    .bind(req.reason.trim())
-    .bind(user.user_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if status == "paid" && paid - req.amount_cents < total_cents {
-        sqlx::query(
-            "UPDATE sys.sys_tenant_bill SET status = 'issued', updated_at = now() WHERE id = $1",
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await?;
     crate::audit::record_user(
         &state.db,
         &user,
@@ -261,10 +212,28 @@ async fn create_bill_refund(
         "sys_tenant_bill",
         Some(&id.to_string()),
         Some(serde_json::json!({
-            "amountCents": req.amount_cents,
+            "paymentId": vo.id, "requestId": req.request_id, "amountCents": req.amount_cents,
             "reason": req.reason
         })),
     )
     .await;
     Ok(ApiResponse::new(vo))
+}
+
+/// 按账单分页查询收退款，旧全量接口保留兼容；按时间和流水 ID 倒序。
+#[utoipa::path(get,path="/api/system/tenants/bills/{id}/payments/page",tag="system",
+ params(("id"=Uuid,Path,description="账单 id"),("page"=Option<u64>,Query),("size"=Option<u64>,Query)),
+ responses((status=200,description="收退款分页",body=ApiResponse<Page<BillPaymentVo>>)))]
+async fn page_bill_payments(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<Uuid>,
+    Query(page): Query<PageQuery>,
+) -> Result<ApiResponse<Page<BillPaymentVo>>, AppError> {
+    require_platform(&user)?;
+    require_perm(&user, crate::perms::TENANT_LIST)?;
+    let mut tx = TenantTx::platform_snapshot(&state.db, &user).await?;
+    let result = crate::tenant_bill_repository::payments(&mut tx, id, page).await?;
+    tx.commit().await?;
+    Ok(ApiResponse::new(result))
 }

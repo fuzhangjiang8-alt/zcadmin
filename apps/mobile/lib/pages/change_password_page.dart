@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 
 import '../api_client.dart';
+import '../ui/auth_layout.dart';
 
 class ChangePasswordPage extends StatefulWidget {
   const ChangePasswordPage({super.key, required this.api});
@@ -52,50 +53,41 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: false,
-      child: Scaffold(
-        appBar: AppBar(title: const Text('修改密码'), automaticallyImplyLeading: false),
-        body: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            const Text('首次登录必须先修改密码。'),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _oldPassword,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: '当前密码'),
+        canPop: false,
+        child: AuthLayout(title: '修改密码', subtitle: '首次登录必须先修改密码。', children: [
+          TextField(
+            controller: _oldPassword,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: '当前密码'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _newPassword,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: '新密码'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _confirm,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: '确认新密码'),
+          ),
+          const SizedBox(height: 12),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(_error!, style: const TextStyle(color: Colors.red)),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _newPassword,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: '新密码'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _confirm,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: '确认新密码'),
-            ),
-            const SizedBox(height: 12),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(_error!, style: const TextStyle(color: Colors.red)),
-              ),
-            FilledButton(
-              onPressed: _loading ? null : _submit,
-              child: _loading
-                  ? const SizedBox(
-                      height: 18,
-                      width: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('确认修改'),
-            ),
-          ],
-        ),
-      ),
-    );
+          FilledButton(
+            onPressed: _loading ? null : _submit,
+            child: _loading
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('确认修改'),
+          ),
+        ]));
   }
 }

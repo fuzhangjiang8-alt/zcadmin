@@ -78,7 +78,7 @@ test('授权搜索只过滤显示项，写入时保留搜索外的原绑定', as
   await page.getByText('编辑用户').click();
   await expect(page.locator('.changes')).toHaveText('已选 2 项 · 新增 1 · 移除 0');
   await page.locator('.ant-drawer-open').getByRole('button', { name: /保\s*存/ }).click();
-  await expect.poll(() => state.writes).toEqual([['/api/system/roles/r/permissions', { ids: ['a', 'b'] }]]);
+  await expect.poll(() => state.writes).toEqual([['/api/system/roles/r/permissions', { ids: ['a', 'b'], expectedIds: ['a'] }]]);
 });
 
 test('窄屏用抽屉切换三级菜单，页面无整体横向溢出', async ({ page }) => {
@@ -107,7 +107,7 @@ test('岗位分页保留未加载绑定，第二页勾选可见且提交使用 p
   await page.getByText('加载更多岗位').click();
   await expect(page.getByRole('checkbox', { name: /岗位2/ })).toBeChecked();
   await page.getByRole('dialog').getByRole('button', { name: /保\s*存/ }).click();
-  await expect.poll(() => state.writes).toEqual([['/api/system/users/sam/posts', { postIds: ['p2', 'p1'] }]]);
+  await expect.poll(() => state.writes).toEqual([['/api/system/users/sam/posts', { postIds: ['p2', 'p1'], expectedIds: ['p2'] }]]);
 });
 
 test('编辑有脱敏资料的账号时，对清空字段做明确确认，取消保留表单', async ({ page }) => {
@@ -251,7 +251,7 @@ test('角色的自定义范围自动预览，无需手动选择示例部门；�
   await page.getByPlaceholder('搜索名称、编码或分组').fill('南区 / 运营部');
   await page.getByText('南区 / 运营部').click();
   await page.getByRole('dialog').getByRole('button', { name: /保\s*存/ }).click();
-  await expect.poll(() => state.writes).toEqual([['/api/system/roles/r/depts', { deptIds: ['d0', 'd1'] }]]);
+  await expect.poll(() => state.writes).toEqual([['/api/system/roles/r/depts', { deptIds: ['d0', 'd1'], expectedIds: ['d0'] }]]);
 });
 
 test('导出不支持状态筛选，取消范围确认不会创建任务', async ({ page }) => {

@@ -6,7 +6,7 @@
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, put};
 use axum::{Json, Router};
-use chrono::Utc;
+use chrono::{Datelike, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -46,6 +46,8 @@ pub struct TenantBillVo {
     pub month: String,
     /// 币种。
     pub currency: String,
+    /// 实时估算 live 或月内快照 snapshot；价格为当前租户报价。
+    pub usage_source: String,
     /// 平均用户数。
     pub avg_users: f64,
     /// 平均存储字节。
@@ -79,7 +81,7 @@ async fn update_tenant_billing(
     if req.price_per_user_month_cents < 0 || req.price_per_gb_month_cents < 0 {
         return Err(AppError::Validation("计费单价不能为负".into()));
     }
-    if req.currency.len() != 3 {
+    if req.currency.len() != 3 || !req.currency.bytes().all(|c| c.is_ascii_alphabetic()) {
         return Err(AppError::Validation("币种必须为 3 位代码".into()));
     }
     let affected = sqlx::query(
@@ -136,10 +138,12 @@ async fn tenant_bill(
 ) -> Result<ApiResponse<TenantBillVo>, AppError> {
     require_platform(&user)?;
     require_perm(&user, crate::perms::TENANT_LIST)?;
-    let month = q
-        .month
-        .filter(|m| m.len() == 7)
-        .unwrap_or_else(|| Utc::now().format("%Y-%m").to_string());
+    let date =
+        crate::tenant_bill_report::month(q.month)?.unwrap_or_else(|| Utc::now().date_naive());
+    let date = date
+        .with_day(1)
+        .ok_or_else(|| AppError::Validation("月份无效".into()))?;
+    let month = date.format("%Y-%m").to_string();
     let (currency, price_user, price_gb): (String, i32, i32) = sqlx::query_as(
         "SELECT currency, price_per_user_month_cents, price_per_gb_month_cents
          FROM sys.sys_tenant WHERE id = $1 AND deleted_at IS NULL",
@@ -148,73 +152,26 @@ async fn tenant_bill(
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
-    let (avg_users, avg_storage) = query_monthly_usage(&state.db, id, &month).await?;
-    let user_amount = (avg_users * f64::from(price_user)).ceil() as i64;
-    let storage_gb = avg_storage / 1024.0 / 1024.0 / 1024.0;
-    let storage_amount = (storage_gb * f64::from(price_gb)).ceil() as i64;
+    let q = crate::tenant_bill_usage::preview(&state.db, id, date, price_user, price_gb).await?;
     Ok(ApiResponse::new(TenantBillVo {
         month,
         currency,
-        avg_users,
-        avg_storage_bytes: avg_storage,
-        user_amount_cents: user_amount,
-        storage_amount_cents: storage_amount,
-        total_cents: user_amount + storage_amount,
+        usage_source: q.source,
+        avg_users: q.users,
+        avg_storage_bytes: q.storage,
+        user_amount_cents: q.user_amount,
+        storage_amount_cents: q.storage_amount,
+        total_cents: q.total,
     }))
 }
 
-/// 查询租户指定月份的平均用户数与平均存储字节（无日快照时回退查询当前实时数据）。
-async fn query_monthly_usage(
-    pool: &sqlx::PgPool,
-    tenant_id: Uuid,
-    month: &str,
-) -> Result<(f64, f64), AppError> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-        .bind(tenant_id.to_string())
-        .execute(&mut *tx)
-        .await?;
-    let (avg_users, avg_storage, snapshots): (f64, f64, i64) = sqlx::query_as(
-        "SELECT COALESCE(AVG(user_count), 0)::float8,
-                COALESCE(AVG(storage_used), 0)::float8,
-                count(*)::bigint
-         FROM sys.sys_tenant_usage_snapshot
-         WHERE tenant_id = $1
-           AND snapshot_date >= to_date($2 || '-01', 'YYYY-MM-DD')
-           AND snapshot_date < to_date($2 || '-01', 'YYYY-MM-DD') + interval '1 month'",
-    )
-    .bind(tenant_id)
-    .bind(month)
-    .fetch_one(&mut *tx)
-    .await?;
-    let result = if snapshots == 0 {
-        let users: i64 = sqlx::query_scalar(
-            "SELECT count(*)::bigint FROM sys.sys_user WHERE tenant_id = $1 AND deleted_at IS NULL",
-        )
-        .bind(tenant_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        let storage: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(sum(size_bytes), 0)::bigint FROM sys.sys_file WHERE tenant_id = $1 AND deleted_at IS NULL",
-        )
-        .bind(tenant_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        (users as f64, storage as f64)
-    } else {
-        (avg_users, avg_storage)
-    };
-    tx.commit().await?;
-    Ok(result)
-}
-
-/// 导出所有租户月度账单（CSV）。
+/// 按当前报价导出租户月度用量预估（CSV，非正式应收对账）。
 #[utoipa::path(
     get,
     path = "/api/system/tenants/bills/export",
     tag = "system",
     params(("month" = Option<String>, Query, description = "YYYY-MM，默认当月")),
-    responses((status = 200, description = "CSV 文件"))
+    responses((status = 200, description = "预估 CSV（含用量依据，非正式对账）"))
 )]
 async fn export_tenant_bills(
     State(state): State<AppState>,
@@ -224,38 +181,33 @@ async fn export_tenant_bills(
     use axum::response::IntoResponse;
     require_platform(&user)?;
     require_perm(&user, crate::perms::TENANT_LIST)?;
-    let month = q
-        .month
-        .filter(|m| m.len() == 7)
-        .unwrap_or_else(|| Utc::now().format("%Y-%m").to_string());
-    let tenants: Vec<(Uuid, String, String, String, i32, i32)> = sqlx::query_as(
-        "SELECT id, code, name, currency, price_per_user_month_cents, price_per_gb_month_cents
-         FROM sys.sys_tenant WHERE deleted_at IS NULL ORDER BY code",
-    )
-    .fetch_all(&state.db)
-    .await?;
+    let date =
+        crate::tenant_bill_report::month(q.month)?.unwrap_or_else(|| Utc::now().date_naive());
+    let date = date
+        .with_day(1)
+        .ok_or_else(|| AppError::Validation("月份无效".into()))?;
+    let month = date.format("%Y-%m").to_string();
+    let tenants = crate::tenant_bill_usage::estimates(&state.db, &user, date).await?;
     let mut csv = String::from(
-        "tenant_code,tenant_name,month,currency,avg_users,avg_storage_gb,user_amount_cents,storage_amount_cents,total_cents\n",
+        "tenant_code,tenant_name,month,currency,avg_users,avg_storage_gb,user_amount_cents,storage_amount_cents,total_cents,usage_source\n",
     );
-    for (id, code, name, currency, price_user, price_gb) in tenants {
-        let (avg_users, avg_storage) = query_monthly_usage(&state.db, id, &month).await?;
-        let storage_gb = avg_storage / 1024.0 / 1024.0 / 1024.0;
-        let user_amount = (avg_users * f64::from(price_user)).ceil() as i64;
-        let storage_amount = (storage_gb * f64::from(price_gb)).ceil() as i64;
+    for row in tenants {
+        let q = row.quote;
         csv.push_str(&format!(
-            "{},{},{},{},{:.2},{:.4},{},{},{}\n",
-            escape_csv(&code),
-            escape_csv(&name),
+            "{},{},{},{},{:.2},{:.4},{},{},{},{}\n",
+            escape_csv(&row.code),
+            escape_csv(&row.name),
             month,
-            currency,
-            avg_users,
-            storage_gb,
-            user_amount,
-            storage_amount,
-            user_amount + storage_amount
+            escape_csv(&row.currency),
+            q.users,
+            q.storage / 1073741824.0,
+            q.user_amount,
+            q.storage_amount,
+            q.total,
+            q.source
         ));
     }
-    let filename = format!("tenant-bills-{month}.csv");
+    let filename = format!("tenant-estimate-{month}.csv");
     Ok((
         [
             (
@@ -272,10 +224,25 @@ async fn export_tenant_bills(
         .into_response())
 }
 
+/// 租户填写的文本始终作为文本导出；转义分隔符和换行，不将内容解释为工作表公式。
 fn escape_csv(value: &str) -> String {
-    if value.contains(',') || value.contains('"') || value.contains('\n') {
+    if value.trim_start().starts_with(['=', '+', '-', '@']) {
+        return format!("\"'{}\"", value.replace('"', "\"\""));
+    }
+    if value.contains(',') || value.contains('"') || value.contains(['\n', '\r']) {
         format!("\"{}\"", value.replace('"', "\"\""))
     } else {
         value.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// 逗号、双引号、回车及公式前缀不应破坏单元格边界。
+    #[test]
+    fn estimate_csv_preserves_text() {
+        assert_eq!(super::escape_csv("normal"), "normal");
+        assert_eq!(super::escape_csv("=1+1"), "\"'=1+1\"");
+        assert_eq!(super::escape_csv("a,b\"c\r"), "\"a,b\"\"c\r\"");
     }
 }

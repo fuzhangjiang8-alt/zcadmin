@@ -52,32 +52,27 @@ function rustConstants(codes) {
 }
 
 const systemCodes = collect('system:');
-const crmCodes = collect('crm:');
-const workflowCodes = collect('workflow:');
+const pluginCodes = ['crm', 'workflow', 'iot', 'im'].map(id => ({ id, codes: collect(id + ':') }));
 
 const systemFile = path.join(root, 'crates/kernel/src/perms.rs');
 const systemContent = `//! 系统内置权限码常量（由 scripts/gen-perm-codes.mjs 生成，请勿手改）。\n\n${rustConstants(systemCodes)}`;
 
-const crmFile = path.join(root, 'plugins/crm/src/perm.rs');
-const crmExisting = toLf(fs.readFileSync(crmFile, 'utf8'));
-const crmHeader = crmExisting.split('// 权限码常量')[0].trimEnd();
-const crmContent = `${crmHeader}\n\n// 权限码常量（由 scripts/gen-perm-codes.mjs 生成，请勿手改）\n${rustConstants(crmCodes)}`;
-
-const workflowFile = path.join(root, 'plugins/workflow/src/perm.rs');
-const workflowExisting = toLf(fs.readFileSync(workflowFile, 'utf8'));
-const workflowHeader = workflowExisting.split('// 权限码常量')[0].trimEnd();
-const workflowContent = `${workflowHeader}\n\n// 权限码常量（由 scripts/gen-perm-codes.mjs 生成，请勿手改）\n${rustConstants(workflowCodes)}`;
+// 保留各插件权限声明，统一再生常量区，避免新插件遗漏前端权限码。
+const pluginFiles = pluginCodes.map(({ id, codes }) => {
+  const file = path.join(root, 'plugins', id, 'src/perm.rs');
+  const header = toLf(fs.readFileSync(file, 'utf8')).split('// 权限码常量')[0].trimEnd();
+  return [file, header + '\n\n// 权限码常量（由 scripts/gen-perm-codes.mjs 生成，请勿手改）\n' + rustConstants(codes)];
+});
 
 const tsFile = path.join(root, 'frontend/src/permissions.ts');
-const allCodes = [...systemCodes, ...crmCodes, ...workflowCodes].sort();
+const allCodes = [...systemCodes, ...pluginCodes.flatMap(p => p.codes)].sort();
 const tsContent = `// 由 scripts/gen-perm-codes.mjs 生成，请勿手改。\nexport const PERMS = {\n${allCodes
   .map((code) => `  ${constName(code)}: '${code}',`)
   .join('\n')}\n} as const;\n`;
 
 const updates = [
   [systemFile, systemContent],
-  [crmFile, crmContent],
-  [workflowFile, workflowContent],
+  ...pluginFiles,
   [tsFile, tsContent],
 ];
 
@@ -98,5 +93,5 @@ if (check && stale) process.exit(1);
 console.log(
   check
     ? '权限常量已是最新'
-    : `已生成 ${systemCodes.length} 个 system、${crmCodes.length} 个 crm、${workflowCodes.length} 个 workflow 常量`,
+    : `已生成 ${allCodes.length} 个权限常量`,
 );

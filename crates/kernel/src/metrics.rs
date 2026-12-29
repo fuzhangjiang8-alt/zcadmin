@@ -94,7 +94,7 @@ pub struct ProbeItemVo {
     pub key: String,
     /// 探针名称。
     pub name: String,
-    /// 状态：`healthy` / `degraded` / `unhealthy`。
+    /// 状态：`healthy` / `degraded` / `unhealthy` / `unknown`。
     pub status: String,
     /// 探测耗时（毫秒）。
     pub latency_ms: f64,
@@ -143,6 +143,26 @@ pub struct OpsKvItem {
     pub level: String,
 }
 
+/// 任务调度水位（同一周期重试以最后一次执行为准），不包含原始错误详情或存储路径。
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JobRunVo {
+    /// 任务标识。
+    pub job_key: String,
+    /// UTC 周期，日或月。
+    pub period_key: String,
+    /// running、succeeded 或 failed。
+    pub status: String,
+    /// 本次尝试开始时间。
+    pub started_at: DateTime<Utc>,
+    /// 完成时间，运行时为空。
+    pub finished_at: Option<DateTime<Utc>>,
+    /// 仅返回执行时长，毫秒。
+    pub elapsed_ms: i64,
+    /// 是否超过正常执行或调度间隔。
+    pub stale: bool,
+}
+
 /// 运维大屏点击下钻详情视图。
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -153,6 +173,8 @@ pub struct OpsDetailVo {
     pub status: String,
     /// 诊断键值明细列表。
     pub items: Vec<OpsKvItem>,
+    /// 平台任务中心的最近执行水位，其他模块及非平台身份始终为空。
+    pub runs: Vec<JobRunVo>,
     /// 关联的路由性能明细（当 `section == "requests"` 时返回全量路由）。
     pub routes: Vec<RouteMetricVo>,
 }

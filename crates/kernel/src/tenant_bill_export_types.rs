@@ -14,6 +14,7 @@ pub(crate) type BillExportRow = (
     i64,
     i64,
     String,
+    String,
 );
 
 /// 流水 sheet 行。
@@ -24,4 +25,8 @@ pub(crate) type PaymentExportRow = (
     i64,
     String,
     Option<String>,
+    String,
+    chrono::NaiveDate,
+    uuid::Uuid,
+    uuid::Uuid,
 );

@@ -49,7 +49,7 @@ function normalize(name) {
   return name
     .trim()
     .replace(/"/g, '')
-    .replace(/^(sys|crm|demo|workflow)\./, '')
+    .replace(/^(sys|crm|demo|workflow|iot|im)\./, '')
     .toLowerCase();
 }
 

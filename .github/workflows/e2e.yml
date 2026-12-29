@@ -1,8 +1,7 @@
 name: E2E (Playwright, manual/nightly)
 
 # 手动或夜间触发：先用 compose 拉起整栈（PG + app），等 /readyz 后跑浏览器冒烟。
-# 不进 PR 门禁——真实登录旅程（首登改密/MFA/跨部门审批/CRM 全链路）需专用测试库夹具，
-# 夹具就绪前本工作流只做登录页可达性冒烟（见 ADR-0016）。
+# 真实首登/改密/导出与逻辑备份恢复只在一次性栈运行；其他管理交互用模拟 API，未覆盖 MFA/跨部门审批。
 on:
   workflow_dispatch:
   schedule:
@@ -19,6 +18,17 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Install locked frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Generate ephemeral credentials for the disposable release stack
+        run: |
+          password="$(openssl rand -hex 22)!Az9"
+          master="1:$(openssl rand -base64 32)"
+          echo "::add-mask::$password"
+          echo "::add-mask::$master"
+          echo "AUTH_DEV_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "ZCADMIN_MASTER_KEYS=$master" >> "$GITHUB_ENV"
       - name: Boot stack
         run: |
           docker compose up -d --build
@@ -33,7 +43,23 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run e2e smoke
         working-directory: frontend
+        env:
+          E2E_DISPOSABLE_COMPOSE: "1"
         run: npx playwright test
+      - name: Logical restore rehearsal in a fresh database inside the disposable stack
+        run: |
+          set -euo pipefail
+          docker compose exec -T postgres createdb -U zcadmin -O zcadmin_app zc_restore_fixture
+          docker compose exec -T postgres pg_dump -U zcadmin -Fc zcadmin | \
+            docker compose exec -T postgres pg_restore -U zcadmin --exit-on-error -d zc_restore_fixture
+          docker compose exec -T postgres psql -X -U zcadmin -d zc_restore_fixture -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM sys.sys_user WHERE is_super AND NOT must_change_password)
+              OR NOT EXISTS (SELECT 1 FROM pg_class WHERE oid='sys.sys_export_task'::regclass AND relrowsecurity AND relforcerowsecurity)
+              OR EXISTS (SELECT 1 FROM sys.sys_export_task)
+            THEN RAISE EXCEPTION 'restored fixture mismatch'; END IF;
+          END $$;
+          SQL
       - name: Teardown
         if: always()
         run: docker compose down -v

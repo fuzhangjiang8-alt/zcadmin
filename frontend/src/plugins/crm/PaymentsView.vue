@@ -9,7 +9,7 @@
           </a-upload>
           <a-button v-perm="PERMS.PAYMENT_LIST" :loading="exporting" @click="exportNow">{{ t('crm.exportBtn') }}</a-button>
           <a-range-picker
-            v-model:value="paidRange"
+            :value="paidRange ?? undefined" @update:value="paidRange = $event ? [String($event[0]), String($event[1])] : null"
             value-format="YYYY-MM-DD"
             style="width: 240px"
             @change="applyFilter"
@@ -69,6 +69,7 @@
 </template>
 
 <script setup lang="ts">
+import { RangePicker as ARangePicker } from 'ant-design-vue';
 import ListOptions from '../../components/layout/ListOptions.vue';
 import { useListState } from '../../composables/useListState';
 import { refreshCrm } from './invalidate';

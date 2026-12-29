@@ -16,7 +16,9 @@ DO $$
 DECLARE
     s text;
 BEGIN
-    FOREACH s IN ARRAY ARRAY['sys', 'crm', 'workflow'] LOOP
+    FOREACH s IN ARRAY ARRAY['sys', 'crm', 'workflow', 'iot', 'im'] LOOP
+        -- 可选插件未部署时不存在对应 schema。
+        CONTINUE WHEN to_regnamespace(s) IS NULL;
         EXECUTE format('GRANT USAGE ON SCHEMA %I TO zcadmin_app', s);
         EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO zcadmin_app', s);
         EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA %I TO zcadmin_app', s);

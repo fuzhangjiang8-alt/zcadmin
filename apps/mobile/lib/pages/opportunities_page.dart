@@ -5,24 +5,12 @@
 import 'package:flutter/material.dart';
 
 import '../api_client.dart';
+import '../ui/crm_list.dart';
 import 'opportunity_detail_page.dart';
 
-class OpportunitiesPage extends StatefulWidget {
+class OpportunitiesPage extends StatelessWidget {
   const OpportunitiesPage({super.key, required this.api});
   final ApiClient api;
-
-  @override
-  State<OpportunitiesPage> createState() => _OpportunitiesPageState();
-}
-
-class _OpportunitiesPageState extends State<OpportunitiesPage> {
-  late Future<List<Map<String, dynamic>>> _future =
-      widget.api.opportunityList();
-
-  Future<void> _refresh() async {
-    setState(() => _future = widget.api.opportunityList());
-    await _future;
-  }
 
   String _money(dynamic cents) {
     final value = (cents as num? ?? 0) / 100;
@@ -30,56 +18,24 @@ class _OpportunitiesPageState extends State<OpportunitiesPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('商机'),
-        actions: [
-          IconButton(
-            onPressed: () =>
-                setState(() => _future = widget.api.opportunityList()),
-            icon: const Icon(Icons.refresh),
+  Widget build(BuildContext context) => CrmList(
+      title: '销售商机',
+      load: api.opportunityList,
+      keys: const ['name', 'stage'],
+      tile: (context, o) {
+        return ListTile(
+          leading: const Icon(Icons.trending_up_rounded),
+          title: Text('${o['name']}'),
+          subtitle: Text('${o['stage']}'),
+          trailing: Text(_money(o['amountCents'])),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => OpportunityDetailPage(
+                api: api,
+                opportunityId: '${o['id']}',
+              ),
+            ),
           ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(child: Text(snapshot.error.toString()));
-          }
-          final rows = snapshot.data ?? const [];
-          if (rows.isEmpty) {
-            return const Center(child: Text('暂无商机'));
-          }
-          return ListView.separated(
-            itemCount: rows.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
-            itemBuilder: (context, index) {
-              final o = rows[index];
-              return ListTile(
-                title: Text('${o['name']}'),
-                subtitle: Text('${o['stage']}'),
-                trailing: Text(_money(o['amountCents'])),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => OpportunityDetailPage(
-                      api: widget.api,
-                      opportunityId: '${o['id']}',
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
-      ),
-      ),
-    );
-  }
+        );
+      });
 }

@@ -25,6 +25,7 @@
 </template>
 
 <script setup lang="ts">
+import { Statistic as AStatistic } from 'ant-design-vue';
 // 审计统计条（从 AuditLogTable 拆出，控制单文件 ≤ 300 行）。
 import { useI18n } from 'vue-i18n';
 import { useAuditActionLabel } from '../composables/useAuditActionLabel';

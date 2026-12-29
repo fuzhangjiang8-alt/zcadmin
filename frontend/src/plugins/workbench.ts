@@ -25,12 +25,13 @@ export function visibleWidgets(
   enabledIds: ReadonlySet<string>,
   hasPerm: (code: string) => boolean,
 ): ResolvedWidget[] {
-  return plugins
+  const visible = plugins
     .filter((plugin) => enabledIds.has(plugin.id))
     .flatMap((plugin) => (plugin.widgets ?? []).map((w) => ({ ...w, pluginId: plugin.id })))
-    .filter((widget) => hasPerm(widget.perm))
-    // flatMap/filter 已生成新数组，原地排序不影响注册表；tsconfig lib 为 ES2022，未用 toSorted。
-    .sort((a, b) => a.order - b.order || a.key.localeCompare(b.key));
+    .filter((widget) => hasPerm(widget.perm));
+  // visible 是新数组，ES2022 环境支持原地排序。
+  visible.sort((a, b) => a.order - b.order || a.key.localeCompare(b.key));
+  return visible;
 }
 
 /** 计算可见快捷操作（规则同卡片，保持插件注册顺序）。 */

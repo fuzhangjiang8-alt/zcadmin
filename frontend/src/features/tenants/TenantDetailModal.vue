@@ -1,3 +1,4 @@
+<!-- 租户详情按租户隔离，切换或关闭后旧请求无法覆盖下一次结果。 -->
 <template>
   <a-modal
     :open="open"
@@ -7,7 +8,10 @@
     :body-style="{ maxHeight: '70vh', overflowY: 'auto' }"
     @update:open="emit('update:open', $event)"
   >
-    <a-spin :spinning="loading">
+    <a-alert v-if="isError" type="warning" :message="t('tenants.detailLoadFailed')">
+      <template #action><a-button :loading="loading" @click="refetch()">{{ t('common.refresh') }}</a-button></template>
+    </a-alert>
+    <a-spin v-else :spinning="loading">
       <a-tabs v-model:activeKey="activeTab">
         <a-tab-pane key="basic" :tab="t('tenants.tabBasic')">
           <a-descriptions :column="2" size="small" bordered>
@@ -76,9 +80,9 @@
 // =============================================================================
 
 import { computed, ref, watch } from 'vue';
-import { message } from 'ant-design-vue';
+import { useQuery } from '@tanstack/vue-query';
 import { useI18n } from 'vue-i18n';
-import { ApiError, http } from '../../api/client';
+import { http } from '../../api/client';
 import UsageTrendChart from '../../components/UsageTrendChart.vue';
 import { storageText } from './types';
 import type { TenantBill, TenantSummary, TenantVo, UsagePoint } from './types';
@@ -88,10 +92,20 @@ const props = defineProps<{ open: boolean; tenant: TenantVo | null }>();
 const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>();
 
 const { t } = useI18n();
-const loading = ref(false);
-const detail = ref<TenantSummary | null>(null);
-const usagePoints = ref<UsagePoint[]>([]);
-const bill = ref<TenantBill | null>(null);
+const { data, isFetching: loading, isError, refetch } = useQuery({
+  enabled: computed(() => props.open && !!props.tenant),
+  queryKey: computed(() => ['tenant-detail', props.tenant?.id] as const),
+  staleTime: 0,
+  gcTime: 0,
+  queryFn: ({ queryKey: [, id], signal }) => Promise.all([
+    http.get<TenantSummary>('/api/system/tenants/' + id + '/summary', signal),
+    http.get<UsagePoint[]>('/api/system/tenants/' + id + '/usage?days=30', signal),
+    http.get<TenantBill>('/api/system/tenants/' + id + '/bill', signal),
+  ]),
+});
+const detail = computed(() => data.value?.[0]);
+const usagePoints = computed(() => data.value?.[1] ?? []);
+const bill = computed(() => data.value?.[2]);
 const trendMetric = ref<'userCount' | 'storageMb' | 'customerCount' | 'contractCount'>('userCount');
 const activeTab = ref('basic');
 
@@ -131,31 +145,5 @@ const auditColumns = computed(() => [
   { title: t('tenants.colTime'), dataIndex: 'createdAt', key: 'createdAt', width: 190, customRender: ({ text }: { text: string | null }) => formatDateTime(text) },
 ]);
 
-async function load(): Promise<void> {
-  if (!props.tenant) return;
-  loading.value = true;
-  try {
-    const [summary, usage, currentBill] = await Promise.all([
-      http.get<TenantSummary>(`/api/system/tenants/${props.tenant.id}/summary`),
-      http.get<UsagePoint[]>(`/api/system/tenants/${props.tenant.id}/usage?days=30`),
-      http.get<TenantBill>(`/api/system/tenants/${props.tenant.id}/bill`),
-    ]);
-    detail.value = summary;
-    usagePoints.value = usage;
-    bill.value = currentBill;
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('tenants.detailLoadFailed'));
-  } finally {
-    loading.value = false;
-  }
-}
-
-watch(
-  () => props.open,
-  (open) => {
-    if (!open) return;
-    activeTab.value = 'basic';
-    void load();
-  },
-);
+watch([() => props.open, () => props.tenant?.id], () => { activeTab.value = 'basic'; });
 </script>

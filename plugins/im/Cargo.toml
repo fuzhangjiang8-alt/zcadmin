@@ -1,0 +1,19 @@
+[package]
+name = "plugin-im"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "站内单聊与回执"
+
+[dependencies]
+kernel = { workspace = true }
+axum = { workspace = true }
+sqlx = { workspace = true }
+serde = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+inventory = { workspace = true }
+anyhow = { workspace = true }
+utoipa = { workspace = true }

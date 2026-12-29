@@ -29,13 +29,13 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { EnterOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import { resolveMenuIcon } from '../../components/layout/menu-icons';
-import type { MenuNode } from '../../components/layout/menu';
-import { hasPerm, useSession } from '../../stores/session';
+import { useWorkspace } from './useWorkspace';
+import { useSession } from '../../stores/session';
 import { createLabel } from './createEntry';
 import { searchPages } from '../../i18n/menu-search';
-import { menuPages, relatedPaths, type Destination } from './navigation';
+import { relatedPaths, type Destination } from './navigation';
 
-const props = defineProps<{ menus: MenuNode[] }>();
+const { pages, favorites, recent } = useWorkspace();
 const { t } = useI18n();
 const { currentUser } = useSession();
 const route = useRoute();
@@ -44,21 +44,10 @@ const open = ref(false);
 const field = ref<HTMLInputElement>();
 const input = ref('');
 const active = ref(0);
-const recent = ref<string[]>([]);
 const shortcut = /Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
-const pages = computed(() => menuPages(props.menus).filter(item => {
-  if (!item.path.startsWith('/') || item.path.startsWith('//')) return false;
-  const dest = router.resolve(item.path);
-  const perm = dest.meta.perm;
-  return !!dest.name && (typeof perm !== 'string' || hasPerm(perm));
-}));
-watch(currentUser, () => { recent.value = []; open.value = false; });
-watch([pages, () => route.path], ([items, path]) => {
-  const available = recent.value.filter(p => p !== path && items.some(item => item.path === p));
-  recent.value = (items.some(item => item.path === path) ? [path, ...available] : available).slice(0, 5);
-}, { immediate: true });
+watch(currentUser, () => { open.value = false; });
 
-// 最近访问和相关功能不重复；没有输入时仍能浏览其余可用页面和当前页面的新建操作。
+// 收藏、最近访问和相关功能不重复；没有输入时仍能浏览其余可用页面和当前页面的新建操作。
 const rows = computed(() => {
   const actions = pages.value.flatMap(item => {
     const label = createLabel(item.path);
@@ -69,7 +58,7 @@ const rows = computed(() => {
   remaining.delete(route.path);
   const list: { item: Destination; group: string }[] = actions.filter(item => item.path === route.path)
     .map(item => ({ item, group: 'current' }));
-  for (const [group, paths] of [['recent', recent.value], ['related', relatedPaths(route.path)]] as const) {
+  for (const [group, paths] of [['favorites', favorites.value.map(item => item.path)], ['recent', recent.value], ['related', relatedPaths(route.path)]] as const) {
     for (const path of paths) {
       const item = remaining.get(path);
       if (item) { list.push({ item, group }); remaining.delete(path); }
@@ -114,9 +103,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcutKey));
 
 <style scoped>
 .jump, .target { display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--ad-color-text-secondary); border: 0; font: inherit; }
-.jump { line-height: 20px; background: var(--ad-color-bg); padding: 6px 10px; border-radius: 8px; font-size: 13px; white-space: nowrap; }
+.jump { line-height: 20px; background: #f5f7fb; border: 1px solid var(--ad-border); padding: 7px 10px; border-radius: 8px; font-size: 13px; white-space: nowrap; }
 .jump:hover, .jump:focus-visible { color: var(--ad-color-primary); background: var(--ad-color-primary-soft); }
-kbd { background: white; border: 1px solid var(--ad-border); border-radius: 4px; padding: 0 5px; font: 11px/18px system-ui; }
+kbd { margin-left: auto; background: white; border: 1px solid var(--ad-border); border-radius: 4px; padding: 0 5px; font: 11px/18px system-ui; }
 .find { width: 100%; padding: 10px 12px; border: 1px solid var(--ad-border-strong); border-radius: 8px; font: inherit; }
 .find:focus { outline: 2px solid var(--ad-color-primary-soft); border-color: var(--ad-color-primary); }
 .results { max-height: min(48dvh, 390px); overflow: auto; margin: 10px 0; }
@@ -125,6 +114,7 @@ kbd { background: white; border: 1px solid var(--ad-border); border-radius: 4px;
 .target { color: var(--ad-color-text); width: 100%; padding: 10px; border-radius: 7px; background: transparent; text-align: left; }
 .target[aria-selected="true"] { background: var(--ad-color-primary-soft); color: var(--ad-color-primary-deep); }
 small { margin-left: auto; max-width: 46%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ad-color-text-secondary); }
-@media (max-width: 960px) { .jump span:not(.anticon), kbd { display: none; } .jump { font-size: 16px; background: transparent; } }
+@media (min-width: 1160px) { .jump { width: clamp(226px, 20vw, 320px); } }
+@media (max-width: 1030px) { .jump span:not(.anticon), kbd { display: none; } .jump { font-size: 16px; background: transparent; border: 0; } }
 @media (max-width: 600px) { .keys { display: none; } }
 </style>

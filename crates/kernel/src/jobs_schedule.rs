@@ -4,39 +4,8 @@ use sqlx::PgPool;
 
 const LOCK_TENANT_BILL: i64 = 0x7A63_0005;
 
-async fn try_with_leader_lock<F, Fut>(pool: &PgPool, lock_id: i64, task: F)
-where
-    F: FnOnce() -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
-    let mut conn = match pool.acquire().await {
-        Ok(conn) => conn,
-        Err(error) => {
-            tracing::warn!(lock_id, %error, "月账单选主获取连接失败");
-            return;
-        }
-    };
-    match sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1)")
-        .bind(lock_id)
-        .fetch_one(&mut *conn)
-        .await
-    {
-        Ok(true) => task().await,
-        Ok(false) => return,
-        Err(error) => {
-            tracing::warn!(lock_id, %error, "月账单选主失败");
-            conn.close_on_drop();
-            return;
-        }
-    }
-    let _ = sqlx::query("SELECT pg_advisory_unlock($1)")
-        .bind(lock_id)
-        .execute(&mut *conn)
-        .await;
-}
-
 /// 持久化调度账本（`sys_job_schedule`）：记录任务周期水位，重启后可补账/可观测。
-pub(crate) async fn record_schedule(
+async fn record_schedule(
     pool: &sqlx::PgPool,
     job_key: &str,
     period_key: &str,
@@ -44,11 +13,11 @@ pub(crate) async fn record_schedule(
     summary: Option<&str>,
     last_error: Option<&str>,
 ) {
-    let _ = sqlx::query(
-        "INSERT INTO sys.sys_job_schedule (job_key, period_key, status, started_at, finished_at, summary, last_error) \
+    if let Err(error) = sqlx::query(
+        "INSERT INTO sys.sys_job_schedule AS ledger (job_key, period_key, status, started_at, finished_at, summary, last_error) \
          VALUES ($1, $2, $3, now(), CASE WHEN $3 = 'running' THEN NULL ELSE now() END, $4, $5) \
          ON CONFLICT (job_key, period_key) DO UPDATE \
-         SET status = EXCLUDED.status, started_at = EXCLUDED.started_at, \
+         SET status = EXCLUDED.status, started_at = CASE WHEN EXCLUDED.status='running' THEN EXCLUDED.started_at ELSE ledger.started_at END, \
              finished_at = EXCLUDED.finished_at, summary = EXCLUDED.summary, last_error = EXCLUDED.last_error",
     )
     .bind(job_key)
@@ -57,9 +26,36 @@ pub(crate) async fn record_schedule(
     .bind(summary)
     .bind(last_error)
     .execute(pool)
-    .await;
+    .await {
+        tracing::error!(job_key,period_key,status,%error,"调度水位写入失败");
+        metrics::counter!("job_schedule_write_errors_total").increment(1);
+    }
 }
 
+/// 把开始与结束固定到同一周期；失败原因只记内部日志，不把错误链写入运维展示字段。
+pub(crate) async fn tracked<F>(pool: &PgPool, key: &'static str, period: String, work: F)
+where
+    F: std::future::Future<Output = anyhow::Result<String>>,
+{
+    record_schedule(pool, key, &period, "running", None, None).await;
+    match work.await {
+        Ok(summary) => record_schedule(pool, key, &period, "succeeded", Some(&summary), None).await,
+        Err(error) => {
+            tracing::warn!(key,period,%error,"后台周期任务失败");
+            record_schedule(
+                pool,
+                key,
+                &period,
+                "failed",
+                None,
+                Some("执行失败，请按任务与周期查阅服务日志"),
+            )
+            .await;
+        }
+    }
+}
+
+/// 任务启动时的 UTC 账本日期。
 pub(crate) fn today() -> String {
     chrono::Utc::now().format("%Y-%m-%d").to_string()
 }
@@ -74,63 +70,34 @@ fn prev_month(now: chrono::DateTime<chrono::Utc>) -> String {
         .to_string()
 }
 
-pub(crate) async fn bill_catchup(pool: &sqlx::PgPool) {
-    let prev = prev_month(chrono::Utc::now());
-    let done: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM sys.sys_job_schedule \
-         WHERE job_key = 'tenant_bill_monthly' AND period_key = $1 AND status = 'succeeded')",
-    )
-    .bind(&prev)
-    .fetch_one(pool)
-    .await
-    .unwrap_or(false);
-    if done {
-        return;
-    }
-    let p = pool.clone();
-    let prev_c = prev.clone();
-    try_with_leader_lock(pool, LOCK_TENANT_BILL, || async move {
-        // 抢锁后复查水位，避免双实例同时出账（generate_bills 本身亦幂等）。
-        let done2: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM sys.sys_job_schedule \
-             WHERE job_key = 'tenant_bill_monthly' AND period_key = $1 AND status = 'succeeded')",
-        )
-        .bind(&prev_c)
-        .fetch_one(&p)
-        .await
-        .unwrap_or(false);
-        if done2 {
-            return;
-        }
-        record_schedule(&p, "tenant_bill_monthly", &prev_c, "running", None, None).await;
-        match crate::tenant_usage::generate_bills(&p, &prev_c).await {
-            Ok(n) => {
-                record_schedule(
-                    &p,
-                    "tenant_bill_monthly",
-                    &prev_c,
-                    "succeeded",
-                    Some(&format!("bills={n}")),
-                    None,
-                )
-                .await;
-                tracing::info!(month = %prev_c, bills = n, "已生成月度账单");
-            }
-            Err(e) => {
-                record_schedule(
-                    &p,
-                    "tenant_bill_monthly",
-                    &prev_c,
-                    "failed",
-                    None,
-                    Some(&e.to_string()),
-                )
-                .await;
-                tracing::warn!(error = %e, month = %prev_c, "生成月度账单失败");
-            }
+/// 从最早已登记周期查找空洞。首次部署只处理上月，每轮最多补三个月，失败不越过该月。
+pub(crate) async fn bill_catchup(pool: &PgPool) {
+    let month = prev_month(chrono::Utc::now());
+    crate::jobs::try_with_leader_lock(pool, LOCK_TENANT_BILL, || async {
+        if let Err(error) = catch_up(pool, &month).await {
+            tracing::warn!(%error,"自动补账中止，下次从缺失周期继续");
         }
     })
     .await;
+}
+
+/// 仅补有历史水位支持的完整自然月，避免首次启动追溯任意月份。
+async fn catch_up(pool: &PgPool, month: &str) -> anyhow::Result<()> {
+    let due: Vec<String> = sqlx::query_scalar(include_str!("sql/bill_months.sql"))
+        .bind(month)
+        .fetch_all(pool)
+        .await?;
+    for period in due {
+        tracked(pool, "tenant_bill_monthly", period.clone(), async {
+            let n = crate::tenant_usage::generate_bills(pool, &period).await?;
+            Ok(format!("bills={n}"))
+        })
+        .await;
+        let ok:bool=sqlx::query_scalar("SELECT status='succeeded' FROM sys.sys_job_schedule WHERE job_key='tenant_bill_monthly' AND period_key=$1")
+            .bind(period).fetch_one(pool).await?;
+        anyhow::ensure!(ok, "月度补账未成功");
+    }
+    Ok(())
 }
 
 /// 睡眠等待，停机时提前返回 `true`（先查标志再等待，覆盖通知竞态）。

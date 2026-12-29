@@ -3,7 +3,7 @@ import { infrastructure, trace } from './routes.mjs';
 import { text, code, row, header, link, heading, banner, finish } from './markdown.mjs';
 
 const modelLink = name => link(code(name), 'schema-' + name);
-const titles = { auth: '身份认证', system: '系统管理', crm: '客户管理', demo: '示例', workflow: '工作流' };
+const titles = { auth: '身份认证', system: '系统管理', crm: '客户管理', demo: '示例', workflow: '工作流', iot: '设备监测', im: '站内聊天' };
 const required = value => value ? '是' : '否';
 const hasNull = schema => Array.isArray(schema.type) && schema.type.includes('null');
 

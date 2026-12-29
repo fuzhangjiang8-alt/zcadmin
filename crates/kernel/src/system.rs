@@ -168,6 +168,8 @@ async fn get_role_depts(
 pub struct RoleDeptRequest {
     /// 部门 id 列表（全量覆盖）。
     pub dept_ids: Vec<Uuid>,
+    /// 编辑前完整绑定集合；传空数组表示原本没有绑定，省略兼容旧客户端。
+    pub expected_ids: Option<Vec<Uuid>>,
 }
 
 /// 设置角色自定义数据范围部门。
@@ -177,7 +179,7 @@ pub struct RoleDeptRequest {
     tag = "system",
     params(("id" = Uuid, Path, description = "角色 id")),
     request_body = RoleDeptRequest,
-    responses((status = 200, description = "保存后的部门 id 列表", body = ApiResponse<Vec<Uuid>>))
+    responses((status = 200, description = "保存后的部门 id 列表", body = ApiResponse<Vec<Uuid>>), (status = 409, description = "绑定已变化，请重新加载"))
 )]
 async fn set_role_depts(
     State(state): State<AppState>,
@@ -188,43 +190,9 @@ async fn set_role_depts(
 ) -> Result<ApiResponse<Vec<Uuid>>, AppError> {
     require_perm(&user, crate::perms::ROLE_EDIT)?;
 
-    let role_exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM sys.sys_role WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL)",
-    )
-    .bind(id)
-    .bind(user.tenant_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if !role_exists {
-        return Err(AppError::NotFound);
-    }
-
-    let before_depts: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT dept_id FROM sys.sys_role_dept WHERE role_id = $1 AND tenant_id = $2 ORDER BY dept_id",
-    )
-    .bind(id)
-    .bind(user.tenant_id)
-    .fetch_all(&mut *tx)
-    .await?;
-
-    sqlx::query("DELETE FROM sys.sys_role_dept WHERE role_id = $1 AND tenant_id = $2")
-        .bind(id)
-        .bind(user.tenant_id)
-        .execute(&mut *tx)
+    let before_depts = crate::system_bindings::Binding::Departments
+        .replace(&mut tx, &user, id, req.expected_ids, &req.dept_ids)
         .await?;
-
-    for dept_id in &req.dept_ids {
-        ensure_dept_in_tenant(&mut tx, user.tenant_id, *dept_id).await?;
-        sqlx::query(
-            "INSERT INTO sys.sys_role_dept (tenant_id, role_id, dept_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
-        )
-        .bind(user.tenant_id)
-        .bind(id)
-        .bind(dept_id)
-        .execute(&mut *tx)
-        .await?;
-    }
-
     tx.commit().await?;
 
     kernel_audit_role_depts(&state, &user, id, &before_depts, &req.dept_ids).await;
@@ -279,6 +247,7 @@ async fn kernel_audit_role_depts(
         crate::system_ops::OpsOverviewVo,
         crate::system_ops::OpsKvItem,
         crate::system_ops::OpsDetailVo,
+        crate::metrics::JobRunVo,
         crate::system_audit_api::AuditLogVo,
         crate::system_audit_api::AuditQuery,
         crate::audit_chain::ChainVerification,

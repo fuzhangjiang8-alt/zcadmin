@@ -427,7 +427,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 导出客户（xlsx，最多 5000 行）。 */
+        /** 导出客户（xlsx，最多 5000 行）。超限时拒绝生成不完整的文件。 */
         get: operations["export"];
         put?: never;
         post?: never;
@@ -865,6 +865,230 @@ export interface paths {
         get: operations["ping"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/im/messages/{id}/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 两分钟内撤回本人发送的消息。 */
+        post: operations["recall_direct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/im/peers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人会话，查找新联系人另需发送权限。 */
+        get: operations["im_peers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/im/peers/{peer}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查看本人单聊消息。 */
+        get: operations["direct_history"];
+        put?: never;
+        /** 发送单聊文本。 */
+        post: operations["send_direct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/im/peers/{peer}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 标记本页指定消息已读。 */
+        post: operations["mark_direct_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iot/alarms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看授权设备的当前和历史告警。 */
+        get: operations["list_alarms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iot/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 筛选设备和活动告警。 */
+        get: operations["list_devices"];
+        put?: never;
+        /** 登记监测设备。 */
+        post: operations["register_device"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iot/devices/{id}/alarms/{alarm}/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认当前告警。 */
+        post: operations["ack_alarm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iot/devices/{id}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 提交硬件、个性化或升级指令。按动作要求对应控制、定制或升级权限，继电器和升级需近期认证。 */
+        post: operations["queue_command"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iot/devices/{id}/commands/{job}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 审批语音申请或取消未领取任务，权限随目标动作复核。 */
+        post: operations["command_decision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iot/devices/{id}/console": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看授权设备的实时状态、最近任务及可管理的固件。 */
+        get: operations["console_snapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iot/devices/{id}/firmware": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 登记目标设备的签名固件元数据，不接受下载地址。需要已登录会话及近期认证。 */
+        post: operations["register_firmware"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iot/devices/{id}/readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 最近 50 条读数及告警轨迹。 */
+        get: operations["device_readings"];
+        put?: never;
+        /** 幂等录入设备读数。 */
+        post: operations["record_reading"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/iot/devices/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 仅同名应用凭据和登记人可上报心跳、确认执行及领取任务，语音动作需人工审批。 */
+        post: operations["device_sync"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1579,10 +1803,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** 获取本人单个任务的状态。按创建时所需业务权限复核，避免翻页导致轮询错过目标。 */
+        get: operations["task"];
         put?: never;
         post?: never;
-        /** 删除导出任务（同时清理已生成的文件）。 */
+        /** 取消或删除本人任务。产物回收与任务删除同时提交，提交失败不会删除文件。 */
         delete: operations["delete_task"];
         options?: never;
         head?: never;
@@ -1596,7 +1821,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 下载导出文件。 */
+        /** 下载本人导出文件，复核业务权限、创建时记录的数据范围、部门及用户敏感字段权限。 */
         get: operations["download"];
         put?: never;
         post?: never;
@@ -2040,7 +2265,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 获取运维监控大屏总览与实时探针数据（默认读取后台异步探针内存快照，零数据库阻塞）。 */
+        /** 获取运维监控大屏总览与实时探针数据（公共探针缓存、本租户任务有界检测）。 */
         get: operations["ops_overview"];
         put?: never;
         post?: never;
@@ -2389,6 +2614,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/tenants/bills/backfills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询平台最近二十个任务，不返回原始数据库错误。 */
+        get: operations["history"];
+        put?: never;
+        /** 登记全平台回填任务；同一时间最多一个活动任务。 */
+        post: operations["submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/tenants/bills/backfills/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 取消后不再启动下一账期，已提交的租户不会回滚。 */
+        post: operations["cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/tenants/bills/backfills/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 从失败或已取消任务的未完成月份继续。 */
+        post: operations["retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/tenants/bills/collections/reminders/scan": {
         parameters: {
             query?: never;
@@ -2413,7 +2690,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 导出所有租户月度账单（CSV）。 */
+        /** 按当前报价导出租户月度用量预估（CSV，非正式应收对账）。 */
         get: operations["export_tenant_bills"];
         put?: never;
         post?: never;
@@ -2430,7 +2707,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 导出对账 Excel（账单/流水/汇总三个 sheet）。 */
+        /** 导出正式对账 Excel（账单/流水/汇总共最多 20000 行）；不同币种不可跨行合计。 */
         get: operations["export_tenant_bills_xlsx"];
         put?: never;
         post?: never;
@@ -2468,6 +2745,23 @@ export interface paths {
         put?: never;
         /** 手动触发逾期账单扫描。 */
         post: operations["scan_overdue_bills_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/tenants/bills/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台账单服务端分页；保留原列表响应结构给旧客户端。 */
+        get: operations["page_tenant_bills"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2521,6 +2815,23 @@ export interface paths {
         put?: never;
         /** 登记收款；收满后账单自动置为 paid。 */
         post: operations["create_bill_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/tenants/bills/{id}/payments/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按账单分页查询收退款，旧全量接口保留兼容；按时间和流水 ID 倒序。 */
+        get: operations["page_bill_payments"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3115,6 +3426,61 @@ export interface components {
             /** @description 显示名。 */
             displayName: string;
         };
+        /** @description 授权范围内的告警页。 */
+        AlarmPage: {
+            /** @description 本页记录。 */
+            items: components["schemas"]["AlarmView"][];
+            /** @description 是否有下一页。 */
+            has_next: boolean;
+        };
+        /** @description 单轮告警记录。恢复不代表曾被人工确认。 */
+        AlarmView: {
+            /**
+             * Format: uuid
+             * @description 首次超限读数 ID。
+             */
+            alarm_id: string;
+            /**
+             * Format: uuid
+             * @description 授权设备 ID。
+             */
+            device_id: string;
+            /** @description 设备名称。 */
+            name: string;
+            /** @description 设备编码。 */
+            code: string;
+            /** @description 监测指标。 */
+            metric: string;
+            /** @description 单位。 */
+            unit: string;
+            /**
+             * Format: double
+             * @description 固定上限。
+             */
+            upper_limit: number;
+            /**
+             * Format: double
+             * @description 首次超限值。
+             */
+            value: number;
+            /**
+             * Format: date-time
+             * @description 触发时间。
+             */
+            raised_at: string;
+            /**
+             * Format: date-time
+             * @description 人工确认时间。
+             */
+            ack_at?: string | null;
+            /** @description 是否仍为当前活动告警。 */
+            active: boolean;
+            /**
+             * Format: date-time
+             * @description 本轮恢复时间。
+             */
+            cleared_at?: string | null;
+        };
         /** @description 审计告警配置。 */
         AlertConfigVo: {
             /**
@@ -3197,6 +3563,23 @@ export interface components {
              */
             windowEnd: string;
             /**
+             * Format: uuid
+             * @description 触发提醒的账单。
+             */
+            billId?: string | null;
+            /**
+             * Format: uuid
+             * @description 催收承诺标识。
+             */
+            collectionId?: string | null;
+            /**
+             * Format: int64
+             * @description 提醒金额，单位分。
+             */
+            amountCents?: number | null;
+            /** @description 账单币种。 */
+            currency?: string | null;
+            /**
              * Format: int64
              * @description 次数。
              */
@@ -3233,6 +3616,16 @@ export interface components {
             userId?: string | null;
             /** @description 关联用户名。 */
             username?: string | null;
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_AlarmPage: {
+            /** @description 授权范围内的告警页。 */
+            data: {
+                /** @description 本页记录。 */
+                items: components["schemas"]["AlarmView"][];
+                /** @description 是否有下一页。 */
+                has_next: boolean;
+            };
         };
         /** @description 成功响应包装器。 */
         ApiResponse_AlertConfigVo: {
@@ -3359,6 +3752,54 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_Backfill: {
+            /** @description 平台管理员可见的月度任务进度。 */
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 任务标识。
+                 */
+                id: string;
+                /**
+                 * Format: date
+                 * @description 起始账期。
+                 */
+                startMonth: string;
+                /**
+                 * Format: date
+                 * @description 结束账期。
+                 */
+                endMonth: string;
+                /**
+                 * Format: date
+                 * @description 下一待处理月份。
+                 */
+                nextMonth: string;
+                /** @description 当前状态。 */
+                status: string;
+                /**
+                 * Format: int64
+                 * @description 已确认写入数。
+                 */
+                generated: number;
+                /**
+                 * Format: int32
+                 * @description 当前月尝试次数。
+                 */
+                attempts: number;
+                /**
+                 * Format: date-time
+                 * @description 最近调度时间。
+                 */
+                updatedAt: string;
+                /**
+                 * Format: int64
+                 * @description 取消或重新领取均变更版本。
+                 */
+                version: number;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_BackfillStats: {
             /** @description 回填统计。 */
             data: {
@@ -3421,6 +3862,8 @@ export interface components {
                  * @description 承诺还款日期。
                  */
                 promisedDate?: string | null;
+                /** @description 承诺结束原因，空值表示尚未关闭或没有承诺。 */
+                resolution?: string | null;
                 /**
                  * Format: date-time
                  * @description 创建时间。
@@ -3920,6 +4363,28 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_DeviceConsole: {
+            /** @description 控制台快照，最近 20 条任务及授权版本清单。 */
+            data: {
+                /** @description 硬件状态。 */
+                health: components["schemas"]["DeviceHealth"];
+                /** @description 任务。 */
+                jobs: components["schemas"]["DeviceJob"][];
+                /** @description 版本。 */
+                releases: components["schemas"]["DeviceRelease"][];
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_DeviceList: {
+            /** @description 固定大小的分页结果。 */
+            data: {
+                /** @description 本页记录。 */
+                items: components["schemas"]["DeviceView"][];
+                /** @description 是否还有下一页。 */
+                has_next: boolean;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_DictItemVo: {
             /** @description 字典项视图对象。 */
             data: {
@@ -3966,6 +4431,16 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_DirectHistory: {
+            /** @description 固定大小的分页结果。 */
+            data: {
+                /** @description 本页记录。 */
+                items: components["schemas"]["DirectMessage"][];
+                /** @description 是否还有下一页。 */
+                has_next: boolean;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_EnrollConfirmResponse: {
             /** @description enrollment 确认响应（恢复码明文只返回这一次）。 */
             data: {
@@ -4005,6 +4480,13 @@ export interface components {
                  * @description 行数。
                  */
                 totalRows?: number | null;
+                /**
+                 * Format: int32
+                 * @description 已认领次数。
+                 */
+                attempts: number;
+                /** @description 内置导出是否因超过上限而截断。 */
+                truncated: boolean;
                 /** @description 失败原因。 */
                 error?: string | null;
                 /**
@@ -4070,6 +4552,16 @@ export interface components {
                  * @description 版本。
                  */
                 version: number;
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_ImPeers: {
+            /** @description 固定大小的分页结果。 */
+            data: {
+                /** @description 本页记录。 */
+                items: components["schemas"]["ImPeer"][];
+                /** @description 是否还有下一页。 */
+                has_next: boolean;
             };
         };
         /** @description 成功响应包装器。 */
@@ -4412,6 +4904,8 @@ export interface components {
                 status: string;
                 /** @description 诊断键值明细列表。 */
                 items: components["schemas"]["OpsKvItem"][];
+                /** @description 平台任务中心的最近执行水位，其他模块及非平台身份始终为空。 */
+                runs: components["schemas"]["JobRunVo"][];
                 /** @description 关联的路由性能明细（当 `section == "requests"` 时返回全量路由）。 */
                 routes: components["schemas"]["RouteMetricVo"][];
             };
@@ -4430,6 +4924,24 @@ export interface components {
                 routes: components["schemas"]["RouteMetricVo"][];
                 /** @description 已启用插件列表。 */
                 plugins: components["schemas"]["PluginInfoVo"][];
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Option_DeviceDelivery: {
+            data: null | {
+                /**
+                 * Format: uuid
+                 * @description 任务编号。
+                 */
+                id: string;
+                /** @description 操作。 */
+                kind: string;
+                /** @description 参数。 */
+                argument: string;
+                /** @description 升级版本。 */
+                target?: string | null;
+                /** @description 升级摘要。 */
+                digest?: string | null;
             };
         };
         /** @description 成功响应包装器。 */
@@ -4510,6 +5022,23 @@ export interface components {
                      */
                     windowEnd: string;
                     /**
+                     * Format: uuid
+                     * @description 触发提醒的账单。
+                     */
+                    billId?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description 催收承诺标识。
+                     */
+                    collectionId?: string | null;
+                    /**
+                     * Format: int64
+                     * @description 提醒金额，单位分。
+                     */
+                    amountCents?: number | null;
+                    /** @description 账单币种。 */
+                    currency?: string | null;
+                    /**
                      * Format: int64
                      * @description 次数。
                      */
@@ -4586,6 +5115,45 @@ export interface components {
                     createdAt: string;
                     /** @description 变更摘要。 */
                     detail?: unknown;
+                }[];
+                /** @description 分页元信息。 */
+                page: components["schemas"]["PageMeta"];
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Page_BillPaymentVo: {
+            /** @description 分页结果。 */
+            data: {
+                /** @description 当前页数据。 */
+                data: {
+                    /**
+                     * Format: uuid
+                     * @description 流水 id。
+                     */
+                    id: string;
+                    /**
+                     * Format: uuid
+                     * @description 账单 id。
+                     */
+                    billId: string;
+                    /**
+                     * Format: int64
+                     * @description 金额（分）。
+                     */
+                    amountCents: number;
+                    /** @description 类型：payment / refund。 */
+                    kind: string;
+                    /** @description 方式。 */
+                    method: string;
+                    /** @description 外部凭证号。 */
+                    reference?: string | null;
+                    /** @description 备注。 */
+                    note?: string | null;
+                    /**
+                     * Format: date-time
+                     * @description 创建时间。
+                     */
+                    createdAt: string;
                 }[];
                 /** @description 分页元信息。 */
                 page: components["schemas"]["PageMeta"];
@@ -4882,6 +5450,13 @@ export interface components {
                      * @description 行数。
                      */
                     totalRows?: number | null;
+                    /**
+                     * Format: int32
+                     * @description 已认领次数。
+                     */
+                    attempts: number;
+                    /** @description 内置导出是否因超过上限而截断。 */
+                    truncated: boolean;
                     /** @description 失败原因。 */
                     error?: string | null;
                     /**
@@ -5149,6 +5724,92 @@ export interface components {
                     /** @description 差异摘要。 */
                     diffSummary?: unknown;
                     diffDetail?: null | components["schemas"]["AuditConfigDiffVo"];
+                }[];
+                /** @description 分页元信息。 */
+                page: components["schemas"]["PageMeta"];
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Page_TenantBillRow: {
+            /** @description 分页结果。 */
+            data: {
+                /** @description 当前页数据。 */
+                data: {
+                    /**
+                     * Format: uuid
+                     * @description 账单 id。
+                     */
+                    id: string;
+                    /**
+                     * Format: uuid
+                     * @description 租户 id。
+                     */
+                    tenantId: string;
+                    /** @description 租户编码。 */
+                    tenantCode: string;
+                    /** @description 租户名称。 */
+                    tenantName: string;
+                    /**
+                     * Format: date
+                     * @description 账单月份。
+                     */
+                    billMonth: string;
+                    /** @description 币种。 */
+                    currency: string;
+                    /** @description 本次生成用量依据：snapshot 月内快照、live 实时估算、legacy 历史未标记。 */
+                    usageSource: string;
+                    /**
+                     * Format: int64
+                     * @description 确认时提交的版本。
+                     */
+                    version: number;
+                    /**
+                     * Format: int32
+                     * @description 生成时有快照的天数，历史账单可能未知。
+                     */
+                    snapshotDays?: number | null;
+                    /**
+                     * Format: int32
+                     * @description 账期自然日数。
+                     */
+                    monthDays: number;
+                    /**
+                     * Format: double
+                     * @description 平均用户数。
+                     */
+                    avgUsers: number;
+                    /**
+                     * Format: int64
+                     * @description 平均存储字节。
+                     */
+                    avgStorageBytes: number;
+                    /**
+                     * Format: int64
+                     * @description 用户费用（分）。
+                     */
+                    userAmountCents: number;
+                    /**
+                     * Format: int64
+                     * @description 存储费用（分）。
+                     */
+                    storageAmountCents: number;
+                    /**
+                     * Format: int64
+                     * @description 合计（分）。
+                     */
+                    totalCents: number;
+                    /**
+                     * Format: int64
+                     * @description 已收款（分）。
+                     */
+                    paidCents: number;
+                    /** @description 状态：draft / issued / paid / void。 */
+                    status: string;
+                    /**
+                     * Format: date-time
+                     * @description 创建时间。
+                     */
+                    createdAt: string;
                 }[];
                 /** @description 分页元信息。 */
                 page: components["schemas"]["PageMeta"];
@@ -5608,6 +6269,8 @@ export interface components {
                 month: string;
                 /** @description 币种。 */
                 currency: string;
+                /** @description 实时估算 live 或月内快照 snapshot；价格为当前租户报价。 */
+                usageSource: string;
                 /**
                  * Format: double
                  * @description 平均用户数。
@@ -5935,6 +6598,53 @@ export interface components {
             }[];
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_Vec_Backfill: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 任务标识。
+                 */
+                id: string;
+                /**
+                 * Format: date
+                 * @description 起始账期。
+                 */
+                startMonth: string;
+                /**
+                 * Format: date
+                 * @description 结束账期。
+                 */
+                endMonth: string;
+                /**
+                 * Format: date
+                 * @description 下一待处理月份。
+                 */
+                nextMonth: string;
+                /** @description 当前状态。 */
+                status: string;
+                /**
+                 * Format: int64
+                 * @description 已确认写入数。
+                 */
+                generated: number;
+                /**
+                 * Format: int32
+                 * @description 当前月尝试次数。
+                 */
+                attempts: number;
+                /**
+                 * Format: date-time
+                 * @description 最近调度时间。
+                 */
+                updatedAt: string;
+                /**
+                 * Format: int64
+                 * @description 取消或重新领取均变更版本。
+                 */
+                version: number;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_Vec_BillCollectionVo: {
             data: {
                 /**
@@ -5959,6 +6669,8 @@ export interface components {
                  * @description 承诺还款日期。
                  */
                 promisedDate?: string | null;
+                /** @description 承诺结束原因，空值表示尚未关闭或没有承诺。 */
+                resolution?: string | null;
                 /**
                  * Format: date-time
                  * @description 创建时间。
@@ -6458,11 +7170,45 @@ export interface components {
                 name: string;
                 /** @description 插件版本号。 */
                 version: string;
+                /** @description 当前版本声明的依赖标识。 */
+                dependsOn: string[];
+                /**
+                 * Format: int64
+                 * @description 当前二进制包含的最高正向迁移版本，不代表对线上库的实际查询。
+                 */
+                bundledMigration?: number | null;
                 /**
                  * Format: int32
                  * @description 装配排序号。
                  */
                 order: number;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Vec_ReadingView: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 读数 ID。
+                 */
+                id: string;
+                /**
+                 * Format: double
+                 * @description 实测值。
+                 */
+                value: number;
+                /** @description raised 首次超限、high 持续超限、normal 正常、cleared 恢复。 */
+                event: string;
+                /**
+                 * Format: date-time
+                 * @description 录入时间。
+                 */
+                created_at: string;
+                /**
+                 * Format: date-time
+                 * @description 该读数触发告警的确认时间。
+                 */
+                ack_at?: string | null;
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -6477,6 +7223,8 @@ export interface components {
                 tenantCode: string;
                 /** @description 租户名称。 */
                 tenantName: string;
+                /** @description 币种；同租户不同币种分别列示。 */
+                currency: string;
                 /**
                  * Format: int64
                  * @description 账单数。
@@ -6785,6 +7533,23 @@ export interface components {
                 billMonth: string;
                 /** @description 币种。 */
                 currency: string;
+                /** @description 本次生成用量依据：snapshot 月内快照、live 实时估算、legacy 历史未标记。 */
+                usageSource: string;
+                /**
+                 * Format: int64
+                 * @description 确认时提交的版本。
+                 */
+                version: number;
+                /**
+                 * Format: int32
+                 * @description 生成时有快照的天数，历史账单可能未知。
+                 */
+                snapshotDays?: number | null;
+                /**
+                 * Format: int32
+                 * @description 账期自然日数。
+                 */
+                monthDays: number;
                 /**
                  * Format: double
                  * @description 平均用户数。
@@ -7275,6 +8040,10 @@ export interface components {
             ip?: string | null;
             /** @description User-Agent（模糊匹配）。 */
             userAgent?: string | null;
+            /** @description 本次请求渠道，独立于登录会话的 User-Agent。 */
+            requestOrigin?: string | null;
+            /** @description 精确匹配资源 ID，用于核对同一记录的不同操作。 */
+            resourceId?: string | null;
             /**
              * Format: date-time
              * @description 起始时间（可选）。
@@ -7310,6 +8079,51 @@ export interface components {
             byAction: components["schemas"]["ActionCountVo"][];
             /** @description 按天计数。 */
             byDay: components["schemas"]["DayCountVo"][];
+        };
+        /** @description 平台管理员可见的月度任务进度。 */
+        Backfill: {
+            /**
+             * Format: uuid
+             * @description 任务标识。
+             */
+            id: string;
+            /**
+             * Format: date
+             * @description 起始账期。
+             */
+            startMonth: string;
+            /**
+             * Format: date
+             * @description 结束账期。
+             */
+            endMonth: string;
+            /**
+             * Format: date
+             * @description 下一待处理月份。
+             */
+            nextMonth: string;
+            /** @description 当前状态。 */
+            status: string;
+            /**
+             * Format: int64
+             * @description 已确认写入数。
+             */
+            generated: number;
+            /**
+             * Format: int32
+             * @description 当前月尝试次数。
+             */
+            attempts: number;
+            /**
+             * Format: date-time
+             * @description 最近调度时间。
+             */
+            updatedAt: string;
+            /**
+             * Format: int64
+             * @description 取消或重新领取均变更版本。
+             */
+            version: number;
         };
         /** @description 回填统计。 */
         BackfillStats: {
@@ -7388,6 +8202,8 @@ export interface components {
              * @description 承诺还款日期。
              */
             promisedDate?: string | null;
+            /** @description 承诺结束原因，空值表示尚未关闭或没有承诺。 */
+            resolution?: string | null;
             /**
              * Format: date-time
              * @description 创建时间。
@@ -7406,6 +8222,11 @@ export interface components {
         };
         /** @description 收款请求。 */
         BillPaymentRequest: {
+            /**
+             * Format: uuid
+             * @description 同一账单每次新操作使用新的 UUID；重试原请求复用，旧客户端可省略。
+             */
+            requestId?: string | null;
             /**
              * Format: int64
              * @description 金额（分）。
@@ -7452,6 +8273,11 @@ export interface components {
         /** @description 退款请求。 */
         BillRefundRequest: {
             /**
+             * Format: uuid
+             * @description 同一账单每次新操作使用新的 UUID；重试原请求复用，旧客户端可省略。
+             */
+            requestId?: string | null;
+            /**
              * Format: int64
              * @description 退款金额（分）。
              */
@@ -7461,6 +8287,11 @@ export interface components {
         };
         /** @description 账单状态变更请求。 */
         BillStatusRequest: {
+            /**
+             * Format: int64
+             * @description 页面读取时的版本，兼容期内旧客户端可省略。
+             */
+            expectedVersion?: number | null;
             /** @description 目标状态：issued / paid / void。 */
             status: string;
         };
@@ -8310,6 +9141,194 @@ export interface components {
             /** @description 子部门。 */
             children: components["schemas"]["DeptNode"][];
         };
+        /** @description 指令请求。参数仅允许绝对值、预置键或已登记的版本编号。 */
+        DeviceAction: {
+            /**
+             * Format: uuid
+             * @description 操作幂等键。
+             */
+            request_id: string;
+            /** @description 动作名称。 */
+            kind: string;
+            /** @description 目标参数。 */
+            argument: string;
+        };
+        /** @description 控制台快照，最近 20 条任务及授权版本清单。 */
+        DeviceConsole: {
+            /** @description 硬件状态。 */
+            health: components["schemas"]["DeviceHealth"];
+            /** @description 任务。 */
+            jobs: components["schemas"]["DeviceJob"][];
+            /** @description 版本。 */
+            releases: components["schemas"]["DeviceRelease"][];
+        };
+        /** @description 下发指令。设备只应在本地再次核对能力后执行。 */
+        DeviceDelivery: {
+            /**
+             * Format: uuid
+             * @description 任务编号。
+             */
+            id: string;
+            /** @description 操作。 */
+            kind: string;
+            /** @description 参数。 */
+            argument: string;
+            /** @description 升级版本。 */
+            target?: string | null;
+            /** @description 升级摘要。 */
+            digest?: string | null;
+        };
+        /** @description 硬件身份与最近一次设备心跳。 */
+        DeviceHealth: {
+            /** @description 最近 180 秒内是否收到有效心跳。 */
+            online: boolean;
+            /**
+             * Format: date-time
+             * @description 服务端接收时间，空值表示从未同步。
+             */
+            heartbeat_at?: string | null;
+            /**
+             * Format: int32
+             * @description 电量百分比。
+             */
+            battery?: number | null;
+            /**
+             * Format: int32
+             * @description Wi-Fi dBm。
+             */
+            rssi?: number | null;
+            /** @description 板型。 */
+            board?: string | null;
+            /** @description 当前版本。 */
+            firmware?: string | null;
+            /** @description 本次同步声明的可用动作。 */
+            capabilities: string[];
+        };
+        /** @description 设备任务与状态。 */
+        DeviceJob: {
+            /**
+             * Format: uuid
+             * @description 任务编号。
+             */
+            id: string;
+            /** @description 动作。 */
+            kind: string;
+            /** @description 目标值。 */
+            argument: string;
+            /** @description 语音申请标志。 */
+            voice: boolean;
+            /** @description 服务端状态，已下发超时为 unknown。 */
+            status: string;
+            /**
+             * Format: date-time
+             * @description 创建时间。
+             */
+            created_at: string;
+            /** @description 回执结果。 */
+            result?: string | null;
+            /** @description 升级目标版本。 */
+            target?: string | null;
+        };
+        /** @description 固定大小的分页结果。 */
+        DeviceList: {
+            /** @description 本页记录。 */
+            items: components["schemas"]["DeviceView"][];
+            /** @description 是否还有下一页。 */
+            has_next: boolean;
+        };
+        /** @description 一次同步，可携带上一任务回执或一条待审批的语音申请。 */
+        DevicePulse: {
+            /** @description 固件编译时板型。 */
+            board: string;
+            /** @description 实际运行的版本。 */
+            firmware: string;
+            /**
+             * Format: int32
+             * @description 当前电量百分比，无检测电路时省略。
+             */
+            battery?: number | null;
+            /**
+             * Format: int32
+             * @description Wi-Fi 信号强度 dBm。
+             */
+            rssi?: number | null;
+            /** @description 已安装且可用的动作键。 */
+            capabilities: string[];
+            receipt?: null | components["schemas"]["DeviceReceipt"];
+            voice?: null | components["schemas"]["DeviceAction"];
+        };
+        /** @description 按任务编号回传，重复回执须与首次结果相同。 */
+        DeviceReceipt: {
+            /**
+             * Format: uuid
+             * @description 对应任务。
+             */
+            id: string;
+            /** @description 是否成功。 */
+            success: boolean;
+            /** @description 传感器数值或设备结果键。 */
+            result?: string | null;
+        };
+        /** @description 已登记的不可变固件。 */
+        DeviceRelease: {
+            /**
+             * Format: uuid
+             * @description 版本记录编号。
+             */
+            id: string;
+            /** @description 板型。 */
+            board: string;
+            /** @description 版本。 */
+            target: string;
+            /** @description 制品摘要。 */
+            digest: string;
+        };
+        /** @description 设备当前快照与本轮告警。 */
+        DeviceView: {
+            /**
+             * Format: uuid
+             * @description 设备 ID。
+             */
+            id: string;
+            /** @description 设备编码，1～40 个字母、数字、点、横线或下划线。 */
+            code: string;
+            /** @description 设备名称，最多 80 字。 */
+            name: string;
+            /** @description 指标名，最多 40 字。 */
+            metric: string;
+            /** @description 单位，最多 16 字。 */
+            unit: string;
+            /**
+             * Format: double
+             * @description 固定告警上限，绝对值不超过一万亿。
+             */
+            upper_limit: number;
+            /**
+             * Format: double
+             * @description 最新读数，未录入为空。
+             */
+            last_value?: number | null;
+            /**
+             * Format: date-time
+             * @description 最近录入时间。
+             */
+            last_at?: string | null;
+            /**
+             * Format: uuid
+             * @description 活动告警 ID。
+             */
+            alarm_id?: string | null;
+            /**
+             * Format: date-time
+             * @description 本轮首次超限时间。
+             */
+            raised_at?: string | null;
+            /**
+             * Format: date-time
+             * @description 本轮首次确认时间。
+             */
+            ack_at?: string | null;
+        };
         /** @description 字典项视图对象。 */
         DictItemVo: {
             /**
@@ -8349,6 +9368,45 @@ export interface components {
              * @description 该类型下的字典项数量。
              */
             itemCount: number;
+        };
+        /** @description 固定大小的分页结果。 */
+        DirectHistory: {
+            /** @description 本页记录。 */
+            items: components["schemas"]["DirectMessage"][];
+            /** @description 是否还有下一页。 */
+            has_next: boolean;
+        };
+        /** @description 单聊消息，按服务端序号排序。 */
+        DirectMessage: {
+            /**
+             * Format: uuid
+             * @description 消息 ID。
+             */
+            id: string;
+            /**
+             * Format: int64
+             * @description 服务端序号，作为翻页游标。
+             */
+            seq: number;
+            /** @description 是否本人所发。 */
+            mine: boolean;
+            /** @description 纯文本正文，已撤回则为空。 */
+            body: string;
+            /**
+             * Format: date-time
+             * @description 服务端发送时间。
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description 接收方首次确认时间。
+             */
+            read_at?: string | null;
+            /**
+             * Format: date-time
+             * @description 首次撤回时间。
+             */
+            recalled_at?: string | null;
         };
         /** @description enrollment 确认请求。 */
         EnrollConfirmRequest: {
@@ -8394,6 +9452,13 @@ export interface components {
              * @description 行数。
              */
             totalRows?: number | null;
+            /**
+             * Format: int32
+             * @description 已认领次数。
+             */
+            attempts: number;
+            /** @description 内置导出是否因超过上限而截断。 */
+            truncated: boolean;
             /** @description 失败原因。 */
             error?: string | null;
             /**
@@ -8430,6 +9495,15 @@ export interface components {
              * @description 上传时间。
              */
             createdAt: string;
+        };
+        /** @description 版本制品清单，不接收任意下载地址。 */
+        FirmwareManifest: {
+            /** @description 板型。 */
+            board: string;
+            /** @description 目标版本。 */
+            target: string;
+            /** @description 已签名固件摘要，64 位小写十六进制。 */
+            digest: string;
         };
         /** @description 流程步骤定义输入（创建/更新流程时提交）。 */
         FlowStepInput: {
@@ -8525,6 +9599,39 @@ export interface components {
         IdListRequest: {
             /** @description 目标 id 列表（全量覆盖语义）。 */
             ids: string[];
+            /** @description 编辑前完整绑定集合；传空数组表示原本没有绑定，省略兼容旧客户端。 */
+            expectedIds?: string[] | null;
+        };
+        /** @description 本人联系人或会话，不返回其他人的联系方式。 */
+        ImPeer: {
+            /**
+             * Format: uuid
+             * @description 对方用户 ID。
+             */
+            id: string;
+            /** @description 显示名。 */
+            name: string;
+            /** @description 登录名，用于区分重名账号。 */
+            username: string;
+            /** @description 对方账号是否正常。 */
+            active: boolean;
+            /**
+             * Format: int64
+             * @description 对方发给本人的未读条数。
+             */
+            unread: number;
+            /**
+             * Format: date-time
+             * @description 最近一条消息时间。
+             */
+            last_at?: string | null;
+        };
+        /** @description 固定大小的分页结果。 */
+        ImPeers: {
+            /** @description 本页记录。 */
+            items: components["schemas"]["ImPeer"][];
+            /** @description 是否还有下一页。 */
+            has_next: boolean;
         };
         /** @description 单行失败原因。 */
         ImportError: {
@@ -8546,6 +9653,32 @@ export interface components {
             failed: number;
             /** @description 错误明细（最多 50 条）。 */
             errors: string[];
+        };
+        /** @description 任务调度水位（同一周期重试以最后一次执行为准），不包含原始错误详情或存储路径。 */
+        JobRunVo: {
+            /** @description 任务标识。 */
+            jobKey: string;
+            /** @description UTC 周期，日或月。 */
+            periodKey: string;
+            /** @description running、succeeded 或 failed。 */
+            status: string;
+            /**
+             * Format: date-time
+             * @description 本次尝试开始时间。
+             */
+            startedAt: string;
+            /**
+             * Format: date-time
+             * @description 完成时间，运行时为空。
+             */
+            finishedAt?: string | null;
+            /**
+             * Format: int64
+             * @description 仅返回执行时长，毫秒。
+             */
+            elapsedMs: number;
+            /** @description 是否超过正常执行或调度间隔。 */
+            stale: boolean;
         };
         /** @description 单列的密文版本分布（KEK 轮换态势）。 */
         KeyVersionVo: {
@@ -8667,6 +9800,11 @@ export interface components {
         LoginUrlResponse: {
             /** @description 授权 URL（前端整页跳转）。 */
             authorizationUrl: string;
+        };
+        /** @description 只标记实际展示的消息。 */
+        MarkDirectRead: {
+            /** @description 本页收到的消息 ID，1～30 条。 */
+            ids: string[];
         };
         /** @description 菜单管理视图（平铺，前端自行组树）。 */
         MenuAdminVo: {
@@ -8951,6 +10089,8 @@ export interface components {
             status: string;
             /** @description 诊断键值明细列表。 */
             items: components["schemas"]["OpsKvItem"][];
+            /** @description 平台任务中心的最近执行水位，其他模块及非平台身份始终为空。 */
+            runs: components["schemas"]["JobRunVo"][];
             /** @description 关联的路由性能明细（当 `section == "requests"` 时返回全量路由）。 */
             routes: components["schemas"]["RouteMetricVo"][];
         };
@@ -8965,7 +10105,7 @@ export interface components {
         };
         /** @description 运维大屏查询参数。 */
         OpsOverviewQuery: {
-            /** @description 是否请求立即刷新后台探针（默认 false，直接读后台异步探针内存快照，0 数据库开销）。 */
+            /** @description 是否请求立即刷新后台探针（默认 false；租户任务状态始终单独限时检查）。 */
             refresh?: boolean | null;
         };
         /** @description 运维监控大屏总览响应。 */
@@ -9170,6 +10310,13 @@ export interface components {
             name: string;
             /** @description 插件版本号。 */
             version: string;
+            /** @description 当前版本声明的依赖标识。 */
+            dependsOn: string[];
+            /**
+             * Format: int64
+             * @description 当前二进制包含的最高正向迁移版本，不代表对线上库的实际查询。
+             */
+            bundledMigration?: number | null;
             /**
              * Format: int32
              * @description 装配排序号。
@@ -9229,7 +10376,7 @@ export interface components {
             key: string;
             /** @description 探针名称。 */
             name: string;
-            /** @description 状态：`healthy` / `degraded` / `unhealthy`。 */
+            /** @description 状态：`healthy` / `degraded` / `unhealthy` / `unknown`。 */
             status: string;
             /**
              * Format: double
@@ -9266,6 +10413,31 @@ export interface components {
             /** @description 载荷。 */
             payload?: unknown;
         };
+        /** @description 历史读数。 */
+        ReadingView: {
+            /**
+             * Format: uuid
+             * @description 读数 ID。
+             */
+            id: string;
+            /**
+             * Format: double
+             * @description 实测值。
+             */
+            value: number;
+            /** @description raised 首次超限、high 持续超限、normal 正常、cleared 恢复。 */
+            event: string;
+            /**
+             * Format: date-time
+             * @description 录入时间。
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description 该读数触发告警的确认时间。
+             */
+            ack_at?: string | null;
+        };
         /** @description 账单对账行。 */
         ReconciliationRow: {
             /**
@@ -9277,6 +10449,8 @@ export interface components {
             tenantCode: string;
             /** @description 租户名称。 */
             tenantName: string;
+            /** @description 币种；同租户不同币种分别列示。 */
+            currency: string;
             /**
              * Format: int64
              * @description 账单数。
@@ -9307,6 +10481,35 @@ export interface components {
              * @description 未收（分）。
              */
             outstandingCents: number;
+        };
+        /** @description 录入单条测量值。 */
+        RecordReading: {
+            /**
+             * Format: uuid
+             * @description 客户端生成，重试须沿用。
+             */
+            request_id: string;
+            /**
+             * Format: double
+             * @description 读数，绝对值不超过一万亿。
+             */
+            value: number;
+        };
+        /** @description 登记单指标监测设备。 */
+        RegisterDevice: {
+            /** @description 设备编码，1～40 个字母、数字、点、横线或下划线。 */
+            code: string;
+            /** @description 设备名称，最多 80 字。 */
+            name: string;
+            /** @description 指标名，最多 40 字。 */
+            metric: string;
+            /** @description 单位，最多 16 字。 */
+            unit: string;
+            /**
+             * Format: double
+             * @description 固定告警上限，绝对值不超过一万亿。
+             */
+            upper_limit: number;
         };
         /** @description 同级排序，根菜单的 parentId 为 null。 */
         Reorder: {
@@ -9400,6 +10603,8 @@ export interface components {
         RoleDeptRequest: {
             /** @description 部门 id 列表（全量覆盖）。 */
             deptIds: string[];
+            /** @description 编辑前完整绑定集合；传空数组表示原本没有绑定，省略兼容旧客户端。 */
+            expectedIds?: string[] | null;
         };
         /** @description 角色视图对象。 */
         RoleVo: {
@@ -9628,6 +10833,16 @@ export interface components {
              * @description 时间。
              */
             createdAt: string;
+        };
+        /** @description 文本消息请求。 */
+        SendDirect: {
+            /**
+             * Format: uuid
+             * @description 客户端一次发送的唯一标识，重试不变。
+             */
+            client_id: string;
+            /** @description 文本正文，去除首尾空白后 1～2000 字。 */
+            body: string;
         };
         /** @description 服务器与运行时基础指标。 */
         ServerInfoVo: {
@@ -9982,6 +11197,23 @@ export interface components {
             billMonth: string;
             /** @description 币种。 */
             currency: string;
+            /** @description 本次生成用量依据：snapshot 月内快照、live 实时估算、legacy 历史未标记。 */
+            usageSource: string;
+            /**
+             * Format: int64
+             * @description 确认时提交的版本。
+             */
+            version: number;
+            /**
+             * Format: int32
+             * @description 生成时有快照的天数，历史账单可能未知。
+             */
+            snapshotDays?: number | null;
+            /**
+             * Format: int32
+             * @description 账期自然日数。
+             */
+            monthDays: number;
             /**
              * Format: double
              * @description 平均用户数。
@@ -10026,6 +11258,8 @@ export interface components {
             month: string;
             /** @description 币种。 */
             currency: string;
+            /** @description 实时估算 live 或月内快照 snapshot；价格为当前租户报价。 */
+            usageSource: string;
             /**
              * Format: double
              * @description 平均用户数。
@@ -10694,6 +11928,8 @@ export interface components {
         UserPostRequest: {
             /** @description 岗位 id 列表（全量覆盖）。 */
             postIds: string[];
+            /** @description 编辑前完整绑定集合；传空数组表示原本没有绑定，省略兼容旧客户端。 */
+            expectedIds?: string[] | null;
         };
         /** @description 用户列表查询参数。 */
         UserQuery: components["schemas"]["PageQuery"] & {
@@ -11732,7 +12968,14 @@ export interface operations {
     };
     export: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 编码或名称模糊匹配 */
+                keyword?: string;
+                /** @description 客户来源 */
+                source?: string;
+                /** @description 所属行业 */
+                industry?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11741,6 +12984,13 @@ export interface operations {
         responses: {
             /** @description xlsx 文件流 */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 超过 5000 行 */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12546,6 +13796,756 @@ export interface operations {
             };
         };
     };
+    recall_direct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 消息 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 撤回成功或已撤回 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 无功能权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 消息不存在或非本人发送 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 超过两分钟撤回时限 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    im_peers: {
+        parameters: {
+            query?: {
+                /** @description 页码，从 1 起。 */
+                page?: number;
+                /** @description 按显示名或账号搜索，最多 64 字。 */
+                q?: string;
+                /** @description 为真时查找数据范围内的在职联系人，否则只显示本人会话。 */
+                directory?: boolean;
+                /** @description 仅返回有未读消息的会话，不可用于通讯录。 */
+                unread_only?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 本人会话，查找新联系人另需发送权限 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ImPeers"];
+                };
+            };
+            /** @description 无功能权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    direct_history: {
+        parameters: {
+            query?: {
+                /** @description 上一页最早消息的序号，不含该条。 */
+                before?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 对方账号 ID */
+                peer: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页查看本人单聊消息 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DirectHistory"];
+                };
+            };
+            /** @description 无功能权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 资源不存在或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    send_direct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 对方账号 ID */
+                peer: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendDirect"];
+            };
+        };
+        responses: {
+            /** @description 发送单聊文本 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_String"];
+                };
+            };
+            /** @description 无功能权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 资源不存在或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 重复请求冲突或状态已变更 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mark_direct_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 对方账号 ID */
+                peer: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkDirectRead"];
+            };
+        };
+        responses: {
+            /** @description 标记本页指定消息已读 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 无功能权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 资源不存在或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_alarms: {
+        parameters: {
+            query?: {
+                /** @description all 全部、pending 待确认、acknowledged 活动已确认、cleared 已恢复。 */
+                status?: string;
+                /** @description 从 1 起，每页 20 条。 */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页告警及确认、恢复时间 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AlarmPage"];
+                };
+            };
+            /** @description 无功能权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 页码或状态无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_devices: {
+        parameters: {
+            query?: {
+                /** @description 按编码或名称搜索。 */
+                q?: string;
+                /** @description 只看当前超限设备。 */
+                alarms?: boolean;
+                /** @description 页码，从 1 起。 */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 筛选设备和活动告警 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeviceList"];
+                };
+            };
+            /** @description 无功能权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    register_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterDevice"];
+            };
+        };
+        responses: {
+            /** @description 登记监测设备 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_String"];
+                };
+            };
+            /** @description 无功能权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 资源不存在或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 重复请求冲突或状态已变更 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ack_alarm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 设备 ID */
+                id: string;
+                /** @description 告警 ID */
+                alarm: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 确认当前告警 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 无功能权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 资源不存在或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 重复请求冲突或状态已变更 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    queue_command: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 设备编号 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceAction"];
+            };
+        };
+        responses: {
+            /** @description 任务编号 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_String"];
+                };
+            };
+            /** @description 权限不足或需近期认证 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 离线、忙或不支持 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    command_decision: {
+        parameters: {
+            query: {
+                /** @description 批准语音请求或取消任务 */
+                approve: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description 设备编号 */
+                id: string;
+                /** @description 指令编号 */
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已处理 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 权限不足或需近期认证 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 状态变化 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    console_snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 设备编号 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 设备控制台 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeviceConsole"];
+                };
+            };
+            /** @description 权限不足 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    register_firmware: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 设备编号 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FirmwareManifest"];
+            };
+        };
+        responses: {
+            /** @description 版本编号 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_String"];
+                };
+            };
+            /** @description 权限不足或需近期认证 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 板型不符或版本重复 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    device_readings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 设备 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 最近 50 条读数及告警轨迹 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_ReadingView"];
+                };
+            };
+            /** @description 无功能权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 资源不存在或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    record_reading: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 设备 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordReading"];
+            };
+        };
+        responses: {
+            /** @description 幂等录入设备读数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_String"];
+                };
+            };
+            /** @description 无功能权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 资源不存在或不可见 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 重复请求冲突或状态已变更 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    device_sync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 设备编号 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DevicePulse"];
+            };
+        };
+        responses: {
+            /** @description 本轮指令，无任务时 data 为空 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Option_DeviceDelivery"];
+                };
+            };
+            /** @description 非授权设备 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 设备不可见或不匹配 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 任务冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 心跳参数无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_credentials: {
         parameters: {
             query?: never;
@@ -13300,6 +15300,10 @@ export interface operations {
                 ip?: string;
                 /** @description 客户端 User-Agent */
                 userAgent?: string;
+                /** @description 操作来源：mobile、desktop、browser、api、unknown 或 unrecorded */
+                requestOrigin?: string;
+                /** @description 资源 ID，精确匹配，最多 128 字符 */
+                resourceId?: string;
                 /** @description 起始时间 */
                 from?: string;
                 /** @description 结束时间 */
@@ -13319,6 +15323,20 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Page_AuditLogVo"];
                 };
+            };
+            /** @description 无审计查询权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 操作来源或资源 ID 无效 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -13908,6 +15926,43 @@ export interface operations {
             };
         };
     };
+    task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 任务 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 本人任务 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExportTaskVo"];
+                };
+            };
+            /** @description 缺少对应业务权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 任务不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     delete_task: {
         parameters: {
             query?: never;
@@ -13943,6 +15998,27 @@ export interface operations {
         responses: {
             /** @description xlsx 文件流 */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 权限或数据范围变化 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 任务或文件不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 任务未完成 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15175,6 +17251,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_Vec_String"];
                 };
             };
+            /** @description 绑定已变化，请重新加载 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     get_role_permissions: {
@@ -15224,6 +17307,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Vec_String"];
                 };
+            };
+            /** @description 绑定已变化，请重新加载 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -15398,7 +17488,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 账单列表 */
+            /** @description 兼容列表（最多 20000 条，超限请使用分页） */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15431,6 +17521,118 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_BillBackfillResult"];
                 };
+            };
+        };
+    };
+    history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 近期回填记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_Backfill"];
+                };
+            };
+        };
+    };
+    submit: {
+        parameters: {
+            query: {
+                /** @description 起始 YYYY-MM */
+                from: string;
+                /** @description 结束 YYYY-MM */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 回填任务 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Backfill"];
+                };
+            };
+            /** @description 已有任务 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 任务编号 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已取消 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Backfill"];
+                };
+            };
+            /** @description 状态变化 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 任务编号 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已恢复排队 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Backfill"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -15469,7 +17671,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description CSV 文件 */
+            /** @description 预估 CSV（含用量依据，非正式对账） */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15542,6 +17744,49 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_OverdueScanResult"];
                 };
+            };
+        };
+    };
+    page_tenant_bills: {
+        parameters: {
+            query?: {
+                /** @description YYYY-MM */
+                month?: string;
+                /** @description draft / issued / paid / void */
+                status?: string;
+                /** @description 页码，从1开始 */
+                page?: number;
+                /** @description 每页1至200条 */
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 账单分页 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Page_TenantBillRow"];
+                };
+            };
+            /** @description 无平台账单权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 月份或状态错误 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -15666,6 +17911,39 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_BillPaymentVo"];
                 };
             };
+            /** @description 请求编号冲突或余额异常 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    page_bill_payments: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 账单 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 收退款分页 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Page_BillPaymentVo"];
+                };
+            };
         };
     };
     create_bill_refund: {
@@ -15693,6 +17971,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_BillPaymentVo"];
                 };
             };
+            /** @description 请求编号冲突或余额异常 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     update_bill_status: {
@@ -15713,6 +17998,13 @@ export interface operations {
         responses: {
             /** @description 已更新 */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 账单版本或净收款冲突 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16183,6 +18475,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_Vec_String"];
                 };
             };
+            /** @description 绑定已变化，请重新加载 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     reset_user_password: {
@@ -16257,6 +18556,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Vec_String"];
                 };
+            };
+            /** @description 绑定已变化，请重新加载 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

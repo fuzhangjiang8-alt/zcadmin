@@ -109,9 +109,6 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
     }
     system::ensure_default_alert_rules(&state.db).await?;
 
-    // 导出维护：清理过期文件（先删文件再删记录），并把崩溃/重启遗留的超时任务置失败
-    exports::startup_maintenance(&state).await;
-
     // 5) 路由拼装：内核 + 插件（P1-4：/api/v1 镜像全部业务与系统接口，含 auth）
     let system_router = system::routes()
         .merge(files::routes())

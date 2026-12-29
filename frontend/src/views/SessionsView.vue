@@ -9,8 +9,10 @@
           style="width: 260px"
           @search="onSearch"
         />
+        <a-select v-model:value="source" allow-clear :placeholder="t('origin.title')" style="min-width: 165px"
+          :options="sourceKinds.map(value => ({ value, label: t('origin.' + value) }))" />
         <SystemListTools :state="tools" :columns="columns" :loading="loading" :failed="sessionsQuery.isError.value"
-          :stale="!!sessionsQuery.data.value" :total="sessionsQuery.data.value?.length" @refresh="sessionsQuery.refetch()" />
+          :stale="!!sessionsQuery.data.value" :total="rows.length" @refresh="sessionsQuery.refetch()" />
       </template>
       <template #actions>
         <a-button
@@ -26,7 +28,7 @@
       <a-alert
         type="info"
         show-icon
-        :message="t('sessions.info')"
+        :message="t('sessions.info')" :description="t('origin.hint')"
         style="margin-bottom: 16px"
       />
 
@@ -46,7 +48,7 @@
           <template v-if="column.key === 'createdAt'">{{ formatDateTime(record.createdAt) }}</template>
           <template v-else-if="column.key === 'expiresAt'">{{ formatDateTime(record.expiresAt) }}</template>
           <template v-else-if="column.key === 'userAgent'">
-            <a-tooltip :title="record.userAgent">{{ formatUserAgent(record.userAgent) }}</a-tooltip>
+            <SessionOrigin :ua="record.userAgent" />
           </template>
           <template v-else-if="column.key === 'actions'">
             <a-popconfirm :title="t('sessions.revokeConfirm')" @confirm="revoke(record)">
@@ -84,7 +86,8 @@ import { settleBatch } from '../api/batch';
 import PageCard from '../components/layout/PageCard.vue';
 import { TABLE_PROPS } from '../components/layout/table';
 import AccessTokenCard from '../features/sessions/AccessTokenCard.vue';
-import { formatUserAgent } from '../utils/user-agent';
+import SessionOrigin from '../components/SessionOrigin.vue';
+import { sessionSource, sourceKinds, type SourceKind } from '../utils/user-agent';
 
 interface SessionVo {
   id: string;
@@ -104,9 +107,10 @@ const queryClient = useQueryClient();
 const selectedKeys = ref<string[]>([]);
 const revoking = ref(false);
 
-const { tools, keyword, searchText, onSearch } = useSystemList('Sessions');
+const source = ref<SourceKind>();
+const { tools, keyword, searchText, onSearch } = useSystemList('Sessions', { source });
 // 翻页或改变筛选后不沿用旧页勾选。
-watch([keyword], () => { selectedKeys.value = []; });
+watch([keyword, source], () => { selectedKeys.value = []; });
 const sessionsQuery = useQuery({
   queryKey: computed(() => ['sessions', keyword.value]),
   queryFn: ({ signal }) => {
@@ -115,13 +119,19 @@ const sessionsQuery = useQuery({
     return http.get<SessionVo[]>(`/api/system/sessions${qs}`, signal);
   },
 });
-const rows = computed(() => sessionsQuery.data.value ?? []);
+const rows = computed(() => (sessionsQuery.data.value ?? []).filter(row =>
+  !source.value || source.value === sessionSource(row.userAgent)));
+// 在自动刷新或撤销后，不允许批量操作已经不可见的行。
+watch(rows, visible => {
+  const ids = new Set(visible.map(row => row.id));
+  selectedKeys.value = selectedKeys.value.filter(id => ids.has(id));
+});
 const loading = computed(() => sessionsQuery.isFetching.value);
 
 const columns = computed(() => [
   { title: t('sessions.colUser'), dataIndex: 'username', key: 'username' },
   { title: t('sessions.colIp'), dataIndex: 'ip', key: 'ip', width: 140 },
-  { title: t('sessions.colDevice'), dataIndex: 'userAgent', key: 'userAgent', ellipsis: true },
+  { title: t('origin.title'), width: 265, dataIndex: 'userAgent', key: 'userAgent', ellipsis: true },
   { title: t('sessions.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 190 },
   { title: t('sessions.colExpires'), dataIndex: 'expiresAt', key: 'expiresAt', width: 190 },
   { title: t('sessions.colActions'), key: 'actions', width: 120, fixed: 'right' as const },

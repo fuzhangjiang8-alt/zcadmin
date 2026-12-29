@@ -16,15 +16,19 @@
       <a-breadcrumb v-if="crumbs.length > 0" class="crumb">
         <a-breadcrumb-item v-for="(item, index) in crumbs" :key="index">{{ item }}</a-breadcrumb-item>
       </a-breadcrumb>
+      <button v-if="current" type="button" class="icon-btn star" :aria-pressed="starred"
+        :aria-label="starLabel" :title="starLabel" @click="toggleStar">
+        <StarFilled v-if="starred" /><StarOutlined v-else />
+      </button>
     </div>
 
     <div class="header-right">
-      <QuickJump :menus="menus" />
-      <a-select v-model:value="locale" :options="localeOptions" size="small" class="lang-select" />
+      <QuickJump />
+      <LanguageSwitch />
       <NoticePopover />
       <span class="divider" />
       <a-dropdown placement="bottomRight" :trigger="['click']">
-        <button type="button" class="user-chip">
+        <button type="button" class="user-chip" :aria-label="username" aria-haspopup="menu">
           <span class="user-avatar">{{ userInitial }}</span>
           <span class="username">{{ username }}</span>
           <DownOutlined class="caret" />
@@ -63,7 +67,7 @@ import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import {
-  DownOutlined,
+  DownOutlined, StarOutlined, StarFilled,
   KeyOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
@@ -73,6 +77,8 @@ import {
 import { useSession } from '../../stores/session';
 import { findMenuHit } from './menu';
 import type { MenuNode } from './menu';
+import LanguageSwitch from './LanguageSwitch.vue';
+import { useWorkspace } from '../../features/system/useWorkspace';
 import QuickJump from '../../features/system/QuickJump.vue';
 import NoticePopover from './NoticePopover.vue';
 import MfaSettingsModal from './MfaSettingsModal.vue';
@@ -84,7 +90,9 @@ const emit = defineEmits<{
   (event: 'logout'): void;
 }>();
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
+const { current, starred, toggleStar } = useWorkspace();
+const starLabel = computed(() => t(starred.value ? 'layout.unpin' : 'layout.pin'));
 const route = useRoute();
 const { currentUser } = useSession();
 
@@ -92,16 +100,10 @@ const mfaOpen = ref(false);
 const username = computed(() => currentUser.value?.username ?? '');
 const userInitial = computed(() => username.value.charAt(0).toUpperCase() || 'U');
 
-/** 语言名用各自母语书写，不随界面语言变化，因此不放进 computed */
-const localeOptions = [
-  { label: t('layout.langZh'), value: 'zh-CN' },
-  { label: 'English', value: 'en-US' },
-];
-
 /** 面包屑：祖先链 + 当前节点；详情页按前缀归到所属列表页。 */
 const crumbs = computed(() => {
   const hit = findMenuHit(props.menus, route.path);
-  if (!hit) return [];
+  if (!hit) return route.path === '/' ? [t('nav.home')] : [];
   return [...hit.ancestors.map((node) => node.title), hit.node.title];
 });
 
@@ -175,11 +177,12 @@ function onUserMenu({ key }: { key: string }): void {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: none;
 }
 
-.lang-select {
-  width: 92px;
-}
+.star[aria-pressed="true"] { color: #b77903; background: #fff8df; }
+.crumb :deep(ol) { flex-wrap: nowrap; }
+.crumb :deep(li:last-child) { font-weight: 600; }
 
 .divider {
   width: 1px;
@@ -241,7 +244,7 @@ function onUserMenu({ key }: { key: string }): void {
   min-width: 168px;
 }
 
-/* 窄屏：面包屑与用户名让位给操作区（页面标题已在 PageCard 中），语言下拉缩窄 */
+/* 窄屏：面包屑与用户名让位给操作区（页面标题已在 PageCard 中） */
 @media (max-width: 768px) {
   .header {
     padding: 0 10px;
@@ -252,11 +255,11 @@ function onUserMenu({ key }: { key: string }): void {
   .divider {
     display: none;
   }
-  .lang-select {
-    width: 76px;
-  }
+  .header-left { gap: 2px; }
   .header-right {
-    gap: 4px;
+    gap: 2px;
   }
+  .caret { display: none; }
+  .user-chip { padding: 3px; }
 }
 </style>

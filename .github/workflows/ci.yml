@@ -31,12 +31,15 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          # 与 Cargo.toml 的 rust-version（MSRV 1.85）对齐，避免 stable 浮动漂移
-          toolchain: "1.85"
+          # 与 Cargo.toml 的 rust-version（MSRV 1.89）对齐，避免 stable 浮动漂移
+          toolchain: "1.89.0"
           components: rustfmt, clippy
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+
+      - name: Check delivery toolchain
+        run: node scripts/check-toolchain.mjs
 
       - name: Format check
         run: cargo fmt --all --check
@@ -91,6 +94,9 @@ jobs:
       - name: Check OpenAPI and reference documents without rewriting files
         run: |
           node --test scripts/reference.test.mjs
+          node scripts/check-platform-capacity.mjs
+          node scripts/check-billing.mjs
+          node scripts/check-iot-control.mjs
           cargo xtask docs --check
 
   # ---------------------------------------------------------------------------
@@ -132,6 +138,8 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.89.0"
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -152,10 +160,20 @@ jobs:
       - name: Tenant isolation test (tenant admin is not platform super admin)
         run: cargo test -p server --test tenant_isolation -- --ignored --nocapture
 
+      - name: Billing transaction regressions (isolated databases)
+        run: cargo test -p kernel --lib tenant_bill_ledger::concurrency -- --ignored --test-threads=1
+      - name: Export lease takeover and cancellation
+        run: cargo test -p kernel --lib exports_queue::concurrency -- --ignored --test-threads=1
+      - name: Concurrent assignment snapshots
+        run: cargo test -p kernel --lib system_bindings::concurrency -- --ignored --test-threads=1
+
       - name: Session and file transaction regression tests (isolated databases)
         # sqlx::test 自动创建测试库，验证并发替换和提交失败补偿，不复用 smoke 的账号。
         # audit_immutable：审计日志只追加触发器（迁移 0074），UPDATE/DELETE/TRUNCATE 的拒绝与维护路径放行。
         run: cargo test -p kernel --test session_atomicity --test file_atomicity --test user_import_atomicity --test audit_immutable -- --ignored --test-threads=1
+
+      - name: Device alarms and private message receipts (isolated databases)
+        run: cargo test -p server --test iot_im -- --ignored --nocapture --test-threads=1
 
       - name: Workflow decisions and tenant purge
         run: cargo test -p server --test workflow_lifecycle -- --ignored --nocapture
@@ -222,8 +240,8 @@ jobs:
 
             -- 模拟生产里的「建表角色」：rls_owner 必须真的拥有表，
             -- 否则 FORCE 与非 FORCE 行为一致，测试就失去意义。
-            -- P2-4：覆盖全部受管 schema（sys/crm/workflow/demo），动态全表 RLS 门禁需要探测角色可读。
-            FOR s IN ARRAY ARRAY['sys', 'crm', 'workflow', 'demo'] LOOP
+            -- P2-4：覆盖全部受管 schema（sys/crm/workflow/demo/iot/im），动态全表 RLS 门禁需要探测角色可读。
+            FOR s IN ARRAY ARRAY['sys', 'crm', 'workflow', 'demo', 'iot', 'im'] LOOP
               IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = s) THEN
                 FOR t IN
                   SELECT tablename FROM pg_tables WHERE schemaname = s
@@ -239,6 +257,9 @@ jobs:
             END LOOP;
           END $$;
           SQL
+
+      - name: Billing rows, collections and alert amounts under both RLS roles
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/check-billing-roles.sql
 
       - name: RLS assertions (owner path + plain-role path)
         env:
@@ -272,6 +293,9 @@ jobs:
           npm run gen:api
           git diff --exit-code -- src/types/api.d.ts
 
+      - name: Frontend lint
+        run: npm run lint
+
       - name: Type check
         run: npm run typecheck
 
@@ -280,6 +304,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Check entry bundle budget
+        run: node ../scripts/check-entry-budget.mjs
 
   # ---------------------------------------------------------------------------
   # 文档与生成物一致性（防止 AI 改了代码忘了改文档/契约）
@@ -321,6 +348,14 @@ jobs:
       - name: Validate compose
         run: docker compose config > /dev/null
 
+      - name: Generate ephemeral credentials for the disposable release stack
+        run: |
+          password="$(openssl rand -hex 22)!Az9"
+          master="1:$(openssl rand -base64 32)"
+          echo "::add-mask::$password"
+          echo "::add-mask::$master"
+          echo "AUTH_DEV_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "ZCADMIN_MASTER_KEYS=$master" >> "$GITHUB_ENV"
       - name: Smoke boot compose and probe /readyz
         run: |
           docker compose up -d --build

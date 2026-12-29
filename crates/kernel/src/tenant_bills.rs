@@ -14,16 +14,18 @@ use uuid::Uuid;
 
 use crate::auth::CurrentUser;
 use crate::error::AppError;
-use crate::response::ApiResponse;
+use crate::response::{ApiResponse, Page, PageQuery};
 use crate::state::AppState;
 use crate::system::{require_perm, require_platform};
 use crate::tenant::TenantTx;
+use crate::tenant_bill_report as report;
 
 /// 账单路由（挂在 `/api/system` 下）。
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/tenants/bills/generate", post(generate_tenant_bills))
         .route("/tenants/bills", get(list_tenant_bills))
+        .route("/tenants/bills/page", get(page_tenant_bills))
         .route("/tenants/bills/reconciliation", get(bill_reconciliation))
         .route("/tenants/bills/{id}/status", put(update_bill_status))
 }
@@ -52,6 +54,14 @@ pub struct TenantBillRow {
     pub bill_month: chrono::NaiveDate,
     /// 币种。
     pub currency: String,
+    /// 本次生成用量依据：snapshot 月内快照、live 实时估算、legacy 历史未标记。
+    pub usage_source: String,
+    /// 确认时提交的版本。
+    pub version: i64,
+    /// 生成时有快照的天数，历史账单可能未知。
+    pub snapshot_days: Option<i32>,
+    /// 账期自然日数。
+    pub month_days: i32,
     /// 平均用户数。
     pub avg_users: f64,
     /// 平均存储字节。
@@ -95,10 +105,10 @@ async fn generate_tenant_bills(
 ) -> Result<ApiResponse<BillGenerateResult>, AppError> {
     require_platform(&user)?;
     require_perm(&user, crate::perms::TENANT_EDIT)?;
-    let month = q
-        .month
-        .filter(|m| m.len() == 7)
-        .unwrap_or_else(|| Utc::now().format("%Y-%m").to_string());
+    let month = report::month(q.month)?
+        .unwrap_or_else(|| Utc::now().date_naive())
+        .format("%Y-%m")
+        .to_string();
     let generated = crate::tenant_usage::generate_bills(&state.db, &month)
         .await
         .map_err(|e| AppError::Internal(e.context("生成账单失败")))?;
@@ -122,7 +132,7 @@ async fn generate_tenant_bills(
     path = "/api/system/tenants/bills",
     tag = "system",
     params(("month" = Option<String>, Query, description = "YYYY-MM，不传返回全部")),
-    responses((status = 200, description = "账单列表", body = ApiResponse<Vec<TenantBillRow>>))
+    responses((status = 200, description = "兼容列表（最多 20000 条，超限请使用分页）", body = ApiResponse<Vec<TenantBillRow>>))
 )]
 async fn list_tenant_bills(
     State(_state): State<AppState>,
@@ -132,28 +142,15 @@ async fn list_tenant_bills(
 ) -> Result<ApiResponse<Vec<TenantBillRow>>, AppError> {
     require_platform(&user)?;
     require_perm(&user, crate::perms::TENANT_LIST)?;
-    let month = q
-        .month
-        .filter(|m| m.len() == 7)
-        .and_then(|m| chrono::NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d").ok());
-    let rows: Vec<TenantBillRow> = sqlx::query_as(
-        r#"
-        SELECT b.id, b.tenant_id, t.code AS tenant_code, t.name AS tenant_name,
-               b.bill_month, b.currency, b.avg_users::float8 AS avg_users,
-               b.avg_storage_bytes, b.user_amount_cents, b.storage_amount_cents,
-               b.total_cents,
-               COALESCE((SELECT sum(CASE WHEN p.kind = 'refund' THEN -p.amount_cents ELSE p.amount_cents END)
-                         FROM sys.sys_tenant_bill_payment p WHERE p.bill_id = b.id), 0)::bigint AS paid_cents,
-               b.status, b.created_at
-        FROM sys.sys_tenant_bill b
-        JOIN sys.sys_tenant t ON t.id = b.tenant_id
-        WHERE ($1::date IS NULL OR b.bill_month = $1)
-        ORDER BY b.bill_month DESC, t.code
-        "#,
+    let rows = report::rows(
+        &mut tx,
+        report::month(q.month)?,
+        None,
+        report::MAX_ROWS + 1,
+        0,
     )
-    .bind(month)
-    .fetch_all(&mut *tx)
     .await?;
+    report::check_limit(rows.len())?;
     tx.commit().await?;
     Ok(ApiResponse::new(rows))
 }
@@ -162,6 +159,8 @@ async fn list_tenant_bills(
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BillStatusRequest {
+    /// 页面读取时的版本，兼容期内旧客户端可省略。
+    pub expected_version: Option<i64>,
     /// 目标状态：issued / paid / void。
     pub status: String,
 }
@@ -173,41 +172,19 @@ pub struct BillStatusRequest {
     tag = "system",
     params(("id" = Uuid, Path, description = "账单 id")),
     request_body = BillStatusRequest,
-    responses((status = 200, description = "已更新"))
+    responses((status = 200, description = "已更新"), (status = 409, description = "账单版本或净收款冲突"))
 )]
 async fn update_bill_status(
     State(state): State<AppState>,
     user: CurrentUser,
-    mut tx: TenantTx,
+    tx: TenantTx,
     Path(id): Path<Uuid>,
     Json(req): Json<BillStatusRequest>,
 ) -> Result<ApiResponse<()>, AppError> {
     require_platform(&user)?;
     require_perm(&user, crate::perms::TENANT_EDIT)?;
-    let current: Option<String> =
-        sqlx::query_scalar("SELECT status FROM sys.sys_tenant_bill WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let Some(current) = current else {
-        return Err(AppError::NotFound);
-    };
-    let allowed = matches!(
-        (current.as_str(), req.status.as_str()),
-        ("draft", "issued") | ("draft", "void") | ("issued", "paid") | ("issued", "void")
-    );
-    if !allowed {
-        return Err(AppError::Validation(format!(
-            "账单状态不允许从 {current} 变更为 {}",
-            req.status
-        )));
-    }
-    sqlx::query("UPDATE sys.sys_tenant_bill SET status = $1, updated_at = now() WHERE id = $2")
-        .bind(&req.status)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
+    let current =
+        crate::tenant_bill_ledger::change(tx, id, &req.status, req.expected_version).await?;
     crate::audit::record_user(
         &state.db,
         &user,
@@ -230,6 +207,8 @@ pub struct ReconciliationRow {
     pub tenant_code: String,
     /// 租户名称。
     pub tenant_name: String,
+    /// 币种；同租户不同币种分别列示。
+    pub currency: String,
     /// 账单数。
     pub bill_count: i64,
     /// 应收（分）。
@@ -260,40 +239,45 @@ async fn bill_reconciliation(
 ) -> Result<ApiResponse<Vec<ReconciliationRow>>, AppError> {
     require_platform(&user)?;
     require_perm(&user, crate::perms::TENANT_LIST)?;
-    let month = q
-        .month
-        .filter(|m| m.len() == 7)
-        .and_then(|m| chrono::NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d").ok());
-    let rows: Vec<ReconciliationRow> = sqlx::query_as(
-        r#"
-        WITH bills AS (
-            SELECT * FROM sys.sys_tenant_bill
-            WHERE ($1::date IS NULL OR bill_month = $1)
-        ),
-        pay AS (
-            SELECT bill_id,
-                   COALESCE(sum(CASE WHEN kind = 'payment' THEN amount_cents ELSE 0 END), 0)::bigint AS paid,
-                   COALESCE(sum(CASE WHEN kind = 'refund' THEN amount_cents ELSE 0 END), 0)::bigint AS refunded
-            FROM sys.sys_tenant_bill_payment
-            GROUP BY bill_id
-        )
-        SELECT t.id AS tenant_id, t.code AS tenant_code, t.name AS tenant_name,
-               count(b.id)::bigint AS bill_count,
-               COALESCE(sum(b.total_cents), 0)::bigint AS total_cents,
-               COALESCE(sum(pay.paid), 0)::bigint AS paid_cents,
-               COALESCE(sum(pay.refunded), 0)::bigint AS refunded_cents,
-               COALESCE(sum(pay.paid - pay.refunded), 0)::bigint AS net_cents,
-               COALESCE(sum(b.total_cents - (COALESCE(pay.paid, 0) - COALESCE(pay.refunded, 0))), 0)::bigint AS outstanding_cents
-        FROM sys.sys_tenant t
-        LEFT JOIN bills b ON b.tenant_id = t.id
-        LEFT JOIN pay ON pay.bill_id = b.id
-        WHERE t.deleted_at IS NULL
-        GROUP BY t.id, t.code, t.name
-        ORDER BY t.code
-        "#,
+    let rows = report::reconcile(&mut tx, report::month(q.month)?).await?;
+    tx.commit().await?;
+    Ok(ApiResponse::new(rows))
+}
+
+/// 账单分页条件；日期和状态使用业务白名单，不认识的值不能降级为全量。
+#[derive(Deserialize)]
+struct BillPageQuery {
+    #[serde(flatten)]
+    page: PageQuery,
+    month: Option<String>,
+    status: Option<String>,
+}
+
+/// 平台账单服务端分页；保留原列表响应结构给旧客户端。
+#[utoipa::path(
+    get,
+    path = "/api/system/tenants/bills/page",
+    tag = "system",
+    params(("month" = Option<String>, Query, description = "YYYY-MM"),
+        ("status" = Option<String>, Query, description = "draft / issued / paid / void"),
+        ("page" = Option<u64>, Query, description = "页码，从1开始"),
+        ("size" = Option<u64>, Query, description = "每页1至200条")),
+    responses((status = 200, description = "账单分页", body = ApiResponse<Page<TenantBillRow>>),
+        (status = 422, description = "月份或状态错误"), (status = 403, description = "无平台账单权限"))
+)]
+async fn page_tenant_bills(
+    user: CurrentUser,
+    mut tx: TenantTx,
+    Query(q): Query<BillPageQuery>,
+) -> Result<ApiResponse<Page<TenantBillRow>>, AppError> {
+    require_platform(&user)?;
+    require_perm(&user, crate::perms::TENANT_LIST)?;
+    let rows = report::page(
+        &mut tx,
+        report::month(q.month)?,
+        q.status.as_deref(),
+        q.page,
     )
-    .bind(month)
-    .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(ApiResponse::new(rows))

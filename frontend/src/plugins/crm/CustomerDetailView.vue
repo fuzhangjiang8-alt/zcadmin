@@ -2,16 +2,14 @@
   <div class="page">
     <a-card :bordered="false">
       <template #title>
-        <a-space>
-          <a-button type="link" size="small" @click="router.back()">{{ t('crm.back') }}</a-button>
-          <span>{{ customer?.name ?? t('crm.customerDetail') }}</span>
-        </a-space>
+        <span>{{ customer?.name ?? t('crm.customerDetail') }}</span>
       </template>
 
       <template #extra>
-        <a-space v-if="customer" wrap>
-          <a-button v-if="hasPerm(PERMS.OPPORTUNITY_ADD)" @click="newOpportunity = true">{{ t('crm.newOpportunity') }}</a-button>
-          <a-button v-if="hasPerm(PERMS.CONTRACT_ADD)" @click="newContract = true">{{ t('crm.newContract') }}</a-button>
+        <a-space wrap>
+          <a-button v-if="customer && hasPerm(PERMS.OPPORTUNITY_ADD)" @click="newOpportunity = true">{{ t('crm.newOpportunity') }}</a-button>
+          <a-button v-if="customer && hasPerm(PERMS.CONTRACT_ADD)" @click="newContract = true">{{ t('crm.newContract') }}</a-button>
+          <a-button @click="router.back()">{{ t('common.back') }}</a-button>
         </a-space>
       </template>
       <a-alert v-if="query.isError.value" type="warning" :message="t(query.data.value ? 'common.staleData' : 'common.loadError')">

@@ -53,6 +53,7 @@
 </template>
 
 <script setup lang="ts">
+import { Steps as ASteps, Step as AStep } from 'ant-design-vue';
 // 审批步骤进度（多级流程）：打开决议弹窗时按需加载步骤实例；支持转交与加签。
 import { computed, reactive, ref } from 'vue';
 import { stepKey } from './queries';

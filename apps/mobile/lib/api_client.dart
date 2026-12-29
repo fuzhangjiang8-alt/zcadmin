@@ -3,10 +3,15 @@
 // =============================================================================
 
 import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+part 'operations/api.dart';
 
 /// 后端地址：真机调试时改成局域网 IP。
 const String apiBase = String.fromEnvironment(
@@ -44,6 +49,32 @@ class MfaSetupRequired extends LoginOutcome {}
 /// 会话 Cookie 经系统安全存储持久化（Keychain/Keystore），登出或 401 时清除。
 class ApiClient {
   String? _cookie;
+  Set<String> _permissions = const {};
+  String? _username;
+
+  /// 当前账号仅用于界面展示。权限最终以接口判断为准。
+  String? get username => _username;
+
+  /// 来源由实际运行平台决定，绝不依据窗口宽度推断手机或桌面。
+  static String get clientAgent => switch (defaultTargetPlatform) {
+    TargetPlatform.android => 'ZcMobile/1 (Android)',
+    TargetPlatform.iOS => 'ZcMobile/1 (iOS)',
+    TargetPlatform.windows => 'ZcDesktop/1 (Windows)',
+    TargetPlatform.macOS => 'ZcDesktop/1 (macOS)',
+    TargetPlatform.linux => 'ZcDesktop/1 (Linux)',
+    _ => 'ZcClient/1',
+  };
+
+  /// 仅用于按会话裁剪客户端导航，支持服务端的前缀通配权限。
+  bool can(String code) => _permissions.any((p) => p == code ||
+    (p.endsWith('*') && code.startsWith(p.substring(0, p.length - 1))));
+
+  /// 普通登录和 MFA 成功后统一读取同一份用户快照。
+  LoggedIn _identity(Map<String, dynamic> user) {
+    _permissions = (user['permissions'] as List? ?? const []).whereType<String>().toSet();
+    _username = user['username'] as String?;
+    return LoggedIn(mustChangePassword: user['mustChangePassword'] == true);
+  }
   final FlutterSecureStorage _secure = const FlutterSecureStorage();
 
   /// 任一已登录请求收到 401 时回调（由登录页注册：清栈回登录页）。
@@ -62,6 +93,8 @@ class ApiClient {
 
   Future<void> _dropSession() async {
     _cookie = null;
+    _permissions = const {};
+    _username = null;
     await _secure.delete(key: 'zcadmin.cookie');
   }
 
@@ -70,6 +103,8 @@ class ApiClient {
     if (resp.statusCode == 200) return;
     if (resp.statusCode == 401 && _cookie != null) {
       _cookie = null;
+      _permissions = const {};
+      _username = null;
       _secure.delete(key: 'zcadmin.cookie');
       onUnauthorized?.call();
     }
@@ -103,8 +138,14 @@ class ApiClient {
     await _dropSession();
   }
 
+  /// 登录请求只声明客户端和内容格式，不附带已有会话。
+  Map<String, String> get _publicHeaders => {
+    'content-type': 'application/json',
+    if (!kIsWeb) 'user-agent': clientAgent,
+  };
+
   Map<String, String> get _headers => {
-        'content-type': 'application/json',
+        ..._publicHeaders,
         if (_cookie != null) 'cookie': _cookie!,
       };
 
@@ -112,7 +153,7 @@ class ApiClient {
   Future<LoginOutcome> login(String username, String password, String? tenant) async {
     final resp = await http.post(
       Uri.parse('$apiBase/api/auth/login'),
-      headers: {'content-type': 'application/json'},
+      headers: _publicHeaders,
       body: jsonEncode({
         'username': username,
         'password': password,
@@ -137,14 +178,14 @@ class ApiClient {
     }
     await _persistCookie();
     final user = data['user'] as Map<String, dynamic>? ?? <String, dynamic>{};
-    return LoggedIn(mustChangePassword: user['mustChangePassword'] == true);
+    return _identity(user);
   }
 
   /// 第二段 MFA 校验（TOTP 或恢复码）：成功后签发正式会话 Cookie。
   Future<LoggedIn> verifyMfa(String challengeToken, String code) async {
     final resp = await http.post(
       Uri.parse('$apiBase/api/auth/mfa/verify'),
-      headers: {'content-type': 'application/json'},
+      headers: _publicHeaders,
       body: jsonEncode({'challengeToken': challengeToken, 'code': code.trim()}),
     ).timeout(const Duration(seconds: 30));
     _ensureOk(resp);
@@ -155,7 +196,7 @@ class ApiClient {
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     final data = body['data'] as Map<String, dynamic>? ?? <String, dynamic>{};
     final user = data['user'] as Map<String, dynamic>? ?? <String, dynamic>{};
-    return LoggedIn(mustChangePassword: user['mustChangePassword'] == true);
+    return _identity(user);
   }
 
   /// 修改密码（首登强制改密拦截页使用）。
@@ -184,14 +225,14 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> _getObject(String path) async {
-    final resp = await http.get(Uri.parse('$apiBase$path'), headers: _headers);
+    final resp = await http.get(Uri.parse('$apiBase$path'), headers: _headers).timeout(const Duration(seconds: 30));
     _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     return body['data'] as Map<String, dynamic>;
   }
 
   Future<List<Map<String, dynamic>>> _getList(String path) async {
-    final resp = await http.get(Uri.parse('$apiBase$path'), headers: _headers);
+    final resp = await http.get(Uri.parse('$apiBase$path'), headers: _headers).timeout(const Duration(seconds: 30));
     _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     return (body['data'] as List<dynamic>).cast<Map<String, dynamic>>();
@@ -233,7 +274,7 @@ class ApiClient {
       _getObject('/api/crm/dashboard/summary');
 
   Future<List<Map<String, dynamic>>> _alertPage(String path) async {
-    final resp = await http.get(Uri.parse('$apiBase$path'), headers: _headers);
+    final resp = await http.get(Uri.parse('$apiBase$path'), headers: _headers).timeout(const Duration(seconds: 30));
     _ensureOk(resp);
     final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     final page = body['data'] as Map<String, dynamic>;
@@ -343,4 +384,27 @@ class ApiClient {
       return '请求失败（HTTP ${resp.statusCode}）';
     }
   }
+
+  /// 统一读取对象响应，供 IM/IoT 移动端复用。
+  Future<Map<String, dynamic>> operationsObject(String path) => _getObject(path);
+
+  /// 统一读取列表响应，供 IM/IoT 移动端复用。
+  Future<List<Map<String, dynamic>>> operationsList(String path) => _getList(path);
+
+  /// 统一提交 JSON 请求，沿用 Cookie 和错误处理。
+  Future<void> operationsPost(String path, Map<String, dynamic> body) async {
+    final resp = await http.post(Uri.parse('$apiBase$path'), headers: _headers, body: jsonEncode(body)).timeout(const Duration(seconds: 30));
+    _ensureOk(resp);
+  }
+
+  /// 生成客户端幂等请求号。
+  String operationsId() {
+    final random = math.Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+    return hex.substring(0, 8) + '-' + hex.substring(8, 12) + '-' + hex.substring(12, 16) + '-' + hex.substring(16, 20) + '-' + hex.substring(20);
+  }
+
 }

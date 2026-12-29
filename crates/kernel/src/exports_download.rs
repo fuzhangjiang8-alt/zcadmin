@@ -17,16 +17,53 @@ use uuid::Uuid;
 
 use crate::auth::CurrentUser;
 use crate::error::AppError;
+use crate::exports_api::ExportTaskVo;
+use crate::response::ApiResponse;
 use crate::state::AppState;
 use crate::tenant::TenantTx;
 
-/// 下载导出文件。
+/// 获取本人单个任务的状态。按创建时所需业务权限复核，避免翻页导致轮询错过目标。
+#[utoipa::path(get,path="/api/system/export-tasks/{id}",tag="system",
+    params(("id" = Uuid, Path, description="任务 id")),
+    responses((status=200,description="本人任务",body=ApiResponse<ExportTaskVo>),(status=403,description="缺少对应业务权限"),(status=404,description="任务不存在")))]
+pub(crate) async fn task(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    mut tx: TenantTx,
+    Path(id): Path<Uuid>,
+) -> Result<ApiResponse<ExportTaskVo>, AppError> {
+    let row=sqlx::query_as::<_,ExportTaskVo>("SELECT id,kind,keyword,status,file_name,total_rows,error,created_at,finished_at,filters,attempts,truncated
+        FROM sys.sys_export_task WHERE id=$1 AND tenant_id=$2 AND user_id=$3")
+        .bind(id).bind(user.tenant_id).bind(user.user_id).fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
+    // 权限由启用的导出类型决定，下载和状态查询都按本次身份复核。
+    let required =
+        crate::exports_runner::required_permission(&state, &row.kind).ok_or(AppError::NotFound)?;
+    crate::system::require_perm(&user, required)?;
+    tx.commit().await?;
+    Ok(ApiResponse::new(row))
+}
+
+#[derive(sqlx::FromRow)]
+struct Download {
+    status: String,
+    file_key: Option<String>,
+    file_name: Option<String>,
+    kind: String,
+    request_scope: Option<String>,
+    request_dept_id: Option<Uuid>,
+    request_sensitive: bool,
+}
+
+/// 下载本人导出文件，复核业务权限、创建时记录的数据范围、部门及用户敏感字段权限。
 #[utoipa::path(
     get,
     path = "/api/system/export-tasks/{id}/download",
     tag = "system",
     params(("id" = Uuid, Path, description = "任务 id")),
-    responses((status = 200, description = "xlsx 文件流"))
+    responses((status = 200, description = "xlsx 文件流"),
+        (status = 403, description = "权限或数据范围变化"),
+        (status = 404, description = "任务或文件不存在"),
+        (status = 409, description = "任务未完成"))
 )]
 pub(crate) async fn download(
     State(state): State<AppState>,
@@ -36,8 +73,8 @@ pub(crate) async fn download(
     method: Method,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    let (status, key, name) = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
-        "SELECT status, file_key, file_name FROM sys.sys_export_task WHERE id = $1 AND tenant_id = $2 AND user_id = $3",
+    let file = sqlx::query_as::<_, Download>(
+        "SELECT status,file_key,file_name,kind,request_scope,request_dept_id,request_sensitive FROM sys.sys_export_task WHERE id = $1 AND tenant_id = $2 AND user_id = $3",
     )
     .bind(id)
     .bind(user.tenant_id)
@@ -46,11 +83,25 @@ pub(crate) async fn download(
     .await?
     .ok_or(AppError::NotFound)?;
     tx.commit().await?;
-    if status != "success" {
+    // 权限由启用的导出类型决定，下载和状态查询都按本次身份复核。
+    let required =
+        crate::exports_runner::required_permission(&state, &file.kind).ok_or(AppError::NotFound)?;
+    crate::system::require_perm(&user, required)?;
+    if file
+        .request_scope
+        .as_deref()
+        .is_some_and(|scope| scope != user.data_scope || file.request_dept_id != user.dept_id)
+        || (file.kind == "system.users"
+            && file.request_sensitive
+            && !user.has_permission(crate::perms::USER_VIEW_SENSITIVE))
+    {
+        return Err(AppError::Forbidden);
+    }
+    if file.status != "success" {
         return Err(AppError::Conflict("文件尚未生成完成".into()));
     }
-    let key = key.ok_or(AppError::NotFound)?;
-    let name = name.unwrap_or_else(|| "export.xlsx".to_string());
+    let key = file.file_key.ok_or(AppError::NotFound)?;
+    let name = file.file_name.unwrap_or_else(|| "export.xlsx".to_string());
     let mut resp = state
         .storage
         .stream(&key, method, &headers)

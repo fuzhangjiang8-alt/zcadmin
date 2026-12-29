@@ -1,0 +1,18 @@
+[package]
+name = "plugin-iot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "设备监测与阈值告警"
+
+[dependencies]
+kernel = { workspace = true }
+axum = { workspace = true }
+sqlx = { workspace = true }
+serde = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+inventory = { workspace = true }
+utoipa = { workspace = true }

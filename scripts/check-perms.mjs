@@ -47,7 +47,6 @@ const kernelAllow = new Map([
   ['crates/kernel/src/audit_subscriptions.rs::get_subscription_config', '我的订阅配置，按 user_id 收窄'],
   ['crates/kernel/src/audit_subscriptions.rs::update_subscription_config', '我的订阅配置，按 user_id 收窄'],
   ['crates/kernel/src/configs.rs::public_configs', '公开配置字典，登录即可读'],
-  ['crates/kernel/src/exports_download.rs::download', '导出任务按 tenant_id + user_id 归属校验'],
   ['crates/kernel/src/notices.rs::list_notices', '站内通知按当前用户收窄'],
   ['crates/kernel/src/notices.rs::unread_count', '当前用户未读数'],
   ['crates/kernel/src/notices.rs::mark_read', '当前用户已读标记'],

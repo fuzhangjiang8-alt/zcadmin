@@ -9,11 +9,14 @@
       <div class="notice-panel">
         <div class="notice-head">
           <span>{{ t('layout.notice') }}</span>
-          <a-button type="link" size="small" @click="readAll">{{ t('layout.readAll') }}</a-button>
+          <a-button type="link" size="small" :loading="readAllMutation.isPending.value" :disabled="busy || (!unread && !notices.some(n => !n.isRead))" @click="readAll">{{ t('layout.readAll') }}</a-button>
         </div>
         <a-spin :spinning="loading">
-          <a-empty v-if="notices.length === 0" :description="t('layout.noNotice')" />
-          <div
+          <a-alert v-if="listQuery.isError.value" type="warning" :message="t(notices.length ? 'common.staleData' : 'common.loadError')">
+            <template #action><a-button size="small" @click="listQuery.refetch()">{{ t('common.refresh') }}</a-button></template>
+          </a-alert>
+          <a-empty v-else-if="!loading && notices.length === 0" :description="t('layout.noNotice')" />
+          <button type="button" :disabled="busy || n.isRead"
             v-for="n in notices"
             :key="n.id"
             class="notice-item"
@@ -23,12 +26,14 @@
             <div class="notice-title">{{ n.title }}</div>
             <div class="notice-content">{{ n.content }}</div>
             <div class="notice-time">{{ formatDateTime(n.publishedAt) }}</div>
-          </div>
+          </button>
         </a-spin>
       </div>
     </template>
     <a-badge :count="unread" :overflow-count="99">
-      <a-button type="link">{{ t('layout.notice') }}</a-button>
+      <button type="button" class="bell" :aria-expanded="open" :title="t('layout.notice')" :aria-label="t('layout.notice')">
+        <BellOutlined />
+      </button>
     </a-badge>
   </a-popover>
 </template>
@@ -39,10 +44,12 @@
 //
 // 未读数走 vue-query 轮询（30 秒）；列表打开时才请求。已读写入成功后同时
 // 失效气泡列表、通知页列表与未读计数，避免两处已读状态互相陈旧。
-// 查询失败不影响主流程（不弹错误提示，与原行为一致）。
+// 未读轮询静默失败；主动打开列表和标记已读的失败须可见。
 // =============================================================================
 
 import { computed, ref } from 'vue';
+import { BellOutlined } from '@ant-design/icons-vue';
+import { message } from 'ant-design-vue';
 import { formatDateTime } from '../../utils/datetime';
 import { useI18n } from 'vue-i18n';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
@@ -94,11 +101,15 @@ function invalidateNoticeQueries(): void {
 const readOneMutation = useMutation({
   mutationFn: (id: string) => http.post(`/api/system/notices/${id}/read`),
   onSuccess: invalidateNoticeQueries,
+  onError: () => message.error(t('layout.markFailed')),
 });
 const readAllMutation = useMutation({
   mutationFn: () => http.post('/api/system/notices/read-all'),
   onSuccess: invalidateNoticeQueries,
+  onError: () => message.error(t('layout.markFailed')),
 });
+
+const busy = computed(() => readOneMutation.isPending.value || readAllMutation.isPending.value);
 
 function readOne(n: NoticeVo): void {
   if (!n.isRead) readOneMutation.mutate(n.id);
@@ -110,9 +121,11 @@ function readAll(): void {
 </script>
 
 <style scoped>
+.bell { width: 36px; height: 36px; border: 0; border-radius: 9px; font-size: 18px; color: #475569; background: transparent; cursor: pointer; }
+.bell:hover, .bell[aria-expanded="true"] { color: var(--ad-color-primary); background: var(--ad-color-primary-soft); }
 .notice-panel {
-  width: 320px;
-  max-height: 420px;
+  width: min(320px, 100vw - 56px);
+  max-height: min(420px, 65dvh);
   overflow-y: auto;
 }
 
@@ -125,12 +138,14 @@ function readAll(): void {
 }
 
 .notice-item {
+  display: block; width: 100%; border: none; background: transparent; text-align: left; color: inherit; overflow-wrap: anywhere;
   padding: 8px;
   border-radius: 6px;
   cursor: pointer;
 }
 
-.notice-item:hover {
+.notice-item:disabled { cursor: default; }
+.notice-item:not(:disabled):hover {
   background: #f7f8fa;
 }
 

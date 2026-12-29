@@ -25,7 +25,7 @@ use serde::Deserialize;
 #[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OpsOverviewQuery {
-    /// 是否请求立即刷新后台探针（默认 false，直接读后台异步探针内存快照，0 数据库开销）。
+    /// 是否请求立即刷新后台探针（默认 false；租户任务状态始终单独限时检查）。
     pub refresh: Option<bool>,
 }
 
@@ -36,7 +36,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/ops/detail/{section}", get(ops_detail))
 }
 
-/// 获取运维监控大屏总览与实时探针数据（默认读取后台异步探针内存快照，零数据库阻塞）。
+/// 获取运维监控大屏总览与实时探针数据（公共探针缓存、本租户任务有界检测）。
 #[utoipa::path(
     get,
     path = "/api/system/ops/overview",
@@ -103,13 +103,7 @@ pub(crate) async fn ops_overview(
             snap.storage_latency_ms,
             rt_sum,
         ),
-        ProbeItemVo::new(
-            "jobs",
-            "Background Jobs",
-            "healthy",
-            0.1,
-            "8 daemons (advisory lock enabled)".into(),
-        ),
+        crate::system_ops_jobs::probe(&state, &user).await,
     ];
 
     routes.truncate(30);
@@ -151,6 +145,8 @@ pub(crate) async fn ops_detail(
     require_perm(&user, crate::perms::AUDIT_LIST)?;
     let (traffic, routes) = snapshot_telemetry();
 
+    let mut runs = Vec::new();
+    let mut status = None;
     let items = match section.as_str() {
         "database" => {
             let (pg_ver, db_bytes, active_conns, rls_tables): (String, i64, i64, i64) = sqlx::query_as(
@@ -235,38 +231,9 @@ pub(crate) async fn ops_detail(
             ])
         }
         "jobs" => {
-            let (exp_pending, exp_ok, exp_fail, unacked_alerts, dead_deliveries, online_sessions): (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
-                "SELECT (SELECT count(*) FROM sys.sys_export_task WHERE tenant_id = $1 AND status IN ('pending', 'running')),
-                        (SELECT count(*) FROM sys.sys_export_task WHERE tenant_id = $1 AND status = 'success'),
-                        (SELECT count(*) FROM sys.sys_export_task WHERE tenant_id = $1 AND status = 'failed'),
-                        (SELECT count(*) FROM sys.sys_audit_alert WHERE tenant_id = $1 AND acknowledged_at IS NULL),
-                        (SELECT count(*) FROM sys.sys_audit_alert_delivery WHERE tenant_id = $1 AND status = 'dead'),
-                        (SELECT count(*) FROM sys.sys_session WHERE tenant_id = $1 AND expires_at > now())",
-            )
-            .bind(user.tenant_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            let exp_str = format!("{exp_pending} / {exp_ok} / {exp_fail}");
-            let mut items = kvs(vec![
-                ("在线会话数", online_sessions.to_string(), "ok"),
-                (
-                    "导出任务（进行中 / 成功 / 失败）",
-                    exp_str,
-                    if exp_fail > 0 { "warn" } else { "ok" },
-                ),
-                (
-                    "未确认审计告警",
-                    unacked_alerts.to_string(),
-                    if unacked_alerts > 0 { "warn" } else { "ok" },
-                ),
-                (
-                    "死信投递数",
-                    dead_deliveries.to_string(),
-                    if dead_deliveries > 0 { "warn" } else { "ok" },
-                ),
-                ("主节点选举", "PostgreSQL 咨询锁".into(), "ok"),
-            ]);
-            items.extend(crate::system_ops_jobs::schedule_items(&mut tx).await);
+            let (health, records, items) = crate::system_ops_jobs::details(&mut tx, &user).await?;
+            status = Some(health);
+            runs = records;
             items
         }
         _ => return Err(AppError::NotFound),
@@ -275,7 +242,16 @@ pub(crate) async fn ops_detail(
     tx.commit().await?;
     Ok(ApiResponse::new(OpsDetailVo {
         section: section.clone(),
-        status: "healthy".into(),
+        status: status
+            .unwrap_or_else(|| {
+                if items.iter().any(|item| item.level == "warn") {
+                    "degraded"
+                } else {
+                    "healthy"
+                }
+            })
+            .into(),
+        runs,
         items,
         routes: if section == "requests" {
             routes

@@ -27,6 +27,8 @@ pub(crate) fn router() -> Router<AppState> {
 pub struct UserPostRequest {
     /// 岗位 id 列表（全量覆盖）。
     pub post_ids: Vec<Uuid>,
+    /// 编辑前完整绑定集合；传空数组表示原本没有绑定，省略兼容旧客户端。
+    pub expected_ids: Option<Vec<Uuid>>,
 }
 
 /// 查询用户已绑定岗位。
@@ -61,7 +63,7 @@ async fn get_user_posts(
     tag = "system",
     params(("id" = Uuid, Path, description = "用户 id")),
     request_body = UserPostRequest,
-    responses((status = 200, description = "保存后的岗位 id 列表", body = ApiResponse<Vec<Uuid>>))
+    responses((status = 200, description = "保存后的岗位 id 列表", body = ApiResponse<Vec<Uuid>>), (status = 409, description = "绑定已变化，请重新加载"))
 )]
 async fn set_user_posts(
     State(state): State<AppState>,
@@ -71,33 +73,9 @@ async fn set_user_posts(
     Json(req): Json<UserPostRequest>,
 ) -> Result<ApiResponse<Vec<Uuid>>, AppError> {
     require_perm(&user, crate::perms::USER_EDIT)?;
-    ensure_user_in_tenant(&mut tx, user.tenant_id, user_id).await?;
-
-    // 校验岗位都属于当前租户，防止跨租户绑定
-    for post_id in &req.post_ids {
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM sys.sys_post WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL)",
-        )
-        .bind(post_id)
-        .bind(user.tenant_id)
-        .fetch_one(&mut *tx)
+    let before = crate::system_bindings::Binding::Posts
+        .replace(&mut tx, &user, user_id, req.expected_ids, &req.post_ids)
         .await?;
-        if !exists {
-            return Err(AppError::NotFound);
-        }
-    }
-
-    sqlx::query("DELETE FROM sys.sys_user_post WHERE user_id = $1")
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
-    for post_id in &req.post_ids {
-        sqlx::query("INSERT INTO sys.sys_user_post (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-            .bind(user_id)
-            .bind(post_id)
-            .execute(&mut *tx)
-            .await?;
-    }
     tx.commit().await?;
 
     crate::audit::record_user(
@@ -106,7 +84,7 @@ async fn set_user_posts(
         "system.user.posts.set",
         "sys_user_post",
         Some(&user_id.to_string()),
-        Some(serde_json::json!({ "postIds": req.post_ids })),
+        Some(serde_json::json!({ "before": before, "postIds": req.post_ids })),
     )
     .await;
 

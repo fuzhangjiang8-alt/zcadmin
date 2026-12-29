@@ -8,7 +8,7 @@ impl SessionStore {
     /// 新建会话并返回原始令牌；数据库只保存摘要。
     ///
     /// `single_session` 为 true 时串行替换同租户同用户的全部会话。
-    /// 数据库失败时整体回滚，旧会话不丢失；提交后清空本实例缓存。
+    /// 数据库失败时整体回滚，旧会话不丢失；单端替换提交后定向失效该用户缓存。
     pub async fn create(
         &self,
         session: Session,
@@ -32,13 +32,12 @@ impl SessionStore {
         }
         insert_session(&mut tx, &session, &Self::hash_token(&token)).await?;
         tx.commit().await?;
-        self.invalidate_cache();
         if single_session {
             // 单端替换删除了旧会话行：广播让其他实例立刻丢弃旧令牌缓存。
-            super::notify::broadcast(
-                &self.pool,
-                &format!("replace:{}:{}", session.tenant_id, session.user_id),
-            )
+            self.invalidate_and_broadcast(&format!(
+                "replace:{}:{}",
+                session.tenant_id, session.user_id
+            ))
             .await;
         }
         Ok(token)

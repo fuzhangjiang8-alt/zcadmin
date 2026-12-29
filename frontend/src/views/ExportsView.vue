@@ -40,6 +40,10 @@
           <template v-else-if="column.key === 'status'">
             <a-tag :color="statusColor(record.status)">{{ statusText(record.status) }}</a-tag>
           </template>
+          <template v-else-if="column.key === 'totalRows'">
+            {{ record.totalRows ?? '-' }}
+            <a-tag v-if="record.truncated" color="warning">{{ t('exports.truncated') }}</a-tag>
+          </template>
           <template v-else-if="column.key === 'error'">
             <span class="error">{{ record.error ?? '-' }}</span>
           </template>
@@ -63,8 +67,8 @@
                 {{ t('exports.retry') }}
               </a-button>
               <a-button type="link" size="small" @click="openDetail(record)">{{ t('exports.detail') }}</a-button>
-              <a-popconfirm :title="t('exports.deleteConfirm')" @confirm="onDelete(record)">
-                <a-button type="link" size="small" danger>{{ t('exports.delete') }}</a-button>
+              <a-popconfirm :title="t(inflight(record) ? 'exports.cancelConfirm' : 'exports.deleteConfirm')" @confirm="onDelete(record)">
+                <a-button type="link" size="small" danger>{{ t(inflight(record) ? 'exports.cancelTask' : 'exports.delete') }}</a-button>
               </a-popconfirm>
             </a-space>
           </template>
@@ -106,6 +110,8 @@ interface ExportTaskVo {
   status: string;
   fileName: string | null;
   totalRows: number | null;
+  attempts: number;
+  truncated: boolean;
   error: string | null;
   createdAt: string;
   finishedAt: string | null;
@@ -150,12 +156,16 @@ const columns = computed(() => [
   { title: t('exports.colKind'), dataIndex: 'kind', key: 'kind', width: 140 },
   { title: t('exports.colKeyword'), dataIndex: 'keyword', key: 'keyword', width: 140 },
   { title: t('exports.colStatus'), dataIndex: 'status', key: 'status', width: 100 },
-  { title: t('exports.colRows'), dataIndex: 'totalRows', key: 'totalRows', width: 90 },
+  { title: t('exports.attempts'), dataIndex: 'attempts', key: 'attempts', width: 95 },
+  { title: t('exports.colRows'), dataIndex: 'totalRows', key: 'totalRows', width: 150 },
   { title: t('exports.colCreated'), dataIndex: 'createdAt', key: 'createdAt', width: 170, customRender: ({ text }: { text: string }) => formatDateTime(text) },
   { title: t('exports.colFinished'), dataIndex: 'finishedAt', key: 'finishedAt', width: 170, customRender: ({ text }: { text: string }) => formatDateTime(text) },
   { title: t('exports.colError'), dataIndex: 'error', key: 'error' },
   { title: t('exports.colActions'), key: 'actions', width: 140, fixed: 'right' as const },
 ]);
+
+/** 未完成任务删除后即撤销发布资格。 */
+const inflight = (task: ExportTaskVo): boolean => ['pending', 'running'].includes(task.status);
 
 const kindText = (kind: string): string =>
   ({ 'system.audit': t('exports.kindAudit'), 'system.users': t('exports.kindUsers') })[kind] ?? kind;
@@ -247,7 +257,12 @@ async function onRetry(task: ExportTaskVo): Promise<void> {
     await http.post('/api/system/export-tasks', {
       kind: task.kind,
       keyword: task.keyword,
-      filters: task.filters,
+      // 创建接口接收顶层字段；只恢复已声明条件，避免快照覆盖类型。
+      resourceType: task.filters?.resourceType,
+      ip: task.filters?.ip,
+      userAgent: task.filters?.userAgent,
+      from: task.filters?.from,
+      to: task.filters?.to,
     });
     message.success(t('exports.retried'));
     await queryClient.invalidateQueries({ queryKey: ['export-tasks'] });

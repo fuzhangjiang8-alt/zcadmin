@@ -9,7 +9,7 @@
 # =============================================================================
 
 # ---------- 1. 编译后端 ----------
-FROM rust:1.85-bookworm AS backend
+FROM rust:1.89.0-bookworm AS backend
 WORKDIR /app
 
 # 先拷依赖清单，命中缓存时无需重新下载依赖（源码变化不影响这一层）
@@ -19,6 +19,8 @@ COPY crates/xtask/Cargo.toml crates/xtask/Cargo.toml
 COPY plugins/demo/Cargo.toml plugins/demo/Cargo.toml
 COPY plugins/crm/Cargo.toml plugins/crm/Cargo.toml
 COPY plugins/workflow/Cargo.toml plugins/workflow/Cargo.toml
+COPY plugins/iot/Cargo.toml plugins/iot/Cargo.toml
+COPY plugins/im/Cargo.toml plugins/im/Cargo.toml
 COPY apps/server/Cargo.toml apps/server/Cargo.toml
 
 # 拷贝源码并编译（xtask 是工作区成员，目录必须存在）
@@ -26,8 +28,8 @@ COPY docs ./docs
 COPY crates ./crates
 COPY plugins ./plugins
 COPY apps ./apps
-# 默认生产特征集剔除 demo 插件；本地体验可在构建时传 --build-arg CARGO_FEATURES=plugin-crm,plugin-workflow,plugin-demo
-ARG CARGO_FEATURES="plugin-crm,plugin-workflow"
+# 默认生产特征集剔除 demo 插件；本地体验可在构建时传 --build-arg CARGO_FEATURES=plugin-crm,plugin-workflow,plugin-iot,plugin-im,plugin-demo
+ARG CARGO_FEATURES="plugin-crm,plugin-workflow,plugin-iot,plugin-im"
 RUN cargo build --release --locked -p server --no-default-features --features "$CARGO_FEATURES"
 
 # ---------- 2. 编译前端 ----------

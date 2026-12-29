@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! POST /export-tasks  → 创建任务（pending），立即返回 id
-//! 后台 tokio 任务     → running → 生成文件 → success/failed
+//! 持久队列租约认领     → running → 生成文件 → success/failed
 //! GET  /export-tasks  → 前端轮询状态
 //! GET  /{id}/download → 下载生成好的文件
 //! ```
@@ -19,7 +19,7 @@
 //! | `system.audit` | 审计日志 | `system:audit:list` |
 //! | `system.users` | 用户列表 | `system:user:list` |
 //!
-//! 插件想接入时，在 `run_export` 里加一个分支即可（或后续抽成注册表）。
+//! 插件通过 ExportRegistration 注册，保持原有执行契约。
 
 use std::future::Future;
 use std::pin::Pin;
@@ -75,6 +75,13 @@ use chrono::{DateTime, Utc};
 use rust_xlsxwriter::Workbook;
 use uuid::Uuid;
 
+/// 多取一行判断是否确有遗漏，正好达到上限不报警。
+fn truncate_rows<T>(rows: &mut Vec<T>) -> bool {
+    let truncated = rows.len() > 20_000;
+    rows.truncate(20_000);
+    truncated
+}
+
 /// 审计导出行：(时间, 动作, 资源类型, 资源 id, 结果, IP, User-Agent, 变更内容)。
 type AuditExportRow = (
     DateTime<Utc>,
@@ -91,17 +98,17 @@ type UserExportRow = (String, String, Option<String>, Option<String>, String);
 
 /// 导出审计日志。
 pub(crate) async fn export_audit(
-    conn: &mut sqlx::PgConnection,
+    mut conn: crate::tenant::TenantTx,
     keyword: Option<&str>,
     resource_type: Option<&str>,
     ip: Option<&str>,
     user_agent: Option<&str>,
     from: Option<DateTime<Utc>>,
     to: Option<DateTime<Utc>>,
-) -> anyhow::Result<(Vec<u8>, String, usize)> {
+) -> anyhow::Result<(Vec<u8>, String, usize, bool)> {
     let like = keyword.map(|k| format!("%{}%", k.trim()));
     let ua_like = user_agent.map(|v| format!("%{}%", v.trim()));
-    let rows: Vec<AuditExportRow> = sqlx::query_as(
+    let mut rows: Vec<AuditExportRow> = sqlx::query_as(
         r#"
         SELECT created_at, action, resource_type, COALESCE(resource_id, ''), result,
                host(ip) AS ip, user_agent, detail
@@ -112,8 +119,8 @@ pub(crate) async fn export_audit(
           AND ($4::text IS NULL OR user_agent ILIKE $4)
           AND ($5::timestamptz IS NULL OR created_at >= $5)
           AND ($6::timestamptz IS NULL OR created_at <= $6)
-        ORDER BY created_at DESC
-        LIMIT 20000
+        ORDER BY created_at DESC, id
+        LIMIT 20001
         "#,
     )
     .bind(like.as_deref())
@@ -125,6 +132,8 @@ pub(crate) async fn export_audit(
     .fetch_all(&mut *conn)
     .await?;
 
+    conn.commit().await?;
+    let truncated = truncate_rows(&mut rows);
     let name = format!("audit-{}.xlsx", Utc::now().format("%Y%m%d%H%M%S"));
     let row_count = rows.len();
     // xlsx 生成是同步 CPU/内存密集操作，必须走受控阻塞池（AGENTS 铁律 16）。
@@ -170,7 +179,7 @@ pub(crate) async fn export_audit(
         Ok(wb.save_to_buffer()?)
     })
     .await?;
-    Ok((bytes, name, row_count))
+    Ok((bytes, name, row_count, truncated))
 }
 
 /// 导出用户列表。
@@ -182,48 +191,38 @@ pub(crate) async fn export_audit(
 /// 必须复用 [`crate::scope::condition_with_owner`]。导出少写这一段，
 /// 数据范围为 `self` 的用户就能导出全租户用户清单（横向越权）。
 pub(crate) async fn export_users(
-    conn: &mut sqlx::PgConnection,
+    mut conn: crate::tenant::TenantTx,
     ctx: &ExportContext,
-) -> anyhow::Result<(Vec<u8>, String, usize)> {
-    let can_view_sensitive: bool = sqlx::query_scalar(
-        r#"
-        SELECT COALESCE(u.is_super, false) OR EXISTS (
-            SELECT 1
-            FROM sys.sys_user_role ur
-            JOIN sys.sys_role_permission rp ON rp.role_id = ur.role_id
-            JOIN sys.sys_permission p ON p.id = rp.permission_id
-            WHERE ur.user_id = u.id
-              AND p.code = 'system:user:view_sensitive'
-              AND p.deprecated = false
-        )
-        FROM sys.sys_user u
-        WHERE u.id = $1
-        "#,
-    )
-    .bind(ctx.user_id)
-    .fetch_optional(&mut *conn)
-    .await?
-    .unwrap_or(false);
-
+    can_view_sensitive: bool,
+    keyword: Option<&str>,
+) -> anyhow::Result<(Vec<u8>, String, usize, bool)> {
     let sql = format!(
         r#"
         SELECT u.username, u.display_name, u.email, d.name, u.status
         FROM sys.sys_user u
         LEFT JOIN sys.sys_dept d ON d.id = u.dept_id
-        WHERE u.deleted_at IS NULL
+        WHERE u.deleted_at IS NULL AND ($4::text IS NULL OR u.username ILIKE $4 OR u.display_name ILIKE $4)
           {}
-        ORDER BY u.created_at DESC
-        LIMIT 20000
+        ORDER BY u.created_at DESC, u.id
+        LIMIT 20001
         "#,
         crate::scope::condition_with_owner("u.id", "u.dept_id", "$1", "$2", "$3")
     );
-    let rows: Vec<UserExportRow> = sqlx::query_as(&sql)
+    let mut rows: Vec<UserExportRow> = sqlx::query_as(&sql)
         .bind(&ctx.data_scope)
         .bind(ctx.user_id)
         .bind(ctx.dept_id)
+        .bind(
+            keyword
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(|v| format!("%{v}%")),
+        )
         .fetch_all(&mut *conn)
         .await?;
 
+    conn.commit().await?;
+    let truncated = truncate_rows(&mut rows);
     let name = format!("users-{}.xlsx", Utc::now().format("%Y%m%d%H%M%S"));
     let row_count = rows.len();
     // 与 export_audit 同理：脱敏后的行数据移入闭包，在受控阻塞池里生成 xlsx。
@@ -256,7 +255,7 @@ pub(crate) async fn export_users(
         Ok(wb.save_to_buffer()?)
     })
     .await?;
-    Ok((bytes, name, row_count))
+    Ok((bytes, name, row_count, truncated))
 }
 
 /// OpenAPI 片段。
@@ -265,6 +264,7 @@ pub(crate) async fn export_users(
     paths(
         crate::exports_api::list_tasks,
         crate::exports_api::create_task,
+        crate::exports_download::task,
         crate::exports_download::download,
         crate::exports_api::delete_task
     ),
@@ -275,3 +275,16 @@ pub(crate) async fn export_users(
     tags((name = "system", description = "系统管理：用户/角色/权限/菜单/字典"))
 )]
 pub struct ExportApi;
+
+#[cfg(test)]
+mod tests {
+    /// 仅额外一行存在时才标注截断。
+    #[test]
+    fn detects_real_truncation() {
+        let mut rows = vec![0; 20_000];
+        assert!(!super::truncate_rows(&mut rows));
+        rows.push(1);
+        assert!(super::truncate_rows(&mut rows));
+        assert_eq!(rows.len(), 20_000);
+    }
+}

@@ -45,6 +45,8 @@ pub struct AppState {
     pub boot_time: DateTime<Utc>,
     /// 是否正在优雅停机（置位后 `/readyz` 返回 503）。
     shutting_down: Arc<AtomicBool>,
+    /// 本实例导出提示；其他实例通过定时轮询接管。
+    pub(crate) export_wakeup: Arc<tokio::sync::Notify>,
     /// 停机通知：`begin_shutdown` 时唤醒全部后台任务的选择等待（P1-2 停机托管）。
     pub shutdown_notify: Arc<tokio::sync::Notify>,
     /// 后台任务句柄注册表：停机时在关池前有界等待收尾。
@@ -85,6 +87,7 @@ impl AppState {
             trusted_proxies,
             boot_time: Utc::now(),
             shutting_down: Arc::new(AtomicBool::new(false)),
+            export_wakeup: Arc::new(tokio::sync::Notify::new()),
             shutdown_notify: Arc::new(tokio::sync::Notify::new()),
             job_handles: Arc::new(std::sync::Mutex::new(Vec::new())),
         })

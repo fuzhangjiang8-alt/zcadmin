@@ -9,7 +9,7 @@
 
 import { createI18n } from 'vue-i18n';
 import zhCN from './zh-CN';
-import enUS from './en-US';
+
 
 export const i18n = createI18n({
   legacy: false,
@@ -17,6 +17,22 @@ export const i18n = createI18n({
   fallbackLocale: 'zh-CN',
   messages: {
     'zh-CN': zhCN,
-    'en-US': enUS,
+    'en-US': {} as typeof zhCN,
   },
 });
+
+let ready = false;
+/** 首次切换时再加载英文资源，失败保留当前语言以便用户重试。 */
+export async function switchLanguage() {
+  const { global } = i18n;
+  if (global.locale.value === 'en-US') {
+    global.locale.value = 'zh-CN';
+    return;
+  }
+  if (!ready) {
+    const english = await import('./en-US');
+    global.setLocaleMessage('en-US', english.default);
+    ready = true;
+  }
+  global.locale.value = 'en-US';
+}

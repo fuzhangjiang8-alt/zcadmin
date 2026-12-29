@@ -23,6 +23,10 @@ use common::{call, call_bearer, find_alert_id};
 // 强制链接插件 crate，让 inventory 能发现它们（与 main.rs 同理）
 use plugin_crm as _;
 use plugin_demo as _;
+#[cfg(feature = "plugin-im")]
+use plugin_im as _;
+#[cfg(feature = "plugin-iot")]
+use plugin_iot as _;
 
 #[tokio::test]
 #[ignore = "需要真实 PostgreSQL（DATABASE_URL）"]
@@ -142,6 +146,10 @@ async fn smoke_end_to_end() {
         "/api/system/depts",
         "/api/system/dicts",
         "/api/system/configs",
+        #[cfg(feature = "plugin-im")]
+        "/api/im/peers?page=1&directory=false",
+        #[cfg(feature = "plugin-iot")]
+        "/api/iot/devices?page=1&alarms=false",
         "/api/system/notices",
         "/api/system/files",
         "/api/system/audit-logs?page=1&size=5",

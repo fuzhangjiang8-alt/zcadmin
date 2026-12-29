@@ -1,249 +1,137 @@
+<!-- 租户账单：服务端分页、用量依据、收退款和状态确认。刷新失败时禁止在过时余额上操作。 -->
 <template>
-  <a-modal
-    :open="open"
-    :title="t('tenants.billsTitle')"
-    :footer="null"
-    width="820px"
-    @update:open="emit('update:open', $event)"
-  >
-    <a-table
-      :data-source="bills"
-      :columns="columns"
-      :loading="loading"
-      size="small"
-      row-key="id"
-      :pagination="{ pageSize: 10 }"
-    >
+  <a-modal :open="open" :title="t('tenants.billsTitle')" :footer="null" width="1120px" @update:open="emit('update:open', $event)">
+    <a-space wrap>
+      <a-input v-model:value="month" type="month" :aria-label="t('tenants.colMonth')" allow-clear />
+      <a-select v-model:value="status" :aria-label="t('tenants.colStatus')" style="min-width: 150px">
+        <a-select-option value="">{{ t('tenants.allStatuses') }}</a-select-option>
+        <a-select-option v-for="(label, key) in statuses" :key="key" :value="key">{{ t(label) }}</a-select-option>
+      </a-select>
+      <a-button :loading="isFetching" @click="refetch()">{{ t('common.refresh') }}</a-button>
+    </a-space>
+    <BillOperations v-if="open" :month="month" />
+    <a-alert v-if="isError" type="warning" :message="t(data ? 'common.staleData' : 'tenants.billLoadFailed')" />
+    <a-table :data-source="data?.data ?? []" :columns="columns" :loading="isFetching" size="small" row-key="id"
+      :scroll="{ x: 1000 }" :pagination="{ current: page, pageSize: size, total: data?.page.total ?? 0, showSizeChanger: true, onChange: turn }">
       <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'status'">
-          <a-tag
-            :color="record.status === 'paid' ? 'green' : record.status === 'void' ? 'default' : 'blue'"
-          >
-            {{ billStatusText(record.status) }}
-          </a-tag>
+        <template v-if="column.key === 'status'">{{ t(statuses[record.status]) }}</template>
+        <template v-else-if="column.key === 'source'">
+          <a-tag :color="complete(record) ? 'green' : 'orange'">{{ t(sources[record.usageSource] ?? 'tenants.billLegacy') }}</a-tag>
+          <div v-if="record.snapshotDays != null">{{ t('tenants.coverage', { days: record.snapshotDays, total: record.monthDays, rate: Math.round(record.snapshotDays * 100 / record.monthDays) }) }}</div>
         </template>
-        <template v-else-if="column.key === 'actions'">
-          <a-button
-            v-if="record.status === 'draft'"
-            type="link"
-            size="small"
-            @click="updateStatus(record, 'issued')"
-          >
-            {{ t('tenants.issue') }}
-          </a-button>
-          <a-button
-            v-if="record.status === 'issued'"
-            type="link"
-            size="small"
-            @click="openPayment(record)"
-          >
-            {{ t('tenants.receive') }}
-          </a-button>
-          <a-button
-            v-if="record.status === 'issued' || record.status === 'paid'"
-            type="link"
-            size="small"
-            @click="openCollection(record)"
-          >
-            {{ t('tenants.collect') }}
-          </a-button>
-          <a-button
-            v-if="record.status === 'issued' || record.status === 'paid'"
-            type="link"
-            size="small"
-            @click="openRefund(record)"
-          >
-            {{ t('tenants.refund') }}
-          </a-button>
-          <a-button
-            v-if="record.status === 'draft' || record.status === 'issued'"
-            type="link"
-            size="small"
-            danger
-            @click="updateStatus(record, 'void')"
-          >
-            {{ t('tenants.void') }}
-          </a-button>
+        <template v-else-if="column.key === 'actions' && !isError && !isFetching">
+          <a-button type="link" size="small" @click="ledger = record">{{ t('tenants.ledger') }}</a-button>
+          <OperationTrail resource-type="sys_tenant_bill" :resource-id="record.id" />
+          <a-space v-perm="PERMS.TENANT_EDIT" :size="2" wrap>
+            <a-button v-if="record.status === 'draft'" type="link" size="small" @click="confirmStatus(record, 'issued')">{{ t('tenants.issue') }}</a-button>
+            <a-button v-if="record.status === 'issued' && entryLimit(record, false)" type="link" size="small"
+              @click="entry = { bill: record, refund: false }">{{ t('tenants.receive') }}</a-button>
+            <a-button v-if="record.status === 'issued' && record.totalCents === record.paidCents" type="link" size="small"
+              @click="confirmStatus(record, 'paid')">{{ t('tenants.billSettle') }}</a-button>
+            <a-button v-if="record.status === 'issued' && entryLimit(record, false)" type="link" size="small"
+              @click="collection = record.id">{{ t('tenants.collect') }}</a-button>
+            <a-button v-if="['issued','paid'].includes(record.status) && entryLimit(record, true)" type="link" size="small"
+              @click="entry = { bill: record, refund: true }">{{ t('tenants.refund') }}</a-button>
+            <a-button v-if="['draft','issued'].includes(record.status)" :disabled="record.paidCents !== 0" type="link" size="small"
+              danger @click="confirmStatus(record, 'void')">{{ t('tenants.void') }}</a-button>
+          </a-space>
         </template>
       </template>
     </a-table>
-
-    <a-modal
-      v-model:open="paymentOpen"
-      :title="t('tenants.paymentTitle')"
-      :confirm-loading="paymentSaving"
-      @ok="savePayment"
-    >
-      <a-form layout="vertical">
-        <a-form-item :label="t('tenants.paymentAmount')">
-          <a-input-number v-model:value="paymentForm.amountCents" :min="1" style="width: 100%" />
-        </a-form-item>
-        <a-form-item :label="t('tenants.method')">
-          <a-select v-model:value="paymentForm.method">
-            <a-select-option value="bank">{{ t('tenants.methodBank') }}</a-select-option>
-            <a-select-option value="cash">{{ t('tenants.methodCash') }}</a-select-option>
-            <a-select-option value="other">{{ t('tenants.methodOther') }}</a-select-option>
-          </a-select>
-        </a-form-item>
-        <a-form-item :label="t('tenants.reference')">
-          <a-input v-model:value="paymentForm.reference" />
-        </a-form-item>
-      </a-form>
-    </a-modal>
-
-    <a-modal
-      v-model:open="refundOpen"
-      :title="t('tenants.refundTitle')"
-      :confirm-loading="refundSaving"
-      @ok="saveRefund"
-    >
-      <a-form layout="vertical">
-        <a-form-item :label="t('tenants.refundAmount')">
-          <a-input-number v-model:value="refundForm.amountCents" :min="1" style="width: 100%" />
-        </a-form-item>
-        <a-form-item :label="t('tenants.refundReason')">
-          <a-input v-model:value="refundForm.reason" />
-        </a-form-item>
-      </a-form>
-    </a-modal>
-
-    <TenantCollectionModal v-model:open="collectionOpen" :bill-id="collectionBillId" />
+    <BillEntryModal v-if="entry" v-bind="entry" @close="entry = null" @saved="saved" />
+    <BillLedger v-if="ledger" :bill="ledger" @close="ledger = null" />
+    <TenantCollectionModal v-if="collection" :key="collection" :open="!!collection" :bill-id="collection" @update:open="collection = $event ? collection : ''" />
   </a-modal>
 </template>
 
 <script setup lang="ts">
-// =============================================================================
-// 租户账单弹窗（含收款/退款/催收）
-//
-// 账单是整个计费域的核心实体：出账、收款、退款、催收、作废都在这里完成；
-// 每次写操作后重新拉取列表，避免前端手改本地状态导致与后端不一致。
-// =============================================================================
-
-import { computed, reactive, ref, watch } from 'vue';
-import { message } from 'ant-design-vue';
+import { computed, ref, watch } from 'vue';
+import { message, Modal } from 'ant-design-vue';
+import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../../api/client';
+import { PERMS } from '../../permissions';
+import type { PageResult } from '../../types/page';
+import { useValidPage } from '../system/useSystemList';
 import TenantCollectionModal from './TenantCollectionModal.vue';
+import OperationTrail from '../../components/OperationTrail.vue';
+import BillOperations from './BillOperations.vue';
+import BillLedger from './BillLedger.vue';
+import BillEntryModal from './BillEntryModal.vue';
+import { entryLimit } from './bill-entry';
 import type { TenantBillRow } from './types';
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>();
-
+const month = defineModel<string>('month', { required: true });
 const { t } = useI18n();
-
-const billStatusMap: Record<string, string> = {
-  draft: 'tenants.billStatusDraft',
-  issued: 'tenants.billStatusIssued',
-  paid: 'tenants.billStatusPaid',
-  void: 'tenants.billStatusVoid',
-};
-function billStatusText(status: string): string {
-  return billStatusMap[status] ? t(billStatusMap[status]) : status;
+const client = useQueryClient();
+const page = ref(1);
+const size = ref(10);
+const status = ref('');
+const entry = ref<{ bill: TenantBillRow; refund: boolean } | null>(null);
+const collection = ref('');
+const ledger = ref<TenantBillRow | null>(null);
+/** 历史未记录天数时按待核实处理。 */
+function complete(row: TenantBillRow) {
+  return row.usageSource === 'snapshot' && row.snapshotDays != null && row.snapshotDays === row.monthDays;
 }
-
-const loading = ref(false);
-const bills = ref<TenantBillRow[]>([]);
-
-const paymentOpen = ref(false);
-const paymentSaving = ref(false);
-const paymentForm = reactive({ billId: '', amountCents: 1, method: 'bank', reference: '' });
-
-const refundOpen = ref(false);
-const refundSaving = ref(false);
-const refundForm = reactive({ billId: '', amountCents: 1, reason: '' });
-
-const collectionOpen = ref(false);
-const collectionBillId = ref("");
-
+const statuses: Record<string, string> = { draft: 'tenants.billStatusDraft', issued: 'tenants.billStatusIssued',
+  paid: 'tenants.billStatusPaid', void: 'tenants.billStatusVoid' };
+const sources: Record<string, string> = { live: 'tenants.billLive', snapshot: 'tenants.billSnapshot', legacy: 'tenants.billLegacy' };
 const columns = computed(() => [
-  { title: t('tenants.colTenant'), dataIndex: 'tenantName', key: 'tenantName' },
-  { title: t('tenants.colMonth'), dataIndex: 'billMonth', key: 'billMonth', width: 110 },
-  { title: t('tenants.colUsers'), dataIndex: 'avgUsers', key: 'avgUsers', width: 80 },
-  { title: t('tenants.colAmount'), dataIndex: 'totalCents', key: 'totalCents', width: 110 },
-  { title: t('tenants.colStatus'), dataIndex: 'status', key: 'status', width: 90 },
-  { title: t('tenants.colActions'), key: 'actions', width: 150 },
+  { title: t('tenants.colTenant'), dataIndex: 'tenantName' },
+  { title: t('tenants.colMonth'), dataIndex: 'billMonth', width: 110 },
+  { title: t('tenants.currency'), dataIndex: 'currency', width: 75 },
+  { title: t('tenants.billSource'), key: 'source', width: 120 },
+  { title: t('tenants.colUsers'), dataIndex: 'avgUsers', width: 85 },
+  { title: t('tenants.colAmount'), dataIndex: 'totalCents', width: 105 },
+  { title: t('tenants.billNet'), dataIndex: 'paidCents', width: 105 },
+  { title: t('tenants.colStatus'), key: 'status', width: 90 },
+  { title: t('tenants.colActions'), key: 'actions', width: 200 },
 ]);
+const params = computed(() => {
+  const p = new URLSearchParams({ page: String(page.value), size: String(size.value) });
+  if (month.value) p.set('month', month.value);
+  if (status.value) p.set('status', status.value);
+  return p.toString();
+});
+const { data, isFetching, isError, refetch } = useQuery({
+  enabled: computed(() => props.open), staleTime: 0,
+  queryKey: computed(() => ['tenant-bills', 'page', params.value] as const),
+  queryFn: ({ signal, queryKey }) => http.get<PageResult<TenantBillRow>>(`/api/system/tenants/bills/page?${queryKey[2]}`, signal),
+});
+watch([month, status], () => { page.value = 1; });
+useValidPage(page, size, () => data.value?.page.total);
 
-async function reload(): Promise<void> {
-  loading.value = true;
-  try {
-    bills.value = await http.get<TenantBillRow[]>('/api/system/tenants/bills');
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('tenants.billLoadFailed'));
-  } finally {
-    loading.value = false;
-  }
+/** 切换每页条数从首页重查。 */
+function turn(next: number, limit: number) {
+  page.value = size.value === limit ? next : 1;
+  size.value = limit;
 }
 
-async function updateStatus(row: TenantBillRow, status: string): Promise<void> {
-  try {
-    await http.put(`/api/system/tenants/bills/${row.id}/status`, { status });
-    message.success(t('tenants.billStatusUpdated'));
-    await reload();
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('tenants.billUpdateFailed'));
-  }
+/** 收款、退款和状态变化必须同时刷新账单与对账读模型。 */
+function saved() {
+  entry.value = null;
+  void client.invalidateQueries({ queryKey: ['tenant-bills'] });
 }
 
-function openPayment(row: TenantBillRow): void {
-  paymentForm.billId = row.id;
-  paymentForm.amountCents = Math.max(1, row.totalCents - row.paidCents);
-  paymentForm.method = 'bank';
-  paymentForm.reference = '';
-  paymentOpen.value = true;
+/** 出账前确认估算依据；作废必须明确确认，冲突后强制刷新原列表。 */
+function confirmStatus(row: TenantBillRow, target: 'issued' | 'paid' | 'void') {
+  const summary = t('tenants.billBalance', { tenant: row.tenantName, month: row.billMonth.slice(0, 7), currency: row.currency,
+    total: row.totalCents, paid: row.paidCents, due: row.totalCents - row.paidCents });
+  Modal.confirm({
+    title: t(target === 'void' ? 'tenants.confirmVoid' : target === 'paid' ? 'tenants.billSettle' : 'tenants.confirmIssue'),
+    content: target === 'issued' && !complete(row) ? `${summary} · ${t('tenants.estimateWarning')}` : summary,
+    okType: target === 'void' ? 'danger' : 'primary',
+    onOk: async () => {
+      try {
+        await http.put(`/api/system/tenants/bills/${row.id}/status`, { status: target, expectedVersion: row.version });
+        message.success(t('tenants.billStatusUpdated'));
+      } catch (error) {
+        message.error(error instanceof ApiError ? error.message : t('tenants.billUpdateFailed'));
+      } finally { saved(); }
+    },
+  });
 }
-
-async function savePayment(): Promise<void> {
-  paymentSaving.value = true;
-  try {
-    await http.post(`/api/system/tenants/bills/${paymentForm.billId}/payments`, {
-      amountCents: paymentForm.amountCents,
-      method: paymentForm.method,
-      reference: paymentForm.reference || null,
-    });
-    message.success(t('tenants.paymentSaved'));
-    paymentOpen.value = false;
-    await reload();
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('tenants.paymentFailed'));
-  } finally {
-    paymentSaving.value = false;
-  }
-}
-
-function openRefund(row: TenantBillRow): void {
-  refundForm.billId = row.id;
-  refundForm.amountCents = Math.max(1, row.paidCents);
-  refundForm.reason = '';
-  refundOpen.value = true;
-}
-
-async function saveRefund(): Promise<void> {
-  refundSaving.value = true;
-  try {
-    await http.post(`/api/system/tenants/bills/${refundForm.billId}/refunds`, {
-      amountCents: refundForm.amountCents,
-      reason: refundForm.reason,
-    });
-    message.success(t('tenants.refundSaved'));
-    refundOpen.value = false;
-    await reload();
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('tenants.refundFailed'));
-  } finally {
-    refundSaving.value = false;
-  }
-}
-
-function openCollection(row: TenantBillRow): void {
-  collectionBillId.value = row.id;
-  collectionOpen.value = true;
-}
-
-watch(
-  () => props.open,
-  (open) => {
-    if (open) void reload();
-  },
-);
 </script>

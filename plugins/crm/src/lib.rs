@@ -34,6 +34,7 @@ mod contract_read;
 mod contract_types;
 mod customer_transfer;
 mod excel;
+mod excel_export;
 mod excel_import;
 mod export;
 mod export_contacts;

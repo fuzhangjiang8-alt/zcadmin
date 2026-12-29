@@ -12,6 +12,23 @@ export interface UaSummary {
   os: string;
 }
 
+// 与 Flutter 登录和二次验证使用的产品标识一致。旧 Dart UA 不能区分运行平台。
+const NATIVE = /^Zc(Mobile|Desktop)\/1 \((Android|iOS|Windows|macOS|Linux)\)$/;
+export const sourceKinds = ['mobile', 'desktop', 'browser', 'unknown'] as const;
+export type SourceKind = typeof sourceKinds[number];
+
+/** 只标识会话声明的客户端类型。手机浏览器不是手机 App，未知 UA 不兜底为管理端。 */
+export function sessionSource(ua: string | null | undefined): SourceKind {
+  const raw = ua?.trim() ?? '';
+  const native = NATIVE.exec(raw);
+  if (native) {
+    const mobile = ['Android', 'iOS'].includes(native[2]);
+    if (mobile !== (native[1] === 'Mobile')) return 'unknown';
+    return mobile ? 'mobile' : 'desktop';
+  }
+  return raw.startsWith('Mozilla/') && BROWSERS.some(([pattern]) => pattern.test(raw)) ? 'browser' : 'unknown';
+}
+
 const BROWSERS: [RegExp, string][] = [
   [/Edg(?:e|A|iOS)?\/(\d+)/, 'Edge'],
   [/OPR\/(\d+)/, 'Opera'],
@@ -34,6 +51,8 @@ const SYSTEMS: [RegExp, string][] = [
 export function parseUserAgent(ua: string | null | undefined): UaSummary {
   const raw = (ua ?? '').trim();
   if (!raw) return { browser: '', os: '' };
+  const native = NATIVE.exec(raw);
+  if (native && sessionSource(raw) !== 'unknown') return { browser: 'Flutter', os: native[2] };
   let browser = '';
   for (const [re, name] of BROWSERS) {
     const m = re.exec(raw);
@@ -55,4 +74,10 @@ export function formatUserAgent(ua: string | null | undefined): string {
   const { browser, os } = parseUserAgent(ua);
   const text = [browser, os].filter(Boolean).join(' · ');
   return text || '-';
+}
+
+/** 操作来源只读本次请求审计摘要，不从登录环境或查看端推断。 */
+export const operationKinds = [...sourceKinds, 'api', 'unrecorded'] as const;
+export function operationSource(detail?: Record<string, unknown> | null) {
+  return operationKinds.find(value => value === detail?.requestOrigin) ?? 'unrecorded';
 }

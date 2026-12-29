@@ -18,7 +18,7 @@
           :stale="!!query.data.value" :total="query.data.value?.length" @refresh="query.refetch()" />
       </template>
       <template #actions>
-        <TenantsBillingMenu @bills="billsOpen = true" @recon="reconOpen = true" />
+        <TenantsBillingMenu :month="billMonth" @bills="billsOpen = true" @recon="reconOpen = true" />
         <TenantPurgeButton @purged="invalidateTenants" />
         <a-button v-perm="PERMS.TENANT_ADD" type="primary" @click="createOpen = true">
           {{ t('tenants.new') }}
@@ -79,8 +79,8 @@
 
     <TenantCreateModal v-model:open="createOpen" @saved="reload" />
     <TenantDetailModal v-model:open="detailOpen" :tenant="activeTenant" />
-    <TenantBillsModal v-model:open="billsOpen" />
-    <TenantReconModal v-model:open="reconOpen" />
+    <TenantBillsModal v-model:month="billMonth" v-model:open="billsOpen" />
+    <TenantReconModal v-model:month="billMonth" v-model:open="reconOpen" />
     <TenantBillingModal v-model:open="billingOpen" :tenant="activeTenant" @saved="reload" />
     <TenantQuotaModal v-model:open="quotaOpen" :tenant="activeTenant" @saved="reload" />
   </div>
@@ -141,6 +141,7 @@ const loading = computed(() => query.isFetching.value);
 
 const createOpen = ref(false);
 const detailOpen = ref(false);
+const billMonth = ref('');
 const billsOpen = ref(false);
 const reconOpen = ref(false);
 const billingOpen = ref(false);

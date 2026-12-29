@@ -73,6 +73,8 @@ pub(crate) async fn list_permissions(
 pub struct IdListRequest {
     /// 目标 id 列表（全量覆盖语义）。
     pub ids: Vec<Uuid>,
+    /// 编辑前完整绑定集合；传空数组表示原本没有绑定，省略兼容旧客户端。
+    pub expected_ids: Option<Vec<Uuid>>,
 }
 
 /// 查询角色已绑定的权限点 id。
@@ -113,7 +115,7 @@ async fn get_role_permissions(
     tag = "system",
     params(("id" = Uuid, Path, description = "角色 id")),
     request_body = IdListRequest,
-    responses((status = 200, description = "保存后的权限点 id 列表", body = ApiResponse<Vec<Uuid>>))
+    responses((status = 200, description = "保存后的权限点 id 列表", body = ApiResponse<Vec<Uuid>>), (status = 409, description = "绑定已变化，请重新加载"))
 )]
 async fn set_role_permissions(
     State(state): State<AppState>,
@@ -123,50 +125,9 @@ async fn set_role_permissions(
     Json(req): Json<IdListRequest>,
 ) -> Result<ApiResponse<Vec<Uuid>>, AppError> {
     require_perm(&user, crate::perms::ROLE_EDIT)?;
-    ensure_role_in_tenant(&mut tx, user.tenant_id, role_id).await?;
-
-    // 权限点必须存在；且非平台超管只能授租户级权限。
-    // 这是防「租户管理员给自己授 system:tenant:* 再越权管理所有租户」的关键校验。
-    let mut wanted = req.ids.clone();
-    wanted.sort_unstable();
-    wanted.dedup();
-    let grantable: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM sys.sys_permission
-         WHERE id = ANY($1) AND ($2::bool OR scope = 'tenant')",
-    )
-    .bind(&wanted)
-    .bind(user.is_super_admin())
-    .fetch_one(&mut *tx)
-    .await?;
-    if grantable != wanted.len() as i64 {
-        return Err(AppError::Validation(
-            "包含不存在或当前身份无权授予的权限点".into(),
-        ));
-    }
-
-    let before: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT permission_id FROM sys.sys_role_permission WHERE role_id = $1 ORDER BY permission_id",
-    )
-    .bind(role_id)
-    .fetch_all(&mut *tx)
-    .await?;
-
-    sqlx::query("DELETE FROM sys.sys_role_permission WHERE role_id = $1")
-        .bind(role_id)
-        .execute(&mut *tx)
+    let before = crate::system_bindings::Binding::Permissions
+        .replace(&mut tx, &user, role_id, req.expected_ids, &req.ids)
         .await?;
-
-    for permission_id in &wanted {
-        sqlx::query(
-            "INSERT INTO sys.sys_role_permission (role_id, permission_id) VALUES ($1, $2)
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(role_id)
-        .bind(permission_id)
-        .execute(&mut *tx)
-        .await?;
-    }
-
     tx.commit().await?;
 
     // 权限点变更立即生效：吊销持有该角色的所有用户会话

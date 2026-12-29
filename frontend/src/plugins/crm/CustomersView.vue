@@ -15,7 +15,7 @@
             style="width: 240px"
             @search="onSearch"
           />
-          <a-button v-perm="PERMS.CUSTOMER_EXPORT" @click="onExport">{{ t('crm.exportBtn') }}</a-button>
+          <a-button v-perm="PERMS.CUSTOMER_EXPORT" :loading="exporting" @click="onExport">{{ t('crm.exportBtn') }}</a-button>
           <a-upload
             v-perm="PERMS.CUSTOMER_IMPORT"
             :custom-request="onImport"
@@ -109,7 +109,8 @@ import { PERMS } from '../../permissions';
 // 权限由 v-perm 控制显示，后端仍会独立校验（双重保险）。
 // =============================================================================
 
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { downloadWorkbook } from '../../api/useExportTask';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { message } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
@@ -228,9 +229,23 @@ const importing = ref(false);
 const importOpen = ref(false);
 const importResult = ref<ImportResult | null>(null);
 
-/** 导出：浏览器直接下载（后端返回 xlsx 流）。 */
-function onExport(): void {
-  window.open('/api/crm/customers/export', '_blank');
+const exporting = ref(false);
+const controller = new AbortController();
+onBeforeUnmount(() => controller.abort());
+
+/** 按已应用的列表条件导出，超限时保留当前页面和筛选。 */
+async function onExport() {
+  if (exporting.value) return;
+  const params = new URLSearchParams();
+  if (keyword.value.trim()) params.set('keyword', keyword.value.trim());
+  if (source.value) params.set('source', source.value);
+  if (industry.value) params.set('industry', industry.value);
+  exporting.value = true;
+  try {
+    await downloadWorkbook('/api/crm/customers/export?' + params, 'customers.xlsx', controller.signal);
+  } catch (error) {
+    if (!controller.signal.aborted) message.error(error instanceof ApiError ? error.message : t('crm.exportFailed'));
+  } finally { exporting.value = false; }
 }
 
 /** 导入：multipart 上传，返回逐行结果。 */

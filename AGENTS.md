@@ -1,6 +1,6 @@
 # AGENTS.md · 仓库协作指南
 
-适用于 `D:\fcj\zcadmin`。本仓库是 Rust 2021 / Axum / sqlx / PostgreSQL + Vue 3 / TypeScript 项目，采用模块化单体与编译期插件；MSRV 以 Cargo.toml 为准，当前为 1.85。
+适用于 `D:\fcj\zcadmin`。本仓库是 Rust 2021 / Axum / sqlx / PostgreSQL + Vue 3 / TypeScript 项目，采用模块化单体与编译期插件；MSRV 以 Cargo.toml 为准，当前为 1.89。
 本文件规定开发约束。以用户当前明确的任务范围为准；架构目标、历史记录与真实实现须区分，发现不一致先查代码，不猜 API 或另建框架。
 
 ## 1. 开工与阅读
@@ -22,7 +22,7 @@
 | `frontend/src/`、`frontend/tests/` | 单包Vue页面、features、公共请求与缓存；Node内置测试 |
 | `config/`、`schema/`、`contracts/`、`crates/xtask/` | 部署配置、生成输入、跨端契约与工程命令 |
 
-前端实际使用 npm、vue-query、Vue ref 和 Ant Design Vue；当前没有 `@admin/*` 包或对应路径别名，也没有 Pinia、Vitest、通用 `lint` 脚本。不要为满足目标目录臆造包或新增依赖。
+前端实际使用 npm、vue-query、Vue ref 和 Ant Design Vue；当前没有 `@admin/*` 包或对应路径别名，已有 `npm run lint`（oxlint）与 Playwright，无 Pinia、Vitest。不要为满足目标目录臆造包或新增依赖。
 SDK/UI分包仍是既定方向：复用现有公共入口和组件，在当前结构内做最小修改，不新增无关组件库耦合；分包迁移另行评审。
 
 ## 3. 架构与实现规则
@@ -69,7 +69,7 @@ SDK/UI分包仍是既定方向：复用现有公共入口和组件，在当前�
 
 | 命令 | 实际范围 |
 |---|---|
-| `cargo xtask new-plugin <id>` | 后端crate、lib.rs和迁移骨架；CONTEXT、前端、权限/菜单和装配需核对补齐 |
+| `cargo xtask new-plugin <id>` | 后端crate、lib.rs、CONTEXT 模板和迁移骨架；前端、权限/菜单和装配需核对补齐 |
 | `cargo xtask gen <schema.toml>` | 迁移及Rust模型/CRUD路由，提示挂载；不自动生成完整四层、页面与全部测试 |
 | `cargo xtask doctor` | 工具链版本、cargo-deny、配置/连接串存在性，不实际验证DB连通/端口 |
 | `cargo xtask arch-check` | kernel依赖（含路径别名）、插件源码与清单隔离、前后端核心业务目录单文件≤300行；不检查全部函数长度/unsafe/生成物hash |

@@ -1126,11 +1126,43 @@
         "tags": [
           "crm"
         ],
-        "summary": "导出客户（xlsx，最多 5000 行）。",
+        "summary": "导出客户（xlsx，最多 5000 行）。超限时拒绝生成不完整的文件。",
         "operationId": "export",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "编码或名称模糊匹配",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "客户来源",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "industry",
+            "in": "query",
+            "description": "所属行业",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "xlsx 文件流"
+          },
+          "422": {
+            "description": "超过 5000 行"
           }
         }
       }
@@ -2254,6 +2286,798 @@
         }
       }
     },
+    "/api/im/messages/{id}/recall": {
+      "post": {
+        "tags": [
+          "im"
+        ],
+        "summary": "两分钟内撤回本人发送的消息。",
+        "operationId": "recall_direct",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "消息 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "撤回成功或已撤回"
+          },
+          "403": {
+            "description": "无功能权限"
+          },
+          "404": {
+            "description": "消息不存在或非本人发送"
+          },
+          "409": {
+            "description": "超过两分钟撤回时限"
+          }
+        }
+      }
+    },
+    "/api/im/peers": {
+      "get": {
+        "tags": [
+          "im"
+        ],
+        "summary": "本人会话，查找新联系人另需发送权限。",
+        "operationId": "im_peers",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "页码，从 1 起。",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "按显示名或账号搜索，最多 64 字。",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "directory",
+            "in": "query",
+            "description": "为真时查找数据范围内的在职联系人，否则只显示本人会话。",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "unread_only",
+            "in": "query",
+            "description": "仅返回有未读消息的会话，不可用于通讯录。",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "本人会话，查找新联系人另需发送权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ImPeers"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无功能权限"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
+    },
+    "/api/im/peers/{peer}/messages": {
+      "get": {
+        "tags": [
+          "im"
+        ],
+        "summary": "分页查看本人单聊消息。",
+        "operationId": "direct_history",
+        "parameters": [
+          {
+            "name": "peer",
+            "in": "path",
+            "description": "对方账号 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "上一页最早消息的序号，不含该条。",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "分页查看本人单聊消息",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DirectHistory"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无功能权限"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "im"
+        ],
+        "summary": "发送单聊文本。",
+        "operationId": "send_direct",
+        "parameters": [
+          {
+            "name": "peer",
+            "in": "path",
+            "description": "对方账号 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendDirect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "发送单聊文本",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无功能权限"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          },
+          "409": {
+            "description": "重复请求冲突或状态已变更"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
+    },
+    "/api/im/peers/{peer}/read": {
+      "post": {
+        "tags": [
+          "im"
+        ],
+        "summary": "标记本页指定消息已读。",
+        "operationId": "mark_direct_read",
+        "parameters": [
+          {
+            "name": "peer",
+            "in": "path",
+            "description": "对方账号 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkDirectRead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "标记本页指定消息已读"
+          },
+          "403": {
+            "description": "无功能权限"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
+    },
+    "/api/iot/alarms": {
+      "get": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "查看授权设备的当前和历史告警。",
+        "operationId": "list_alarms",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "all 全部、pending 待确认、acknowledged 活动已确认、cleared 已恢复。",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "从 1 起，每页 20 条。",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "分页告警及确认、恢复时间",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AlarmPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无功能权限"
+          },
+          "422": {
+            "description": "页码或状态无效"
+          }
+        }
+      }
+    },
+    "/api/iot/devices": {
+      "get": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "筛选设备和活动告警。",
+        "operationId": "list_devices",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "按编码或名称搜索。",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "alarms",
+            "in": "query",
+            "description": "只看当前超限设备。",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "页码，从 1 起。",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "筛选设备和活动告警",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DeviceList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无功能权限"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "登记监测设备。",
+        "operationId": "register_device",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDevice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "登记监测设备",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无功能权限"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          },
+          "409": {
+            "description": "重复请求冲突或状态已变更"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
+    },
+    "/api/iot/devices/{id}/alarms/{alarm}/ack": {
+      "post": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "确认当前告警。",
+        "operationId": "ack_alarm",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "alarm",
+            "in": "path",
+            "description": "告警 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "确认当前告警"
+          },
+          "403": {
+            "description": "无功能权限"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          },
+          "409": {
+            "description": "重复请求冲突或状态已变更"
+          }
+        }
+      }
+    },
+    "/api/iot/devices/{id}/commands": {
+      "post": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "提交硬件、个性化或升级指令。按动作要求对应控制、定制或升级权限，继电器和升级需近期认证。",
+        "operationId": "queue_command",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备编号",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "任务编号",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足或需近期认证"
+          },
+          "404": {
+            "description": "不可见"
+          },
+          "409": {
+            "description": "离线、忙或不支持"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
+    },
+    "/api/iot/devices/{id}/commands/{job}/decision": {
+      "post": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "审批语音申请或取消未领取任务，权限随目标动作复核。",
+        "operationId": "command_decision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备编号",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "job",
+            "in": "path",
+            "description": "指令编号",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "approve",
+            "in": "query",
+            "description": "批准语音请求或取消任务",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已处理"
+          },
+          "403": {
+            "description": "权限不足或需近期认证"
+          },
+          "404": {
+            "description": "不可见"
+          },
+          "409": {
+            "description": "状态变化"
+          }
+        }
+      }
+    },
+    "/api/iot/devices/{id}/console": {
+      "get": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "查看授权设备的实时状态、最近任务及可管理的固件。",
+        "operationId": "console_snapshot",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备编号",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "设备控制台",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DeviceConsole"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "404": {
+            "description": "不可见"
+          }
+        }
+      }
+    },
+    "/api/iot/devices/{id}/firmware": {
+      "post": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "登记目标设备的签名固件元数据，不接受下载地址。需要已登录会话及近期认证。",
+        "operationId": "register_firmware",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备编号",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirmwareManifest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "版本编号",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足或需近期认证"
+          },
+          "404": {
+            "description": "不可见"
+          },
+          "409": {
+            "description": "板型不符或版本重复"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
+    },
+    "/api/iot/devices/{id}/readings": {
+      "get": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "最近 50 条读数及告警轨迹。",
+        "operationId": "device_readings",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "最近 50 条读数及告警轨迹",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_ReadingView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无功能权限"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "幂等录入设备读数。",
+        "operationId": "record_reading",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备 ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordReading"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "幂等录入设备读数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_String"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无功能权限"
+          },
+          "404": {
+            "description": "资源不存在或不可见"
+          },
+          "409": {
+            "description": "重复请求冲突或状态已变更"
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
+    },
+    "/api/iot/devices/{id}/sync": {
+      "post": {
+        "tags": [
+          "iot"
+        ],
+        "summary": "仅同名应用凭据和登记人可上报心跳、确认执行及领取任务，语音动作需人工审批。",
+        "operationId": "device_sync",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备编号",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevicePulse"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "本轮指令，无任务时 data 为空",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Option_DeviceDelivery"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "非授权设备"
+          },
+          "404": {
+            "description": "设备不可见或不匹配"
+          },
+          "409": {
+            "description": "任务冲突"
+          },
+          "422": {
+            "description": "心跳参数无效"
+          }
+        }
+      }
+    },
     "/api/system/app-credentials": {
       "get": {
         "tags": [
@@ -3342,6 +4166,24 @@
             }
           },
           {
+            "name": "requestOrigin",
+            "in": "query",
+            "description": "操作来源：mobile、desktop、browser、api、unknown 或 unrecorded",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resourceId",
+            "in": "query",
+            "description": "资源 ID，精确匹配，最多 128 字符",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "from",
             "in": "query",
             "description": "起始时间",
@@ -3372,6 +4214,12 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "无审计查询权限"
+          },
+          "422": {
+            "description": "操作来源或资源 ID 无效"
           }
         }
       }
@@ -4154,11 +5002,48 @@
       }
     },
     "/api/system/export-tasks/{id}": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "获取本人单个任务的状态。按创建时所需业务权限复核，避免翻页导致轮询错过目标。",
+        "operationId": "task",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "任务 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "本人任务",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExportTaskVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "缺少对应业务权限"
+          },
+          "404": {
+            "description": "任务不存在"
+          }
+        }
+      },
       "delete": {
         "tags": [
           "system"
         ],
-        "summary": "删除导出任务（同时清理已生成的文件）。",
+        "summary": "取消或删除本人任务。产物回收与任务删除同时提交，提交失败不会删除文件。",
         "operationId": "delete_task",
         "parameters": [
           {
@@ -4184,7 +5069,7 @@
         "tags": [
           "system"
         ],
-        "summary": "下载导出文件。",
+        "summary": "下载本人导出文件，复核业务权限、创建时记录的数据范围、部门及用户敏感字段权限。",
         "operationId": "download",
         "parameters": [
           {
@@ -4201,6 +5086,15 @@
         "responses": {
           "200": {
             "description": "xlsx 文件流"
+          },
+          "403": {
+            "description": "权限或数据范围变化"
+          },
+          "404": {
+            "description": "任务或文件不存在"
+          },
+          "409": {
+            "description": "任务未完成"
           }
         }
       }
@@ -5242,7 +6136,7 @@
         "tags": [
           "system"
         ],
-        "summary": "获取运维监控大屏总览与实时探针数据（默认读取后台异步探针内存快照，零数据库阻塞）。",
+        "summary": "获取运维监控大屏总览与实时探针数据（公共探针缓存、本租户任务有界检测）。",
         "operationId": "ops_overview",
         "parameters": [
           {
@@ -5815,6 +6709,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "绑定已变化，请重新加载"
           }
         }
       }
@@ -5890,6 +6787,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "绑定已变化，请重新加载"
           }
         }
       }
@@ -6128,7 +7028,7 @@
         ],
         "responses": {
           "200": {
-            "description": "账单列表",
+            "description": "兼容列表（最多 20000 条，超限请使用分页）",
             "content": {
               "application/json": {
                 "schema": {
@@ -6181,6 +7081,141 @@
         }
       }
     },
+    "/api/system/tenants/bills/backfills": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "查询平台最近二十个任务，不返回原始数据库错误。",
+        "operationId": "history",
+        "responses": {
+          "200": {
+            "description": "近期回填记录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_Backfill"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "登记全平台回填任务；同一时间最多一个活动任务。",
+        "operationId": "submit",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "起始 YYYY-MM",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "结束 YYYY-MM",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "回填任务",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Backfill"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "已有任务"
+          }
+        }
+      }
+    },
+    "/api/system/tenants/bills/backfills/{id}/cancel": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "取消后不再启动下一账期，已提交的租户不会回滚。",
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "任务编号",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已取消",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Backfill"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态变化"
+          }
+        }
+      }
+    },
+    "/api/system/tenants/bills/backfills/{id}/retry": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "从失败或已取消任务的未完成月份继续。",
+        "operationId": "retry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "任务编号",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已恢复排队",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Backfill"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突"
+          }
+        }
+      }
+    },
     "/api/system/tenants/bills/collections/reminders/scan": {
       "post": {
         "tags": [
@@ -6219,7 +7254,7 @@
         "tags": [
           "system"
         ],
-        "summary": "导出所有租户月度账单（CSV）。",
+        "summary": "按当前报价导出租户月度用量预估（CSV，非正式应收对账）。",
         "operationId": "export_tenant_bills",
         "parameters": [
           {
@@ -6234,7 +7269,7 @@
         ],
         "responses": {
           "200": {
-            "description": "CSV 文件"
+            "description": "预估 CSV（含用量依据，非正式对账）"
           }
         }
       }
@@ -6244,7 +7279,7 @@
         "tags": [
           "system"
         ],
-        "summary": "导出对账 Excel（账单/流水/汇总三个 sheet）。",
+        "summary": "导出正式对账 Excel（账单/流水/汇总共最多 20000 行）；不同币种不可跨行合计。",
         "operationId": "export_tenant_bills_xlsx",
         "parameters": [
           {
@@ -6325,6 +7360,75 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/system/tenants/bills/page": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "平台账单服务端分页；保留原列表响应结构给旧客户端。",
+        "operationId": "page_tenant_bills",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "YYYY-MM",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "draft / issued / paid / void",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "页码，从1开始",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "每页1至200条",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "账单分页",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Page_TenantBillRow"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无平台账单权限"
+          },
+          "422": {
+            "description": "月份或状态错误"
           }
         }
       }
@@ -6505,6 +7609,62 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "请求编号冲突或余额异常"
+          }
+        }
+      }
+    },
+    "/api/system/tenants/bills/{id}/payments/page": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "按账单分页查询收退款，旧全量接口保留兼容；按时间和流水 ID 倒序。",
+        "operationId": "page_bill_payments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "账单 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "收退款分页",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Page_BillPaymentVo"
+                }
+              }
+            }
           }
         }
       }
@@ -6548,6 +7708,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "请求编号冲突或余额异常"
           }
         }
       }
@@ -6584,6 +7747,9 @@
         "responses": {
           "200": {
             "description": "已更新"
+          },
+          "409": {
+            "description": "账单版本或净收款冲突"
           }
         }
       }
@@ -7253,6 +8419,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "绑定已变化，请重新加载"
           }
         }
       }
@@ -7363,6 +8532,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "绑定已变化，请重新加载"
           }
         }
       }
@@ -8009,6 +9181,106 @@
           }
         }
       },
+      "AlarmPage": {
+        "type": "object",
+        "description": "授权范围内的告警页。",
+        "required": [
+          "items",
+          "has_next"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlarmView"
+            },
+            "description": "本页记录。"
+          },
+          "has_next": {
+            "type": "boolean",
+            "description": "是否有下一页。"
+          }
+        }
+      },
+      "AlarmView": {
+        "type": "object",
+        "description": "单轮告警记录。恢复不代表曾被人工确认。",
+        "required": [
+          "alarm_id",
+          "device_id",
+          "name",
+          "code",
+          "metric",
+          "unit",
+          "upper_limit",
+          "value",
+          "raised_at",
+          "active"
+        ],
+        "properties": {
+          "alarm_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "首次超限读数 ID。"
+          },
+          "device_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "授权设备 ID。"
+          },
+          "name": {
+            "type": "string",
+            "description": "设备名称。"
+          },
+          "code": {
+            "type": "string",
+            "description": "设备编码。"
+          },
+          "metric": {
+            "type": "string",
+            "description": "监测指标。"
+          },
+          "unit": {
+            "type": "string",
+            "description": "单位。"
+          },
+          "upper_limit": {
+            "type": "number",
+            "format": "double",
+            "description": "固定上限。"
+          },
+          "value": {
+            "type": "number",
+            "format": "double",
+            "description": "首次超限值。"
+          },
+          "raised_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "触发时间。"
+          },
+          "ack_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "人工确认时间。"
+          },
+          "active": {
+            "type": "boolean",
+            "description": "是否仍为当前活动告警。"
+          },
+          "cleared_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "本轮恢复时间。"
+          }
+        }
+      },
       "AlertConfigVo": {
         "type": "object",
         "description": "审计告警配置。",
@@ -8148,6 +9420,37 @@
             "format": "date-time",
             "description": "窗口结束。"
           },
+          "billId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "触发提醒的账单。"
+          },
+          "collectionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "催收承诺标识。"
+          },
+          "amountCents": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "提醒金额，单位分。"
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "账单币种。"
+          },
           "count": {
             "type": "integer",
             "format": "int64",
@@ -8201,6 +9504,36 @@
               "null"
             ],
             "description": "关联用户名。"
+          }
+        }
+      },
+      "ApiResponse_AlarmPage": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "授权范围内的告警页。",
+            "required": [
+              "items",
+              "has_next"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AlarmView"
+                },
+                "description": "本页记录。"
+              },
+              "has_next": {
+                "type": "boolean",
+                "description": "是否有下一页。"
+              }
+            }
           }
         }
       },
@@ -8498,6 +9831,76 @@
           }
         }
       },
+      "ApiResponse_Backfill": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "平台管理员可见的月度任务进度。",
+            "required": [
+              "id",
+              "startMonth",
+              "endMonth",
+              "nextMonth",
+              "status",
+              "generated",
+              "attempts",
+              "updatedAt",
+              "version"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "任务标识。"
+              },
+              "startMonth": {
+                "type": "string",
+                "format": "date",
+                "description": "起始账期。"
+              },
+              "endMonth": {
+                "type": "string",
+                "format": "date",
+                "description": "结束账期。"
+              },
+              "nextMonth": {
+                "type": "string",
+                "format": "date",
+                "description": "下一待处理月份。"
+              },
+              "status": {
+                "type": "string",
+                "description": "当前状态。"
+              },
+              "generated": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已确认写入数。"
+              },
+              "attempts": {
+                "type": "integer",
+                "format": "int32",
+                "description": "当前月尝试次数。"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "最近调度时间。"
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64",
+                "description": "取消或重新领取均变更版本。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_BackfillStats": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -8613,6 +10016,13 @@
                 ],
                 "format": "date",
                 "description": "承诺还款日期。"
+              },
+              "resolution": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "承诺结束原因，空值表示尚未关闭或没有承诺。"
               },
               "createdAt": {
                 "type": "string",
@@ -9565,6 +10975,74 @@
           }
         }
       },
+      "ApiResponse_DeviceConsole": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "控制台快照，最近 20 条任务及授权版本清单。",
+            "required": [
+              "health",
+              "jobs",
+              "releases"
+            ],
+            "properties": {
+              "health": {
+                "$ref": "#/components/schemas/DeviceHealth",
+                "description": "硬件状态。"
+              },
+              "jobs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DeviceJob"
+                },
+                "description": "任务。"
+              },
+              "releases": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DeviceRelease"
+                },
+                "description": "版本。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_DeviceList": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "固定大小的分页结果。",
+            "required": [
+              "items",
+              "has_next"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DeviceView"
+                },
+                "description": "本页记录。"
+              },
+              "has_next": {
+                "type": "boolean",
+                "description": "是否还有下一页。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_DictItemVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -9660,6 +11138,36 @@
           }
         }
       },
+      "ApiResponse_DirectHistory": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "固定大小的分页结果。",
+            "required": [
+              "items",
+              "has_next"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DirectMessage"
+                },
+                "description": "本页记录。"
+              },
+              "has_next": {
+                "type": "boolean",
+                "description": "是否还有下一页。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_EnrollConfirmResponse": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -9726,6 +11234,8 @@
               "id",
               "kind",
               "status",
+              "attempts",
+              "truncated",
               "createdAt"
             ],
             "properties": {
@@ -9763,6 +11273,15 @@
                 ],
                 "format": "int64",
                 "description": "行数。"
+              },
+              "attempts": {
+                "type": "integer",
+                "format": "int32",
+                "description": "已认领次数。"
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "内置导出是否因超过上限而截断。"
               },
               "error": {
                 "type": [
@@ -9888,6 +11407,36 @@
                 "type": "integer",
                 "format": "int32",
                 "description": "版本。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_ImPeers": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "固定大小的分页结果。",
+            "required": [
+              "items",
+              "has_next"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ImPeer"
+                },
+                "description": "本页记录。"
+              },
+              "has_next": {
+                "type": "boolean",
+                "description": "是否还有下一页。"
               }
             }
           }
@@ -10590,6 +12139,7 @@
               "section",
               "status",
               "items",
+              "runs",
               "routes"
             ],
             "properties": {
@@ -10607,6 +12157,13 @@
                   "$ref": "#/components/schemas/OpsKvItem"
                 },
                 "description": "诊断键值明细列表。"
+              },
+              "runs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/JobRunVo"
+                },
+                "description": "平台任务中心的最近执行水位，其他模块及非平台身份始终为空。"
               },
               "routes": {
                 "type": "array",
@@ -10667,6 +12224,60 @@
                 "description": "已启用插件列表。"
               }
             }
+          }
+        }
+      },
+      "ApiResponse_Option_DeviceDelivery": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "description": "下发指令。设备只应在本地再次核对能力后执行。",
+                "required": [
+                  "id",
+                  "kind",
+                  "argument"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "任务编号。"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "操作。"
+                  },
+                  "argument": {
+                    "type": "string",
+                    "description": "参数。"
+                  },
+                  "target": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "升级版本。"
+                  },
+                  "digest": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "升级摘要。"
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -10829,6 +12440,37 @@
                       "format": "date-time",
                       "description": "窗口结束。"
                     },
+                    "billId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "description": "触发提醒的账单。"
+                    },
+                    "collectionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "description": "催收承诺标识。"
+                    },
+                    "amountCents": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "format": "int64",
+                      "description": "提醒金额，单位分。"
+                    },
+                    "currency": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "账单币种。"
+                    },
                     "count": {
                       "type": "integer",
                       "format": "int64",
@@ -10976,6 +12618,89 @@
                     },
                     "detail": {
                       "description": "变更摘要。"
+                    }
+                  }
+                },
+                "description": "当前页数据。"
+              },
+              "page": {
+                "$ref": "#/components/schemas/PageMeta",
+                "description": "分页元信息。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Page_BillPaymentVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "分页结果。",
+            "required": [
+              "data",
+              "page"
+            ],
+            "properties": {
+              "data": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "收款流水。",
+                  "required": [
+                    "id",
+                    "billId",
+                    "amountCents",
+                    "kind",
+                    "method",
+                    "createdAt"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "流水 id。"
+                    },
+                    "billId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "账单 id。"
+                    },
+                    "amountCents": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "金额（分）。"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "description": "类型：payment / refund。"
+                    },
+                    "method": {
+                      "type": "string",
+                      "description": "方式。"
+                    },
+                    "reference": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "外部凭证号。"
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "备注。"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "创建时间。"
                     }
                   }
                 },
@@ -11577,6 +13302,8 @@
                     "id",
                     "kind",
                     "status",
+                    "attempts",
+                    "truncated",
                     "createdAt"
                   ],
                   "properties": {
@@ -11614,6 +13341,15 @@
                       ],
                       "format": "int64",
                       "description": "行数。"
+                    },
+                    "attempts": {
+                      "type": "integer",
+                      "format": "int32",
+                      "description": "已认领次数。"
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "内置导出是否因超过上限而截断。"
                     },
                     "error": {
                       "type": [
@@ -12170,6 +13906,146 @@
                           "description": "差异详情。"
                         }
                       ]
+                    }
+                  }
+                },
+                "description": "当前页数据。"
+              },
+              "page": {
+                "$ref": "#/components/schemas/PageMeta",
+                "description": "分页元信息。"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Page_TenantBillRow": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "分页结果。",
+            "required": [
+              "data",
+              "page"
+            ],
+            "properties": {
+              "data": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "租户账单记录。",
+                  "required": [
+                    "id",
+                    "tenantId",
+                    "tenantCode",
+                    "tenantName",
+                    "billMonth",
+                    "currency",
+                    "usageSource",
+                    "version",
+                    "monthDays",
+                    "avgUsers",
+                    "avgStorageBytes",
+                    "userAmountCents",
+                    "storageAmountCents",
+                    "totalCents",
+                    "paidCents",
+                    "status",
+                    "createdAt"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "账单 id。"
+                    },
+                    "tenantId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "租户 id。"
+                    },
+                    "tenantCode": {
+                      "type": "string",
+                      "description": "租户编码。"
+                    },
+                    "tenantName": {
+                      "type": "string",
+                      "description": "租户名称。"
+                    },
+                    "billMonth": {
+                      "type": "string",
+                      "format": "date",
+                      "description": "账单月份。"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "description": "币种。"
+                    },
+                    "usageSource": {
+                      "type": "string",
+                      "description": "本次生成用量依据：snapshot 月内快照、live 实时估算、legacy 历史未标记。"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "确认时提交的版本。"
+                    },
+                    "snapshotDays": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "format": "int32",
+                      "description": "生成时有快照的天数，历史账单可能未知。"
+                    },
+                    "monthDays": {
+                      "type": "integer",
+                      "format": "int32",
+                      "description": "账期自然日数。"
+                    },
+                    "avgUsers": {
+                      "type": "number",
+                      "format": "double",
+                      "description": "平均用户数。"
+                    },
+                    "avgStorageBytes": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "平均存储字节。"
+                    },
+                    "userAmountCents": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "用户费用（分）。"
+                    },
+                    "storageAmountCents": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "存储费用（分）。"
+                    },
+                    "totalCents": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "合计（分）。"
+                    },
+                    "paidCents": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "已收款（分）。"
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "状态：draft / issued / paid / void。"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "创建时间。"
                     }
                   }
                 },
@@ -13099,6 +14975,7 @@
             "required": [
               "month",
               "currency",
+              "usageSource",
               "avgUsers",
               "avgStorageBytes",
               "userAmountCents",
@@ -13113,6 +14990,10 @@
               "currency": {
                 "type": "string",
                 "description": "币种。"
+              },
+              "usageSource": {
+                "type": "string",
+                "description": "实时估算 live 或月内快照 snapshot；价格为当前租户报价。"
               },
               "avgUsers": {
                 "type": "number",
@@ -13703,6 +15584,79 @@
           }
         }
       },
+      "ApiResponse_Vec_Backfill": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "平台管理员可见的月度任务进度。",
+              "required": [
+                "id",
+                "startMonth",
+                "endMonth",
+                "nextMonth",
+                "status",
+                "generated",
+                "attempts",
+                "updatedAt",
+                "version"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "任务标识。"
+                },
+                "startMonth": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "起始账期。"
+                },
+                "endMonth": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "结束账期。"
+                },
+                "nextMonth": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "下一待处理月份。"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "当前状态。"
+                },
+                "generated": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "已确认写入数。"
+                },
+                "attempts": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "当前月尝试次数。"
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "最近调度时间。"
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "取消或重新领取均变更版本。"
+                }
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_Vec_BillCollectionVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -13751,6 +15705,13 @@
                   ],
                   "format": "date",
                   "description": "承诺还款日期。"
+                },
+                "resolution": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "承诺结束原因，空值表示尚未关闭或没有承诺。"
                 },
                 "createdAt": {
                   "type": "string",
@@ -14831,6 +16792,7 @@
                 "id",
                 "name",
                 "version",
+                "dependsOn",
                 "order"
               ],
               "properties": {
@@ -14846,10 +16808,76 @@
                   "type": "string",
                   "description": "插件版本号。"
                 },
+                "dependsOn": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "当前版本声明的依赖标识。"
+                },
+                "bundledMigration": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "当前二进制包含的最高正向迁移版本，不代表对线上库的实际查询。"
+                },
                 "order": {
                   "type": "integer",
                   "format": "int32",
                   "description": "装配排序号。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_ReadingView": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "历史读数。",
+              "required": [
+                "id",
+                "value",
+                "event",
+                "created_at"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "读数 ID。"
+                },
+                "value": {
+                  "type": "number",
+                  "format": "double",
+                  "description": "实测值。"
+                },
+                "event": {
+                  "type": "string",
+                  "description": "raised 首次超限、high 持续超限、normal 正常、cleared 恢复。"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "录入时间。"
+                },
+                "ack_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "该读数触发告警的确认时间。"
                 }
               }
             }
@@ -14872,6 +16900,7 @@
                 "tenantId",
                 "tenantCode",
                 "tenantName",
+                "currency",
                 "billCount",
                 "totalCents",
                 "paidCents",
@@ -14892,6 +16921,10 @@
                 "tenantName": {
                   "type": "string",
                   "description": "租户名称。"
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "币种；同租户不同币种分别列示。"
                 },
                 "billCount": {
                   "type": "integer",
@@ -15508,6 +17541,9 @@
                 "tenantName",
                 "billMonth",
                 "currency",
+                "usageSource",
+                "version",
+                "monthDays",
                 "avgUsers",
                 "avgStorageBytes",
                 "userAmountCents",
@@ -15544,6 +17580,28 @@
                 "currency": {
                   "type": "string",
                   "description": "币种。"
+                },
+                "usageSource": {
+                  "type": "string",
+                  "description": "本次生成用量依据：snapshot 月内快照、live 实时估算、legacy 历史未标记。"
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "确认时提交的版本。"
+                },
+                "snapshotDays": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "生成时有快照的天数，历史账单可能未知。"
+                },
+                "monthDays": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "账期自然日数。"
                 },
                 "avgUsers": {
                   "type": "number",
@@ -16509,6 +18567,20 @@
                 ],
                 "description": "User-Agent（模糊匹配）。"
               },
+              "requestOrigin": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "本次请求渠道，独立于登录会话的 User-Agent。"
+              },
+              "resourceId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "精确匹配资源 ID，用于核对同一记录的不同操作。"
+              },
               "from": {
                 "type": [
                   "string",
@@ -16577,6 +18649,67 @@
               "$ref": "#/components/schemas/DayCountVo"
             },
             "description": "按天计数。"
+          }
+        }
+      },
+      "Backfill": {
+        "type": "object",
+        "description": "平台管理员可见的月度任务进度。",
+        "required": [
+          "id",
+          "startMonth",
+          "endMonth",
+          "nextMonth",
+          "status",
+          "generated",
+          "attempts",
+          "updatedAt",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "任务标识。"
+          },
+          "startMonth": {
+            "type": "string",
+            "format": "date",
+            "description": "起始账期。"
+          },
+          "endMonth": {
+            "type": "string",
+            "format": "date",
+            "description": "结束账期。"
+          },
+          "nextMonth": {
+            "type": "string",
+            "format": "date",
+            "description": "下一待处理月份。"
+          },
+          "status": {
+            "type": "string",
+            "description": "当前状态。"
+          },
+          "generated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已确认写入数。"
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前月尝试次数。"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "最近调度时间。"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "取消或重新领取均变更版本。"
           }
         }
       },
@@ -16718,6 +18851,13 @@
             "format": "date",
             "description": "承诺还款日期。"
           },
+          "resolution": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "承诺结束原因，空值表示尚未关闭或没有承诺。"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -16753,6 +18893,14 @@
           "method"
         ],
         "properties": {
+          "requestId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "同一账单每次新操作使用新的 UUID；重试原请求复用，旧客户端可省略。"
+          },
           "amountCents": {
             "type": "integer",
             "format": "int64",
@@ -16842,6 +18990,14 @@
           "reason"
         ],
         "properties": {
+          "requestId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "同一账单每次新操作使用新的 UUID；重试原请求复用，旧客户端可省略。"
+          },
           "amountCents": {
             "type": "integer",
             "format": "int64",
@@ -16860,6 +19016,14 @@
           "status"
         ],
         "properties": {
+          "expectedVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "页面读取时的版本，兼容期内旧客户端可省略。"
+          },
           "status": {
             "type": "string",
             "description": "目标状态：issued / paid / void。"
@@ -18608,6 +20772,432 @@
           }
         }
       },
+      "DeviceAction": {
+        "type": "object",
+        "description": "指令请求。参数仅允许绝对值、预置键或已登记的版本编号。",
+        "required": [
+          "request_id",
+          "kind",
+          "argument"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "操作幂等键。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "动作名称。"
+          },
+          "argument": {
+            "type": "string",
+            "description": "目标参数。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeviceConsole": {
+        "type": "object",
+        "description": "控制台快照，最近 20 条任务及授权版本清单。",
+        "required": [
+          "health",
+          "jobs",
+          "releases"
+        ],
+        "properties": {
+          "health": {
+            "$ref": "#/components/schemas/DeviceHealth",
+            "description": "硬件状态。"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceJob"
+            },
+            "description": "任务。"
+          },
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceRelease"
+            },
+            "description": "版本。"
+          }
+        }
+      },
+      "DeviceDelivery": {
+        "type": "object",
+        "description": "下发指令。设备只应在本地再次核对能力后执行。",
+        "required": [
+          "id",
+          "kind",
+          "argument"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "任务编号。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "操作。"
+          },
+          "argument": {
+            "type": "string",
+            "description": "参数。"
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "升级版本。"
+          },
+          "digest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "升级摘要。"
+          }
+        }
+      },
+      "DeviceHealth": {
+        "type": "object",
+        "description": "硬件身份与最近一次设备心跳。",
+        "required": [
+          "online",
+          "capabilities"
+        ],
+        "properties": {
+          "online": {
+            "type": "boolean",
+            "description": "最近 180 秒内是否收到有效心跳。"
+          },
+          "heartbeat_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "服务端接收时间，空值表示从未同步。"
+          },
+          "battery": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "电量百分比。"
+          },
+          "rssi": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Wi-Fi dBm。"
+          },
+          "board": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "板型。"
+          },
+          "firmware": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前版本。"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "本次同步声明的可用动作。"
+          }
+        }
+      },
+      "DeviceJob": {
+        "type": "object",
+        "description": "设备任务与状态。",
+        "required": [
+          "id",
+          "kind",
+          "argument",
+          "voice",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "任务编号。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "动作。"
+          },
+          "argument": {
+            "type": "string",
+            "description": "目标值。"
+          },
+          "voice": {
+            "type": "boolean",
+            "description": "语音申请标志。"
+          },
+          "status": {
+            "type": "string",
+            "description": "服务端状态，已下发超时为 unknown。"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间。"
+          },
+          "result": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "回执结果。"
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "升级目标版本。"
+          }
+        }
+      },
+      "DeviceList": {
+        "type": "object",
+        "description": "固定大小的分页结果。",
+        "required": [
+          "items",
+          "has_next"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceView"
+            },
+            "description": "本页记录。"
+          },
+          "has_next": {
+            "type": "boolean",
+            "description": "是否还有下一页。"
+          }
+        }
+      },
+      "DevicePulse": {
+        "type": "object",
+        "description": "一次同步，可携带上一任务回执或一条待审批的语音申请。",
+        "required": [
+          "board",
+          "firmware",
+          "capabilities"
+        ],
+        "properties": {
+          "board": {
+            "type": "string",
+            "description": "固件编译时板型。"
+          },
+          "firmware": {
+            "type": "string",
+            "description": "实际运行的版本。"
+          },
+          "battery": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "当前电量百分比，无检测电路时省略。"
+          },
+          "rssi": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Wi-Fi 信号强度 dBm。"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "已安装且可用的动作键。"
+          },
+          "receipt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeviceReceipt",
+                "description": "已领取任务的执行结果。"
+              }
+            ]
+          },
+          "voice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeviceAction",
+                "description": "本地语音请求，必须再经操作员批准。"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeviceReceipt": {
+        "type": "object",
+        "description": "按任务编号回传，重复回执须与首次结果相同。",
+        "required": [
+          "id",
+          "success"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "对应任务。"
+          },
+          "success": {
+            "type": "boolean",
+            "description": "是否成功。"
+          },
+          "result": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "传感器数值或设备结果键。"
+          }
+        }
+      },
+      "DeviceRelease": {
+        "type": "object",
+        "description": "已登记的不可变固件。",
+        "required": [
+          "id",
+          "board",
+          "target",
+          "digest"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "版本记录编号。"
+          },
+          "board": {
+            "type": "string",
+            "description": "板型。"
+          },
+          "target": {
+            "type": "string",
+            "description": "版本。"
+          },
+          "digest": {
+            "type": "string",
+            "description": "制品摘要。"
+          }
+        }
+      },
+      "DeviceView": {
+        "type": "object",
+        "description": "设备当前快照与本轮告警。",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "metric",
+          "unit",
+          "upper_limit"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "设备 ID。"
+          },
+          "code": {
+            "type": "string",
+            "description": "设备编码，1～40 个字母、数字、点、横线或下划线。"
+          },
+          "name": {
+            "type": "string",
+            "description": "设备名称，最多 80 字。"
+          },
+          "metric": {
+            "type": "string",
+            "description": "指标名，最多 40 字。"
+          },
+          "unit": {
+            "type": "string",
+            "description": "单位，最多 16 字。"
+          },
+          "upper_limit": {
+            "type": "number",
+            "format": "double",
+            "description": "固定告警上限，绝对值不超过一万亿。"
+          },
+          "last_value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "最新读数，未录入为空。"
+          },
+          "last_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "最近录入时间。"
+          },
+          "alarm_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "活动告警 ID。"
+          },
+          "raised_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "本轮首次超限时间。"
+          },
+          "ack_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "本轮首次确认时间。"
+          }
+        }
+      },
       "DictItemVo": {
         "type": "object",
         "description": "字典项视图对象。",
@@ -18685,6 +21275,79 @@
           }
         }
       },
+      "DirectHistory": {
+        "type": "object",
+        "description": "固定大小的分页结果。",
+        "required": [
+          "items",
+          "has_next"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectMessage"
+            },
+            "description": "本页记录。"
+          },
+          "has_next": {
+            "type": "boolean",
+            "description": "是否还有下一页。"
+          }
+        }
+      },
+      "DirectMessage": {
+        "type": "object",
+        "description": "单聊消息，按服务端序号排序。",
+        "required": [
+          "id",
+          "seq",
+          "mine",
+          "body",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "消息 ID。"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "服务端序号，作为翻页游标。"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "是否本人所发。"
+          },
+          "body": {
+            "type": "string",
+            "description": "纯文本正文，已撤回则为空。"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "服务端发送时间。"
+          },
+          "read_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "接收方首次确认时间。"
+          },
+          "recalled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "首次撤回时间。"
+          }
+        }
+      },
       "EnrollConfirmRequest": {
         "type": "object",
         "description": "enrollment 确认请求。",
@@ -18757,6 +21420,8 @@
           "id",
           "kind",
           "status",
+          "attempts",
+          "truncated",
           "createdAt"
         ],
         "properties": {
@@ -18794,6 +21459,15 @@
             ],
             "format": "int64",
             "description": "行数。"
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "已认领次数。"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "内置导出是否因超过上限而截断。"
           },
           "error": {
             "type": [
@@ -18855,6 +21529,30 @@
             "description": "上传时间。"
           }
         }
+      },
+      "FirmwareManifest": {
+        "type": "object",
+        "description": "版本制品清单，不接收任意下载地址。",
+        "required": [
+          "board",
+          "target",
+          "digest"
+        ],
+        "properties": {
+          "board": {
+            "type": "string",
+            "description": "板型。"
+          },
+          "target": {
+            "type": "string",
+            "description": "目标版本。"
+          },
+          "digest": {
+            "type": "string",
+            "description": "已签名固件摘要，64 位小写十六进制。"
+          }
+        },
+        "additionalProperties": false
       },
       "FlowStepInput": {
         "type": "object",
@@ -19042,6 +21740,81 @@
               "format": "uuid"
             },
             "description": "目标 id 列表（全量覆盖语义）。"
+          },
+          "expectedIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "编辑前完整绑定集合；传空数组表示原本没有绑定，省略兼容旧客户端。"
+          }
+        }
+      },
+      "ImPeer": {
+        "type": "object",
+        "description": "本人联系人或会话，不返回其他人的联系方式。",
+        "required": [
+          "id",
+          "name",
+          "username",
+          "active",
+          "unread"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "对方用户 ID。"
+          },
+          "name": {
+            "type": "string",
+            "description": "显示名。"
+          },
+          "username": {
+            "type": "string",
+            "description": "登录名，用于区分重名账号。"
+          },
+          "active": {
+            "type": "boolean",
+            "description": "对方账号是否正常。"
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64",
+            "description": "对方发给本人的未读条数。"
+          },
+          "last_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "最近一条消息时间。"
+          }
+        }
+      },
+      "ImPeers": {
+        "type": "object",
+        "description": "固定大小的分页结果。",
+        "required": [
+          "items",
+          "has_next"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImPeer"
+            },
+            "description": "本页记录。"
+          },
+          "has_next": {
+            "type": "boolean",
+            "description": "是否还有下一页。"
           }
         }
       },
@@ -19105,6 +21878,54 @@
               "type": "string"
             },
             "description": "错误明细（最多 50 条）。"
+          }
+        }
+      },
+      "JobRunVo": {
+        "type": "object",
+        "description": "任务调度水位（同一周期重试以最后一次执行为准），不包含原始错误详情或存储路径。",
+        "required": [
+          "jobKey",
+          "periodKey",
+          "status",
+          "startedAt",
+          "elapsedMs",
+          "stale"
+        ],
+        "properties": {
+          "jobKey": {
+            "type": "string",
+            "description": "任务标识。"
+          },
+          "periodKey": {
+            "type": "string",
+            "description": "UTC 周期，日或月。"
+          },
+          "status": {
+            "type": "string",
+            "description": "running、succeeded 或 failed。"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "本次尝试开始时间。"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "完成时间，运行时为空。"
+          },
+          "elapsedMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "仅返回执行时长，毫秒。"
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "是否超过正常执行或调度间隔。"
           }
         }
       },
@@ -19339,6 +22160,23 @@
           "authorizationUrl": {
             "type": "string",
             "description": "授权 URL（前端整页跳转）。"
+          }
+        }
+      },
+      "MarkDirectRead": {
+        "type": "object",
+        "description": "只标记实际展示的消息。",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "本页收到的消息 ID，1～30 条。"
           }
         }
       },
@@ -19901,6 +22739,7 @@
           "section",
           "status",
           "items",
+          "runs",
           "routes"
         ],
         "properties": {
@@ -19918,6 +22757,13 @@
               "$ref": "#/components/schemas/OpsKvItem"
             },
             "description": "诊断键值明细列表。"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobRunVo"
+            },
+            "description": "平台任务中心的最近执行水位，其他模块及非平台身份始终为空。"
           },
           "routes": {
             "type": "array",
@@ -19960,7 +22806,7 @@
               "boolean",
               "null"
             ],
-            "description": "是否请求立即刷新后台探针（默认 false，直接读后台异步探针内存快照，0 数据库开销）。"
+            "description": "是否请求立即刷新后台探针（默认 false；租户任务状态始终单独限时检查）。"
           }
         }
       },
@@ -20333,6 +23179,7 @@
           "id",
           "name",
           "version",
+          "dependsOn",
           "order"
         ],
         "properties": {
@@ -20347,6 +23194,21 @@
           "version": {
             "type": "string",
             "description": "插件版本号。"
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "当前版本声明的依赖标识。"
+          },
+          "bundledMigration": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "当前二进制包含的最高正向迁移版本，不代表对线上库的实际查询。"
           },
           "order": {
             "type": "integer",
@@ -20485,7 +23347,7 @@
           },
           "status": {
             "type": "string",
-            "description": "状态：`healthy` / `degraded` / `unhealthy`。"
+            "description": "状态：`healthy` / `degraded` / `unhealthy` / `unknown`。"
           },
           "latencyMs": {
             "type": "number",
@@ -20560,6 +23422,45 @@
           }
         }
       },
+      "ReadingView": {
+        "type": "object",
+        "description": "历史读数。",
+        "required": [
+          "id",
+          "value",
+          "event",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "读数 ID。"
+          },
+          "value": {
+            "type": "number",
+            "format": "double",
+            "description": "实测值。"
+          },
+          "event": {
+            "type": "string",
+            "description": "raised 首次超限、high 持续超限、normal 正常、cleared 恢复。"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "录入时间。"
+          },
+          "ack_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "该读数触发告警的确认时间。"
+          }
+        }
+      },
       "ReconciliationRow": {
         "type": "object",
         "description": "账单对账行。",
@@ -20567,6 +23468,7 @@
           "tenantId",
           "tenantCode",
           "tenantName",
+          "currency",
           "billCount",
           "totalCents",
           "paidCents",
@@ -20587,6 +23489,10 @@
           "tenantName": {
             "type": "string",
             "description": "租户名称。"
+          },
+          "currency": {
+            "type": "string",
+            "description": "币种；同租户不同币种分别列示。"
           },
           "billCount": {
             "type": "integer",
@@ -20617,6 +23523,60 @@
             "type": "integer",
             "format": "int64",
             "description": "未收（分）。"
+          }
+        }
+      },
+      "RecordReading": {
+        "type": "object",
+        "description": "录入单条测量值。",
+        "required": [
+          "request_id",
+          "value"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "客户端生成，重试须沿用。"
+          },
+          "value": {
+            "type": "number",
+            "format": "double",
+            "description": "读数，绝对值不超过一万亿。"
+          }
+        }
+      },
+      "RegisterDevice": {
+        "type": "object",
+        "description": "登记单指标监测设备。",
+        "required": [
+          "code",
+          "name",
+          "metric",
+          "unit",
+          "upper_limit"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "设备编码，1～40 个字母、数字、点、横线或下划线。"
+          },
+          "name": {
+            "type": "string",
+            "description": "设备名称，最多 80 字。"
+          },
+          "metric": {
+            "type": "string",
+            "description": "指标名，最多 40 字。"
+          },
+          "unit": {
+            "type": "string",
+            "description": "单位，最多 16 字。"
+          },
+          "upper_limit": {
+            "type": "number",
+            "format": "double",
+            "description": "固定告警上限，绝对值不超过一万亿。"
           }
         }
       },
@@ -20823,6 +23783,17 @@
               "format": "uuid"
             },
             "description": "部门 id 列表（全量覆盖）。"
+          },
+          "expectedIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "编辑前完整绑定集合；传空数组表示原本没有绑定，省略兼容旧客户端。"
           }
         }
       },
@@ -21255,6 +24226,25 @@
             "type": "string",
             "format": "date-time",
             "description": "时间。"
+          }
+        }
+      },
+      "SendDirect": {
+        "type": "object",
+        "description": "文本消息请求。",
+        "required": [
+          "client_id",
+          "body"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "客户端一次发送的唯一标识，重试不变。"
+          },
+          "body": {
+            "type": "string",
+            "description": "文本正文，去除首尾空白后 1～2000 字。"
           }
         }
       },
@@ -21947,6 +24937,9 @@
           "tenantName",
           "billMonth",
           "currency",
+          "usageSource",
+          "version",
+          "monthDays",
           "avgUsers",
           "avgStorageBytes",
           "userAmountCents",
@@ -21983,6 +24976,28 @@
           "currency": {
             "type": "string",
             "description": "币种。"
+          },
+          "usageSource": {
+            "type": "string",
+            "description": "本次生成用量依据：snapshot 月内快照、live 实时估算、legacy 历史未标记。"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "确认时提交的版本。"
+          },
+          "snapshotDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "生成时有快照的天数，历史账单可能未知。"
+          },
+          "monthDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "账期自然日数。"
           },
           "avgUsers": {
             "type": "number",
@@ -22031,6 +25046,7 @@
         "required": [
           "month",
           "currency",
+          "usageSource",
           "avgUsers",
           "avgStorageBytes",
           "userAmountCents",
@@ -22045,6 +25061,10 @@
           "currency": {
             "type": "string",
             "description": "币种。"
+          },
+          "usageSource": {
+            "type": "string",
+            "description": "实时估算 live 或月内快照 snapshot；价格为当前租户报价。"
           },
           "avgUsers": {
             "type": "number",
@@ -23329,6 +26349,17 @@
               "format": "uuid"
             },
             "description": "岗位 id 列表（全量覆盖）。"
+          },
+          "expectedIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "编辑前完整绑定集合；传空数组表示原本没有绑定，省略兼容旧客户端。"
           }
         }
       },

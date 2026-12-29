@@ -101,6 +101,27 @@ pub(crate) fn spawn_periodic<F, Fut>(
 
 /// 启动全部后台周期任务（会话清理、审计告警与分区维护、租户计费与清理）。
 pub fn spawn(state: AppState, config: &Config) {
+    crate::exports_runner::spawn(&state);
+    // 启动后的维护改为周期执行，避免全租户扫描阻塞 HTTP 监听。
+    let maintenance = state.clone();
+    spawn_periodic(
+        &state,
+        "export_cleanup",
+        Duration::from_secs(900),
+        0x7A63_000C,
+        move |_| {
+            let state = maintenance.clone();
+            async move {
+                crate::jobs_schedule::tracked(
+                    &state.db,
+                    "export_cleanup",
+                    crate::jobs_schedule::today(),
+                    crate::exports_maintenance::tracked_cleanup(&state),
+                )
+                .await;
+            }
+        },
+    );
     // 会话清理：600 秒一轮（无需选主，幂等删除）。
     {
         let s = state.clone();
@@ -137,21 +158,22 @@ pub fn spawn(state: AppState, config: &Config) {
         Duration::from_secs(300),
         LOCK_AUDIT_ALERT,
         |pool| async move {
-            match crate::audit::detect_alerts(&pool).await {
-                Ok(n) if n > 0 => tracing::warn!(alerts = n, "检测到审计异常"),
-                Ok(_) => {}
-                Err(e) => tracing::warn!(error = %e, "审计告警扫描失败"),
-            }
-            match crate::audit::notify_pending(&pool).await {
-                Ok(n) if n > 0 => tracing::info!(notified = n, "审计告警已推送"),
-                Ok(_) => {}
-                Err(e) => tracing::warn!(error = %e, "审计告警推送失败"),
-            }
-            match crate::audit::dispatch_subscriptions(&pool).await {
-                Ok(n) if n > 0 => tracing::info!(sent = n, "订阅告警已推送"),
-                Ok(_) => {}
-                Err(e) => tracing::warn!(error = %e, "订阅告警推送失败"),
-            }
+            crate::jobs_schedule::tracked(
+                &pool,
+                "audit_alert",
+                crate::jobs_schedule::today(),
+                async {
+                    // 三项相互独立，一项失败不阻塞其余投递；运行结果统一反映失败。
+                    let scan = crate::audit::detect_alerts(&pool).await;
+                    let notify = crate::audit::notify_pending(&pool).await;
+                    let sent = crate::audit::dispatch_subscriptions(&pool).await;
+                    Ok(format!(
+                        "detected={}, notified={}, sent={}",
+                        scan?, notify?, sent?
+                    ))
+                },
+            )
+            .await;
         },
     );
 
@@ -200,11 +222,19 @@ pub fn spawn(state: AppState, config: &Config) {
             move |pool| {
                 let storage = storage.clone();
                 async move {
-                    match crate::storage_gc::run_due(&pool, &*storage).await {
-                        Ok(0) => {}
-                        Ok(n) => tracing::info!(removed = n, "存储回收完成"),
-                        Err(e) => tracing::warn!(error = %e, "存储回收失败"),
-                    }
+                    crate::jobs_schedule::tracked(
+                        &pool,
+                        "storage_gc",
+                        crate::jobs_schedule::today(),
+                        async {
+                            let removed = crate::storage_gc::run_due(&pool, &*storage).await?;
+                            if removed > 0 {
+                                tracing::info!(removed, "存储回收完成");
+                            }
+                            Ok(format!("removed={removed}"))
+                        },
+                    )
+                    .await;
                 }
             },
         );

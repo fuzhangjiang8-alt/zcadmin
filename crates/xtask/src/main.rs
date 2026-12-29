@@ -112,6 +112,9 @@ fn doctor() -> Result<(), String> {
         _ => println!("  cargo-deny: 未安装（`cargo xtask verify` 第 8 步需要；可用 `cargo install cargo-deny --locked` 安装）"),
     }
 
+    // 镜像与两个后端 CI 任务必须使用同一工具链。
+    verify::run("node", &["scripts/check-toolchain.mjs"])?;
+
     // 2. 配置文件
     let cfg = workspace_root().join("config/default.toml");
     if cfg.exists() {

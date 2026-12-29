@@ -2,10 +2,11 @@
   <div class="page">
     <a-card :bordered="false">
       <template #title>
-        <a-space>
-          <a-button type="link" size="small" @click="router.back()">{{ t('crm.back') }}</a-button>
-          <span>{{ contract?.contractNo ?? t('crm.contractDetail') }}</span>
-        </a-space>
+        <span>{{ contract?.contractNo ?? t('crm.contractDetail') }}</span>
+      </template>
+
+      <template #extra>
+        <a-button @click="router.back()">{{ t('common.back') }}</a-button>
       </template>
 
       <a-spin :spinning="loading">

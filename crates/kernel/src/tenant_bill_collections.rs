@@ -46,6 +46,8 @@ pub struct BillCollectionVo {
     pub promised_amount_cents: Option<i64>,
     /// 承诺还款日期。
     pub promised_date: Option<chrono::NaiveDate>,
+    /// 承诺结束原因，空值表示尚未关闭或没有承诺。
+    pub resolution: Option<String>,
     /// 创建时间。
     pub created_at: DateTime<Utc>,
 }
@@ -79,7 +81,7 @@ async fn list_bill_collections(
     require_platform(&user)?;
     require_perm(&user, crate::perms::TENANT_LIST)?;
     let rows: Vec<BillCollectionVo> = sqlx::query_as(
-        "SELECT id, bill_id, note, promised_amount_cents, promised_date, created_at
+        "SELECT id, bill_id, note, promised_amount_cents, promised_date, resolution, created_at
          FROM sys.sys_tenant_bill_collection WHERE bill_id = $1 ORDER BY created_at DESC",
     )
     .bind(id)
@@ -109,25 +111,36 @@ async fn create_bill_collection(
     if req.note.trim().is_empty() {
         return Err(AppError::Validation("催收备注不能为空".into()));
     }
-    let bill: Option<(String, Uuid)> =
-        sqlx::query_as("SELECT status, tenant_id FROM sys.sys_tenant_bill WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let Some((status, tenant_id)) = bill else {
+    let bill: Option<(String, Uuid, i64)> = sqlx::query_as(
+        "SELECT status, tenant_id, total_cents FROM sys.sys_tenant_bill WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((status, tenant_id, total)) = bill else {
         return Err(AppError::NotFound);
     };
-    if status != "issued" && status != "paid" {
+    if status != "issued" || crate::tenant_bill_repository::net(&mut tx, id).await? >= total {
         return Err(AppError::Validation("当前账单状态不可催收".into()));
     }
     if req.promised_amount_cents.unwrap_or(0) < 0 {
         return Err(AppError::Validation("承诺金额不能为负".into()));
     }
+    if req.promised_date.is_some() {
+        // 一张账单同时只有最近一次承诺有效；纯备注不覆盖承诺。
+        sqlx::query(
+            "UPDATE sys.sys_tenant_bill_collection SET resolution='superseded'
+         WHERE bill_id=$1 AND promised_date IS NOT NULL AND resolution IS NULL",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
     let vo: BillCollectionVo = sqlx::query_as(
         "INSERT INTO sys.sys_tenant_bill_collection
              (id, bill_id, tenant_id, note, promised_amount_cents, promised_date, created_by)
          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6)
-         RETURNING id, bill_id, note, promised_amount_cents, promised_date, created_at",
+         RETURNING id, bill_id, note, promised_amount_cents, promised_date, resolution, created_at",
     )
     .bind(id)
     .bind(tenant_id)
@@ -177,39 +190,7 @@ pub async fn scan_collection_reminders(pool: &sqlx::PgPool, days: i64) -> anyhow
             .execute(&mut *tx)
             .await?;
 
-        let rows: Vec<(Uuid, Uuid, Option<i64>)> = sqlx::query_as(
-            "SELECT id, tenant_id, promised_amount_cents
-             FROM sys.sys_tenant_bill_collection
-             WHERE tenant_id = $2
-               AND promised_date IS NOT NULL
-               AND promised_date <= current_date + make_interval(days => $1::int)
-               AND (reminded_at IS NULL OR reminded_at < now() - interval '7 days')",
-        )
-        .bind(days as i32)
-        .bind(tenant)
-        .fetch_all(&mut *tx)
-        .await?;
-
-        for (id, tenant_id, promised) in rows {
-            crate::audit::record_alert(
-                pool,
-                tenant_id,
-                "system.tenant.bill.collection_due",
-                promised.unwrap_or(0),
-                days.min(i32::MAX as i64) as i32,
-            )
-            .await?;
-            sqlx::query(
-                "UPDATE sys.sys_tenant_bill_collection
-                 SET reminded_at = now()
-                 WHERE id = $1 AND tenant_id = $2",
-            )
-            .bind(id)
-            .bind(tenant)
-            .execute(&mut *tx)
-            .await?;
-            scanned += 1;
-        }
+        scanned += crate::tenant_bill_alerts::collect(&mut tx, tenant, days as i32).await?;
         tx.commit().await?;
     }
     Ok(scanned)

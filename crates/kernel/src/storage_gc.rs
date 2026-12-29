@@ -43,9 +43,10 @@ pub async fn run_due(
     pool: &PgPool,
     storage: &dyn crate::storage::StorageBackend,
 ) -> anyhow::Result<usize> {
+    // 跳过发布事务正在撤销的暂存项，防止按未提交前的旧快照删除已发布文件。
     let rows: Vec<(Uuid, String, bool, i32)> = sqlx::query_as(
         "SELECT id, storage_key, is_prefix, attempts FROM sys.sys_storage_gc \
-         WHERE next_attempt_at <= now() AND attempts < 10 ORDER BY next_attempt_at LIMIT 100",
+         WHERE next_attempt_at <= now() AND attempts < 10 ORDER BY next_attempt_at LIMIT 100 FOR UPDATE SKIP LOCKED",
     )
     .fetch_all(pool)
     .await?;

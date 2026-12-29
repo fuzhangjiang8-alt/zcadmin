@@ -10,6 +10,12 @@
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 
+// 本地启动测试脚本可用 VITE_API_TARGET 指向非默认后端端口；未设置时保持 127.0.0.1:8080。
+// 不引入 Node 类型依赖，避免为配置读取环境变量新增 devDependency。
+const backendTarget =
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.VITE_API_TARGET
+  || 'http://127.0.0.1:8080';
+
 export default defineConfig({
   plugins: [vue()],
 
@@ -18,12 +24,20 @@ export default defineConfig({
     proxy: {
       // 所有 /api 请求转发到 Rust 后端
       '/api': {
-        target: 'http://127.0.0.1:8080',
+        target: backendTarget,
         changeOrigin: false,
+        // 仅代理自身连接出错时返回网关状态，不覆盖后端真实的业务响应。
+        configure(proxy) {
+          proxy.on('error', (_error, _request, response) => {
+            if (response && 'writeHead' in response && !response.headersSent && !response.writableEnded) {
+              response.writeHead(502, { 'Content-Type': 'text/plain' }).end();
+            }
+          });
+        },
       },
       // 健康检查也代理，便于本地排查
-      '/healthz': 'http://127.0.0.1:8080',
-      '/readyz': 'http://127.0.0.1:8080',
+      '/healthz': backendTarget,
+      '/readyz': backendTarget,
     },
   },
 
@@ -31,16 +45,15 @@ export default defineConfig({
     // 生产构建输出目录；后续会由 rust-embed 内嵌进单二进制
     outDir: 'dist',
     sourcemap: false,
-    // antd 核心与 icons-vue 分别独立缓存（icons 约百 KB，且极少随页面变化）。
+    // 日期、时间轴等随实际入口拆分，全量指定 antd 会把低频组件拉回首屏。
     // 保留合理告警阈值（1100KB），避免真正出现异常膨胀时被掩盖。
     chunkSizeWarningLimit: 1100,
     rollupOptions: {
       output: {
-        // 第三方库单独成块：它们很少变化，可以被浏览器长期缓存。
+        // Vue 与图标库单独缓存。
         // 业务代码改动时不需要重新下载组件库或图标包。
         manualChunks: {
           vue: ['vue', 'vue-router', 'vue-i18n', '@tanstack/vue-query'],
-          antd: ['ant-design-vue'],
           icons: ['@ant-design/icons-vue'],
         },
       },

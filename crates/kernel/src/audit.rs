@@ -15,6 +15,9 @@
 //! 真正的强一致审计应走 outbox 与业务同事务（见 `docs/01-后端架构.md` 第 13 节），
 //! 当前实现是 M1 的简化版。
 
+mod origin;
+pub use origin::RequestOrigin;
+
 use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;

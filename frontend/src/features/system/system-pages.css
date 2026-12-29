@@ -1,13 +1,13 @@
 /* 仅作用于系统管理内容区。窄屏让内容自然滚动，不让分页和固定操作列挤占整张表。 */
-.system-page .page-card-head { align-items: center; gap: 12px; }
-.system-page .page-card-text { flex: 1 1 auto; }
-.system-page .page-card-title { font-size: 18px; letter-spacing: .01em; }
-.system-page .page-card-actions { flex: 0 1 auto; min-width: 0; }
-.system-page .page-card-filters { background: #fafbfd; border-bottom: 1px solid var(--ad-border); }
-.system-page .page-card-filters .ant-input-search { max-width: 100%; }
-.system-page .page-card-body { padding-top: 10px; }
-.system-page .page-card-body > .ant-alert { flex: none; margin-bottom: 10px; }
-.system-page .ant-table-wrapper .ant-table-thead > tr > th { font-size: 13px; }
+.content-inner.system-page .page-card-head { align-items: center; gap: 14px; padding: 19px 22px; flex-wrap: wrap; }
+.content-inner.system-page .page-card-text { flex: 1 1 215px; }
+.content-inner.system-page .page-card-title { font-size: 20px; letter-spacing: -.015em; }
+.content-inner.system-page .page-card-actions { flex: 0 1 auto; min-width: 0; }
+.content-inner.system-page .page-card-filters { background: #fafbfe; border-bottom: 1px solid var(--ad-border); gap: 10px; padding: 13px 22px; }
+.content-inner.system-page .page-card-filters .ant-input-search { max-width: 100%; }
+.content-inner.system-page .page-card-body { padding: 14px 22px 18px; }
+.content-inner.system-page .page-card-body > .ant-alert { flex: none; margin-bottom: 10px; }
+.system-page .ant-table-wrapper .ant-table-thead > tr > th { font-size: 13px; background: #f3f6fb !important; color: #43516b; }
 .system-page .ant-table-wrapper .ant-table-tbody > tr > td { font-variant-numeric: tabular-nums; }
 .system-page .ant-table-wrapper .ant-table-pagination { align-items: center; margin-bottom: 0; }
 .system-page .ant-table-wrapper .ant-pagination-total-text { margin-right: auto; color: var(--ad-color-text-secondary); }
@@ -15,17 +15,31 @@
 .system-page .ant-table-wrapper .ant-table-small .ant-table-cell { padding-block: 5px; }
 @media (max-width: 768px), (max-height: 540px) {
   .content-inner.system-page:has(.page-card) { height: auto; min-height: 100%; }
-  .system-page .page-card-body > .ant-table-wrapper .ant-table-content { max-height: 70dvh; }
-  .system-page .page-card-body > .ant-table-wrapper .ant-table-pagination { flex-wrap: wrap; row-gap: 6px; }
-  .system-page .page-card-actions { justify-content: flex-start; }
+  .content-inner.system-page .page-card-body > .ant-table-wrapper .ant-table-content { max-height: 70dvh; }
+  .content-inner.system-page .page-card-body > .ant-table-wrapper .ant-table-pagination { flex-wrap: wrap; row-gap: 6px; }
+  .content-inner.system-page .page-card-actions { justify-content: flex-start; }
 }
 @media (max-width: 768px) {
-  .system-page .page-card-head { align-items: stretch; }
-  .system-page .page-card-filters .ant-picker { max-width: 100%; }
-  .system-page .page-card-actions > .ant-btn { padding-inline: 9px; }
-  .system-page .page-card-filters .ant-input-search { width: 100% !important; }
-  .system-page .page-card-desc { font-size: 12px; }
+  .content-inner.system-page .page-card-head { align-items: stretch; padding: 14px; gap: 10px; flex-wrap: nowrap; }
+  .content-inner.system-page .page-card-title { font-size: 18px; }
+  .content-inner.system-page .page-card-text { flex: auto; }
+  .content-inner.system-page .page-card-actions { flex: none; }
+  .content-inner.system-page .page-card-body { padding: 8px 12px 12px; }
+  .content-inner.system-page .page-card-filters { padding: 6px 14px; gap: 6px; }
+  /* 收起时仍显示计数、清除、重试和设置，避免错误或生效中的筛选不可见。 */
+  .content-inner.system-page .page-card-filters:has(.tools.folded) > :not(.tools, .failure) { display: none; }
+  .content-inner.system-page .page-card-filters .tools { order: -1; }
+  .content-inner.system-page .page-card-filters:has(.tools:not(.folded)) { padding-bottom: 12px; }
+  .content-inner.system-page .page-card-filters .ant-picker { max-width: 100%; }
+  .content-inner.system-page .page-card-actions > .ant-btn { padding-inline: 9px; }
+  .content-inner.system-page .page-card-filters .ant-input-search { width: 100% !important; }
+  .content-inner.system-page .page-card-desc { font-size: 12px; }
   .system-page .ant-table-cell-fix-right { position: static !important; }
   .system-page .ant-table-cell-fix-right-first::after { display: none; }
   .system-page .ant-table-wrapper .ant-pagination-total-text { display: none; }
 }
+
+.content-inner.system-page .page-card-actions > .ant-btn-primary { font-weight: 500; box-shadow: 0 2px 4px #4f46e51f; }
+.system-page .ant-table-container .ant-table-cell { border-color: #edf0f6; }
+.system-page .ant-table-tbody > tr:is(:hover, :focus-within) > td { background: #f3f6ff !important; }
+.system-page .ant-pagination-item-active { background: var(--ad-color-primary-soft); }

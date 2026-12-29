@@ -79,7 +79,7 @@
       </a-form>
     </a-modal>
 
-    <a-drawer v-model:open="detailOpen" :title="t('audit.auditDetail')" width="520">
+    <a-drawer v-model:open="detailOpen" :title="t('audit.auditDetail')" width="min(520px, 100vw)">
       <template v-if="currentLog">
         <a-descriptions :column="1" bordered size="small">
           <a-descriptions-item :label="t('audit.dAction')">{{ currentLog.action }}</a-descriptions-item>
@@ -87,7 +87,10 @@
             {{ currentLog.resourceType }} / {{ currentLog.resourceId ?? '—' }}
           </a-descriptions-item>
           <a-descriptions-item :label="t('audit.dResult')">{{ currentLog.result }}</a-descriptions-item>
-          <a-descriptions-item :label="t('audit.dTime')">{{ formatDateTime(currentLog.createdAt) }}</a-descriptions-item>
+          <a-descriptions-item :label="t('audit.dTime')">{{ formatDateTime(currentLog.createdAt) }} UTC</a-descriptions-item>
+          <a-descriptions-item :label="t('origin.actor')">{{ currentLog.userId ?? '—' }}</a-descriptions-item>
+          <a-descriptions-item :label="t('origin.request')">{{ t('origin.' + operationSource(currentLog.detail)) }}</a-descriptions-item>
+          <a-descriptions-item :label="t('origin.title')"><SessionOrigin :ua="currentLog.userAgent" :detail="currentLog.detail" /></a-descriptions-item>
         </a-descriptions>
         <div class="json-title">{{ t('audit.changeContent') }}</div>
         <pre class="json">{{ prettyDetail }}</pre>
@@ -97,6 +100,8 @@
 </template>
 
 <script setup lang="ts">
+import { operationSource } from '../utils/user-agent';
+import SessionOrigin from '../components/SessionOrigin.vue';
 // =============================================================================
 // 审计日志页
 //

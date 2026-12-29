@@ -56,10 +56,11 @@ defineProps<{
 const emit = defineEmits<{ drill: [section: string] }>();
 const { t } = useI18n();
 
+/** 探针未获有效样本时与已确认故障分开展示。 */
 function statusLabel(status: string): string {
   if (status === 'healthy') return t('ops.healthy');
   if (status === 'degraded') return t('ops.degraded');
-  return t('ops.unhealthy');
+  return status === 'unhealthy' ? t('ops.unhealthy') : t('ops.unknown');
 }
 </script>
 
@@ -87,6 +88,7 @@ function statusLabel(status: string): string {
   width: 3px;
   background: var(--tone, #22c55e);
 }
+.probe-card.is-unknown { --tone: #94a3b8; }
 .probe-card.is-healthy { --tone: #22c55e; }
 .probe-card.is-degraded { --tone: #f59e0b; }
 .probe-card.is-unhealthy { --tone: #ef4444; }

@@ -38,6 +38,14 @@ pub struct AlertVo {
     pub window_start: DateTime<Utc>,
     /// 窗口结束。
     pub window_end: DateTime<Utc>,
+    /// 触发提醒的账单。
+    pub bill_id: Option<Uuid>,
+    /// 催收承诺标识。
+    pub collection_id: Option<Uuid>,
+    /// 提醒金额，单位分。
+    pub amount_cents: Option<i64>,
+    /// 账单币种。
+    pub currency: Option<String>,
     /// 次数。
     pub count: i64,
     /// 阈值。
@@ -86,7 +94,7 @@ async fn list_audit_alerts(
 
     let rows: Vec<AlertVo> = sqlx::query_as(
         r#"
-        SELECT a.id, a.action, a.window_start, a.window_end, a.count, a.threshold,
+        SELECT a.id, a.bill_id, a.collection_id, a.amount_cents, a.currency, a.action, a.window_start, a.window_end, a.count, a.threshold,
                a.created_at, a.acknowledged_at, a.acknowledged_by, a.notify_failed_at,
                a.user_id, u.username
         FROM sys.sys_audit_alert a
@@ -176,7 +184,7 @@ pub(crate) async fn list_subscribed_alerts(
     let like_expr = crate::audit_subscriptions::like_expression("s");
     let rows: Vec<AlertVo> = sqlx::query_as(&format!(
         r#"
-        SELECT a.id, a.action, a.window_start, a.window_end, a.count, a.threshold,
+        SELECT a.id, a.bill_id, a.collection_id, a.amount_cents, a.currency, a.action, a.window_start, a.window_end, a.count, a.threshold,
                a.created_at, a.acknowledged_at, a.acknowledged_by, a.notify_failed_at,
                a.user_id, u.username
         FROM sys.sys_audit_alert a

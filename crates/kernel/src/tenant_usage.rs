@@ -46,15 +46,10 @@ pub async fn capture_usage(pool: &PgPool) -> anyhow::Result<u64> {
         .bind(tenant)
         .fetch_one(&mut *tx)
         .await?;
-        let files: i64 = sqlx::query_scalar(
-            "SELECT count(*)::bigint FROM sys.sys_file WHERE tenant_id = $1 AND deleted_at IS NULL",
-        )
-        .bind(tenant)
-        .fetch_one(&mut *tx)
-        .await?;
-        let storage: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(sum(size_bytes), 0)::bigint FROM sys.sys_file
-             WHERE tenant_id = $1 AND deleted_at IS NULL",
+        // 文件数和字节数共用一次扫描，避免并发上传时两个指标分属不同快照。
+        let (files, storage): (i64, i64) = sqlx::query_as(
+            "SELECT count(*),coalesce(sum(size_bytes),0)::bigint
+             FROM sys.sys_file WHERE tenant_id=$1 AND deleted_at IS NULL",
         )
         .bind(tenant)
         .fetch_one(&mut *tx)
@@ -165,89 +160,19 @@ fn is_spike(current: i64, previous: i64, min_delta: i64) -> bool {
         && current.saturating_mul(2) > previous.saturating_mul(3)
 }
 
-/// 生成指定月份账单（幂等，重复生成覆盖草稿）。
+/// 为在用租户生成指定月份（YYYY-MM）账单，返回实际新建或更新草稿的数量。
+/// 按租户提交；无快照时明确标注估算，重试不覆盖正式账单、历史估算或未记录原价的旧草稿。
+/// 月份非法或数据库失败时返回错误，已完成的租户可安全重跑。
 pub async fn generate_bills(pool: &PgPool, month: &str) -> anyhow::Result<u64> {
-    let bill_month = chrono::NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d")
-        .map_err(|_| anyhow::anyhow!("月份格式必须为 YYYY-MM"))?;
-    let tenants: Vec<(Uuid, String, i32, i32)> = sqlx::query_as(
-        "SELECT id, currency, price_per_user_month_cents, price_per_gb_month_cents
-         FROM sys.sys_tenant WHERE deleted_at IS NULL ORDER BY code",
-    )
-    .fetch_all(pool)
-    .await?;
+    let month = crate::tenant_bill_report::month(Some(month.to_owned()))?
+        .ok_or_else(|| anyhow::anyhow!("缺少账单月份"))?;
+    let tenants: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM sys.sys_tenant WHERE deleted_at IS NULL ORDER BY code")
+            .fetch_all(pool)
+            .await?;
     let mut generated = 0;
-    for (id, currency, price_user, price_gb) in tenants {
-        let mut tx = pool.begin().await?;
-        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-            .bind(id.to_string())
-            .execute(&mut *tx)
-            .await?;
-        let (avg_users, avg_storage, snaps): (f64, f64, i64) = sqlx::query_as(
-            "SELECT COALESCE(AVG(user_count), 0)::float8,
-                    COALESCE(AVG(storage_used), 0)::float8,
-                    count(*)::bigint
-             FROM sys.sys_tenant_usage_snapshot
-             WHERE tenant_id = $1
-               AND snapshot_date >= $2
-               AND snapshot_date < $2 + interval '1 month'",
-        )
-        .bind(id)
-        .bind(bill_month)
-        .fetch_one(&mut *tx)
-        .await?;
-        let (avg_users, avg_storage) = if snaps == 0 {
-            let users: i64 = sqlx::query_scalar(
-                "SELECT count(*)::bigint FROM sys.sys_user WHERE tenant_id = $1 AND deleted_at IS NULL",
-            )
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
-            let storage: i64 = sqlx::query_scalar(
-                "SELECT COALESCE(sum(size_bytes), 0)::bigint FROM sys.sys_file
-                 WHERE tenant_id = $1 AND deleted_at IS NULL",
-            )
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
-            (users as f64, storage as f64)
-        } else {
-            (avg_users, avg_storage)
-        };
-        // 保留事务到账单写入之后再提交：账单表已 FORCE RLS，
-        // 必须先有 app.tenant_id 上下文才能写入。
-        let storage_gb = avg_storage / 1024.0 / 1024.0 / 1024.0;
-        let user_amount = (avg_users * f64::from(price_user)).ceil() as i64;
-        let storage_amount = (storage_gb * f64::from(price_gb)).ceil() as i64;
-        let result = sqlx::query(
-            r#"
-            INSERT INTO sys.sys_tenant_bill
-                (id, tenant_id, bill_month, currency, avg_users, avg_storage_bytes,
-                 user_amount_cents, storage_amount_cents, total_cents, status)
-            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, 'draft')
-            ON CONFLICT (tenant_id, bill_month) DO UPDATE
-            SET currency = EXCLUDED.currency,
-                avg_users = EXCLUDED.avg_users,
-                avg_storage_bytes = EXCLUDED.avg_storage_bytes,
-                user_amount_cents = EXCLUDED.user_amount_cents,
-                storage_amount_cents = EXCLUDED.storage_amount_cents,
-                total_cents = EXCLUDED.total_cents,
-                updated_at = now()
-            WHERE sys_tenant_bill.status = 'draft'
-            "#,
-        )
-        .bind(id)
-        .bind(bill_month)
-        .bind(currency)
-        .bind(avg_users)
-        .bind(avg_storage as i64)
-        .bind(user_amount)
-        .bind(storage_amount)
-        .bind(user_amount + storage_amount)
-        .execute(&mut *tx)
-        .await?;
-        // 只有真正写入（新插入或仍是草稿）才计数；已出账/已收款的账单保持原值。
-        generated += result.rows_affected();
-        tx.commit().await?;
+    for id in tenants {
+        generated += crate::tenant_bill_usage::generate(pool, id, month).await?;
     }
     Ok(generated)
 }

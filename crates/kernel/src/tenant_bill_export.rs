@@ -13,6 +13,7 @@ use crate::state::AppState;
 use crate::system::{require_perm, require_platform};
 use crate::tenant::TenantTx;
 use crate::tenant_bill_export_types::{BillExportRow, PaymentExportRow};
+use crate::tenant_bill_report as report;
 use crate::tenant_bills::{ReconciliationRow, TenantBillQuery};
 
 /// 账单导出路由（挂在 `/api/system` 下）。
@@ -20,7 +21,7 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new().route("/tenants/bills/export.xlsx", get(export_tenant_bills_xlsx))
 }
 
-/// 导出对账 Excel（账单/流水/汇总三个 sheet）。
+/// 导出正式对账 Excel（账单/流水/汇总共最多 20000 行）；不同币种不可跨行合计。
 #[utoipa::path(
     get,
     path = "/api/system/tenants/bills/export.xlsx",
@@ -29,70 +30,45 @@ pub(crate) fn router() -> Router<AppState> {
     responses((status = 200, description = "Excel 文件"))
 )]
 async fn export_tenant_bills_xlsx(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     user: CurrentUser,
-    mut tx: TenantTx,
     Query(q): Query<TenantBillQuery>,
 ) -> Result<axum::response::Response, AppError> {
     use axum::response::IntoResponse;
     require_platform(&user)?;
     require_perm(&user, crate::perms::TENANT_LIST)?;
-    let month = q
-        .month
-        .filter(|m| m.len() == 7)
-        .and_then(|m| chrono::NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d").ok());
+    let month = report::month(q.month)?;
+    let mut tx = TenantTx::platform_snapshot(&state.db, &user).await?;
+    let mut remaining = report::MAX_ROWS;
     let bills: Vec<BillExportRow> = sqlx::query_as(
         "SELECT t.code, t.name, b.bill_month, b.currency, b.avg_users::float8,
                     b.avg_storage_bytes, b.user_amount_cents, b.storage_amount_cents,
-                    b.total_cents, b.status
+                    b.total_cents, b.status, b.usage_source
              FROM sys.sys_tenant_bill b JOIN sys.sys_tenant t ON t.id = b.tenant_id
-             WHERE ($1::date IS NULL OR b.bill_month = $1)
-             ORDER BY b.bill_month DESC, t.code",
+             WHERE b.status IN ('issued','paid') AND ($1::date IS NULL OR b.bill_month = $1)
+             ORDER BY b.bill_month DESC, t.code LIMIT $2",
     )
     .bind(month)
+    .bind(remaining + 1)
     .fetch_all(&mut *tx)
     .await?;
+    report::check_limit(bills.len())?;
+    remaining -= bills.len() as i64;
     let payments: Vec<PaymentExportRow> = sqlx::query_as(
-        "SELECT t.code, p.created_at, p.kind, p.amount_cents, p.method, p.reference
+        "SELECT t.code, p.created_at, p.kind, p.amount_cents, p.method, p.reference,b.currency,b.bill_month,b.id,p.id
              FROM sys.sys_tenant_bill_payment p
              JOIN sys.sys_tenant_bill b ON b.id = p.bill_id
              JOIN sys.sys_tenant t ON t.id = b.tenant_id
-             WHERE ($1::date IS NULL OR b.bill_month = $1)
-             ORDER BY p.created_at DESC",
+             WHERE b.status IN ('issued','paid') AND ($1::date IS NULL OR b.bill_month = $1)
+             ORDER BY p.created_at DESC,p.id LIMIT $2",
     )
     .bind(month)
+    .bind(remaining + 1)
     .fetch_all(&mut *tx)
     .await?;
-    let recon: Vec<ReconciliationRow> = sqlx::query_as(
-        r#"
-        WITH bills AS (
-            SELECT * FROM sys.sys_tenant_bill
-            WHERE ($1::date IS NULL OR bill_month = $1)
-        ),
-        pay AS (
-            SELECT bill_id,
-                   COALESCE(sum(CASE WHEN kind = 'payment' THEN amount_cents ELSE 0 END), 0)::bigint AS paid,
-                   COALESCE(sum(CASE WHEN kind = 'refund' THEN amount_cents ELSE 0 END), 0)::bigint AS refunded
-            FROM sys.sys_tenant_bill_payment GROUP BY bill_id
-        )
-        SELECT t.id AS tenant_id, t.code AS tenant_code, t.name AS tenant_name,
-               count(b.id)::bigint AS bill_count,
-               COALESCE(sum(b.total_cents), 0)::bigint AS total_cents,
-               COALESCE(sum(pay.paid), 0)::bigint AS paid_cents,
-               COALESCE(sum(pay.refunded), 0)::bigint AS refunded_cents,
-               COALESCE(sum(pay.paid - pay.refunded), 0)::bigint AS net_cents,
-               COALESCE(sum(b.total_cents - (COALESCE(pay.paid, 0) - COALESCE(pay.refunded, 0))), 0)::bigint AS outstanding_cents
-        FROM sys.sys_tenant t
-        LEFT JOIN bills b ON b.tenant_id = t.id
-        LEFT JOIN pay ON pay.bill_id = b.id
-        WHERE t.deleted_at IS NULL
-        GROUP BY t.id, t.code, t.name ORDER BY t.code
-        "#,
-    )
-    .bind(month)
-    .fetch_all(&mut *tx)
-    .await?;
-
+    report::check_limit(bills.len() + payments.len())?;
+    let recon = report::reconcile(&mut tx, month).await?;
+    report::check_limit(bills.len() + payments.len() + recon.len())?;
     tx.commit().await?;
 
     // 先提交只读事务归还连接，再将三 sheet Excel 组装交由受控阻塞池执行（AGENTS 铁律 16）
@@ -124,7 +100,7 @@ fn build_bills_workbook(
         .set_bold()
         .set_background_color(Color::RGB(0xE8EEFF))
         .set_border(FormatBorder::Thin);
-    let money = Format::new().set_num_format("#,##0.00");
+    let money = Format::new().set_num_format("#,##0");
     let mut workbook = Workbook::new();
     let bill_sheet = workbook.add_worksheet();
     bill_sheet.set_name("账单")?;
@@ -140,6 +116,7 @@ fn build_bills_workbook(
         (7, 14.0),
         (8, 14.0),
         (9, 10.0),
+        (10, 14.0),
     ] {
         bill_sheet.set_column_width(col, width)?;
     }
@@ -154,6 +131,7 @@ fn build_bills_workbook(
         "存储费用(分)",
         "合计(分)",
         "状态",
+        "用量依据",
     ]
     .iter()
     .enumerate()
@@ -172,12 +150,15 @@ fn build_bills_workbook(
         bill_sheet.write_number(r, 7, b.7 as f64)?;
         bill_sheet.write_number(r, 8, b.8 as f64)?;
         bill_sheet.write_string(r, 9, &b.9)?;
-    }
-    let bill_total_row = (bills.len() + 1) as u32;
-    bill_sheet.write_string_with_format(bill_total_row, 0, "合计", &header)?;
-    for (col, letter) in [(6, "G"), (7, "H"), (8, "I")] {
-        let formula = format!("SUM({letter}2:{letter}{})", bills.len() + 1);
-        bill_sheet.write_formula_with_format(bill_total_row, col, formula.as_str(), &money)?;
+        bill_sheet.write_string(
+            r,
+            10,
+            match b.10.as_str() {
+                "snapshot" => "月内快照",
+                "live" => "实时估算",
+                _ => "历史未标记",
+            },
+        )?;
     }
     let pay_sheet = workbook.add_worksheet();
     pay_sheet.set_name("收款流水")?;
@@ -189,12 +170,27 @@ fn build_bills_workbook(
         (3, 14.0),
         (4, 10.0),
         (5, 20.0),
+        (6, 10.0),
+        (7, 14.0),
+        (8, 40.0),
+        (9, 40.0),
     ] {
         pay_sheet.set_column_width(col, width)?;
     }
-    for (col, title) in ["租户", "时间", "类型", "金额(分)", "方式", "凭证号"]
-        .iter()
-        .enumerate()
+    for (col, title) in [
+        "租户",
+        "时间(UTC)",
+        "类型",
+        "金额(分)",
+        "方式",
+        "凭证号",
+        "币种",
+        "账期",
+        "账单编号",
+        "流水编号",
+    ]
+    .iter()
+    .enumerate()
     {
         pay_sheet.write_string_with_format(0, col as u16, *title, &header)?;
     }
@@ -206,11 +202,11 @@ fn build_bills_workbook(
         pay_sheet.write_number_with_format(r, 3, p.3 as f64, &money)?;
         pay_sheet.write_string(r, 4, &p.4)?;
         pay_sheet.write_string(r, 5, p.5.as_deref().unwrap_or(""))?;
+        pay_sheet.write_string(r, 6, &p.6)?;
+        pay_sheet.write_string(r, 7, p.7.to_string())?;
+        pay_sheet.write_string(r, 8, p.8.to_string())?;
+        pay_sheet.write_string(r, 9, p.9.to_string())?;
     }
-    let pay_total_row = (payments.len() + 1) as u32;
-    pay_sheet.write_string_with_format(pay_total_row, 0, "合计", &header)?;
-    let pay_formula = format!("SUM(D2:D{})", payments.len() + 1);
-    pay_sheet.write_formula_with_format(pay_total_row, 3, pay_formula.as_str(), &money)?;
     let recon_sheet = workbook.add_worksheet();
     recon_sheet.set_name("对账汇总")?;
     recon_sheet.set_freeze_panes(1, 0)?;
@@ -230,11 +226,12 @@ fn build_bills_workbook(
         "租户编码",
         "租户名称",
         "账单数",
-        "应收",
-        "收款",
-        "退款",
-        "净收款",
-        "未收",
+        "应收(分)",
+        "收款(分)",
+        "退款(分)",
+        "净收款(分)",
+        "未收(分)",
+        "币种",
     ]
     .iter()
     .enumerate()
@@ -251,12 +248,7 @@ fn build_bills_workbook(
         recon_sheet.write_number(row, 5, r.refunded_cents as f64)?;
         recon_sheet.write_number(row, 6, r.net_cents as f64)?;
         recon_sheet.write_number(row, 7, r.outstanding_cents as f64)?;
-    }
-    let recon_total_row = (recon.len() + 1) as u32;
-    recon_sheet.write_string_with_format(recon_total_row, 0, "合计", &header)?;
-    for (col, letter) in [(3, "D"), (4, "E"), (5, "F"), (6, "G"), (7, "H")] {
-        let formula = format!("SUM({letter}2:{letter}{})", recon.len() + 1);
-        recon_sheet.write_formula_with_format(recon_total_row, col, formula.as_str(), &money)?;
+        recon_sheet.write_string(row, 8, &r.currency)?;
     }
     Ok(workbook.save_to_buffer()?)
 }

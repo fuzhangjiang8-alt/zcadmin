@@ -21,7 +21,7 @@ import type { RouteRecordRaw } from 'vue-router';
 import { loadSession, hasPerm, clearSession } from './stores/session';
 import { frontendPlugins } from './plugins';
 import { queryClient } from './api/query-client';
-import { ApiError, http, setUnauthorizedHandler } from './api/client';
+import { ApiError, http, isDisconnected, setUnauthorizedHandler } from './api/client';
 import type { components } from './types/api';
 
 /** 带权限点的路由记录。 */
@@ -190,7 +190,10 @@ router.beforeEach(async (to) => {
     // 5xx/网络异常不等于未登录：进服务不可用页而非误踢回登录页（P1-6）。
     const status = error instanceof ApiError ? error.status : 0;
     if (status >= 500 || status === 0) {
-      return { name: 'service-unavailable' };
+      return {
+        name: 'service-unavailable',
+        state: { disconnected: isDisconnected(error), retryPath: to.fullPath },
+      };
     }
     return { name: 'login', query: { redirect: to.fullPath } };
   }

@@ -131,7 +131,7 @@ async fn owner_pool() -> PgPool {
 }
 
 /// 受管 schema（与 tenant_purge / tenant_export 同口径）。
-const MANAGED_SCHEMAS: &[&str] = &["sys", "crm", "workflow", "demo"];
+const MANAGED_SCHEMAS: &[&str] = &["sys", "crm", "workflow", "demo", "iot", "im"];
 
 /// 显式豁免表：登录完成前不具备租户上下文，按设计不启用 RLS
 /// （0077 / 0025 注释），且只按 token/state 哈希精确查询、不对外枚举。
@@ -208,7 +208,7 @@ async fn assert_force_rls_enabled(pool: &PgPool, who: &str) -> Vec<String> {
 async fn protected_tables_are_empty_without_tenant_context() {
     let pool = probe_pool().await;
 
-    // 动态全表门禁（P2-4）：覆盖 sys/crm/workflow/demo 全部带 tenant_id 的表。
+    // 动态全表门禁（P2-4）：覆盖 sys/crm/workflow/demo/iot/im 全部带 tenant_id 的表。
     let tables = assert_force_rls_enabled(&pool, "probe 角色").await;
     for table in &tables {
         let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))

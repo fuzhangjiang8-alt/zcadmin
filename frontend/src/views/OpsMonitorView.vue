@@ -65,6 +65,7 @@
         <template #action><a-button :loading="detailLoading" @click="retryDetail()">{{ t('common.refresh') }}</a-button></template>
       </a-alert>
       <a-spin :spinning="detailLoading">
+        <JobRuns v-if="activeSection === 'jobs' && detailData" :data="detailData" :loading="detailLoading" @reload="retryDetail()" />
         <a-descriptions bordered :column="1" size="small" style="margin-bottom: 16px">
           <a-descriptions-item v-for="item in detailData?.items ?? []" :key="item.label" :label="item.label">
             <a-tag :color="item.level === 'warn' ? 'red' : item.level === 'ok' ? 'green' : 'blue'">
@@ -119,11 +120,12 @@ import { formatDateTime } from '../utils/datetime';
 import { useQuery } from '@tanstack/vue-query';
 import { useI18n } from 'vue-i18n';
 import { http } from '../api/client';
+import JobRuns from '../features/ops/JobRuns.vue';
 import OpsProbeCards from '../features/ops/OpsProbeCards.vue';
 import OutboxEventsPanel from '../features/ops/OutboxEventsPanel.vue';
 import type { OpsDetailVo, OpsMetricCard, OpsOverviewVo, RouteMetricVo } from '../features/ops/types';
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const autoRefresh = ref(true);
 const drawerOpen = ref(false);
 const activeSection = ref('database');
@@ -178,9 +180,13 @@ const localizedProbes = computed(() => {
     database: t('ops.sumDatabase', { size: data.server.dbPoolSize, max: data.server.dbPoolMax, idle: data.server.dbPoolIdle }),
     requests: t('ops.sumRequests', { total: data.traffic.totalRequests, rate: data.traffic.errorRatePercent }),
     runtime: t('ops.sumRuntime', { os: data.server.os, cores: data.server.cpuCores }),
-    jobs: t('ops.sumJobs'),
+
   };
-  return data.probes.map((p) => ({ ...p, name: sectionName(p.key), summary: summaries[p.key] ?? p.summary }));
+  return data.probes.map((p) => {
+    const reason = `ops.jobReasons.${p.summary}`;
+    const summary = p.key === 'jobs' && te(reason) ? t(reason) : summaries[p.key] ?? p.summary;
+    return { ...p, name: sectionName(p.key), summary };
+  });
 });
 
 const metricCards = computed<OpsMetricCard[]>(() => {

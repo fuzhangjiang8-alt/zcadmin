@@ -1,0 +1,5 @@
+# 与 Docker 及后端 CI 一致；不指定开发机的主机架构。
+[toolchain]
+channel = "1.89.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

@@ -7,11 +7,11 @@
 //!
 //! # 限制（M3 简化版）
 //!
-//! - 同步处理，单次最多 5000 行（超过请走异步任务，见 docs/01 第 15 节）；
+//! - 同步处理，单次最多 5000 行，超限时提示按客户筛选条件分批导出；
 //! - 导入只做新增，不做更新（避免误覆盖）；
 //! - 全部行处理完再返回汇总，失败行不影响成功行（部分成功语义明确）。
 
-use crate::api::scope_filter;
+use crate::excel_export::ExportFilter;
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
@@ -52,56 +52,33 @@ type ExportRow = (
     Option<String>,
 );
 
-/// 导出密文行：(id, 编码, 名称, 等级, 状态, 明文电话遗留, 电话密文, 明文邮箱遗留, 邮箱密文)。
-type EncRow = (
-    uuid::Uuid,
-    String,
-    String,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-);
-
-/// 导出客户（xlsx，最多 5000 行）。
+/// 导出客户（xlsx，最多 5000 行）。超限时拒绝生成不完整的文件。
 #[utoipa::path(
     get,
     path = "/api/crm/customers/export",
     tag = "crm",
-    responses((status = 200, description = "xlsx 文件流"))
+    params(
+        ("keyword" = Option<String>, Query, description = "编码或名称模糊匹配"),
+        ("source" = Option<String>, Query, description = "客户来源"),
+        ("industry" = Option<String>, Query, description = "所属行业")
+    ),
+    responses((status = 200, description = "xlsx 文件流"),(status = 422, description = "超过 5000 行"))
 )]
 pub async fn export(
     State(_state): State<AppState>,
     user: CurrentUser,
     mut tx: TenantTx,
+    Query(filter): Query<ExportFilter>,
 ) -> Result<Response, AppError> {
     crate::perm::require(&user, crate::perm::CUSTOMER_EXPORT)?;
 
-    let sql = format!(
-        r#"
-        SELECT c.id, c.code, c.name, c.level, c.status, c.phone, c.phone_enc, c.email, c.email_enc, c.source, c.industry
-        FROM crm.customer c
-        WHERE c.deleted_at IS NULL AND c.tenant_id = $1
-          {}
-        ORDER BY c.created_at DESC
-        LIMIT 5000
-        "#,
-        scope_filter("$2", "$3", "$4")
-    );
-
-    let rows: Vec<EncRow> = sqlx::query_as(&sql)
-        .bind(user.tenant_id)
-        .bind(&user.data_scope)
-        .bind(user.user_id)
-        .bind(user.dept_id)
-        .fetch_all(&mut *tx)
-        .await?;
-
+    let rows = crate::excel_export::rows(&mut tx, &user, filter).await?;
     tx.commit().await?;
+    if rows.len() > 5000 {
+        return Err(AppError::Validation(
+            "客户超过 5000 行，请按名称、来源或行业筛选后分批导出".into(),
+        ));
+    }
 
     // 先解密（密文优先，遗留明文兼容），再按同一口径打码。
     let rows: Vec<ExportRow> = rows

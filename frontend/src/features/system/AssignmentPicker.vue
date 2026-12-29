@@ -4,6 +4,9 @@
   </a-alert>
   <a-skeleton v-else-if="!ready" active />
   <template v-else>
+    <a-alert v-if="conflict" type="warning" show-icon :message="t('systemUi.assignmentConflict')">
+      <template #action><a-button @click="reload">{{ t('systemUi.reloadBindings') }}</a-button></template>
+    </a-alert>
     <div class="search">
       <a-input v-model:value="keyword" allow-clear :placeholder="t('systemUi.filterGrant')" />
       <a-checkbox v-model:checked="selectedOnly">{{ t('systemUi.onlySelected') }}</a-checkbox>
@@ -23,7 +26,7 @@
   </template>
   <footer>
     <a-button :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</a-button>
-    <a-button type="primary" :disabled="!ready || !changed" :loading="saving" @click="confirmSave">{{ t('users.save') }}</a-button>
+    <a-button type="primary" :disabled="!ready || !changed || conflict" :loading="saving" @click="confirmSave">{{ t('users.save') }}</a-button>
   </footer>
 </template>
 
@@ -45,16 +48,27 @@ const keyword = ref('');
 const selectedOnly = ref(false);
 const chosen = ref(new Set<string>());
 const saving = ref(false);
+const conflict = ref(false);
+const original = ref<string[] | null>(null);
 // 每次打开重新拉取，不以旧缓存初始化可提交表单。外层按对象挂载/销毁。
 const query = useQuery({
   queryKey: ['system-bindings', props.endpoint] as const,
   queryFn: ({ signal, queryKey }) => http.get<string[]>(queryKey[1], signal),
-  gcTime: 0, staleTime: 0, refetchOnReconnect: false,
+  gcTime: 0, staleTime: 0, refetchOnReconnect: false, refetchOnWindowFocus: false,
 });
 const ready = computed(() => query.isSuccess.value && !query.isFetching.value);
 watch(ready, value => {
-  if (value) chosen.value = new Set(query.data.value);
+  if (value && original.value === null) {
+    original.value = [...(query.data.value ?? [])];
+    chosen.value = new Set(original.value);
+    conflict.value = false;
+  }
 }, { immediate: true });
+/** 仅在用户主动选择重新加载后丢弃草稿；后台刷新不覆盖原始快照。 */
+function reload() {
+  original.value = null;
+  void query.refetch();
+}
 const groups = computed(() => {
   const map = new Map<string, Choice[]>();
   const term = keyword.value.trim().toLowerCase();
@@ -68,7 +82,7 @@ const groups = computed(() => {
   return map;
 });
 const diff = computed(() => {
-  const before = new Set(query.data.value);
+  const before = new Set(original.value);
   const n = chosen.value.size;
   const add = [...chosen.value].filter(id => !before.has(id)).length;
   return { n, add, remove: before.size - n + add };
@@ -84,16 +98,20 @@ function confirmSave() {
 }
 /** 只提交当前编辑对象的完整集合，写入失败时保留勾选与筛选。 */
 async function save() {
-  if (!ready.value || !changed.value || saving.value) return;
+  if (!ready.value || !changed.value || saving.value || conflict.value || !original.value) return;
   saving.value = true;
   emit('saving', true);
   const ids = [...chosen.value];
   try {
-    await http.put(props.endpoint, { [props.idField ?? 'ids']: ids });
+    await http.put(props.endpoint, { [props.idField ?? 'ids']: ids, expectedIds: original.value });
     message.success(props.success);
     emit('saved');
     emit('close');
   } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      conflict.value = true;
+      return;
+    }
     message.error(error instanceof ApiError ? error.message : t('users.saveFailedShort'));
   } finally {
     saving.value = false;

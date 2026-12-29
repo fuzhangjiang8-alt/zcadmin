@@ -1,30 +1,19 @@
-// =============================================================================
-// zcadmin 移动端入口。
-//
-// 页面：
-//   lib/pages/login_page.dart
-//   lib/pages/home_page.dart
-//   lib/pages/customers_page.dart
-//   lib/pages/customer_detail_page.dart
-//   lib/pages/opportunities_page.dart
-//   lib/pages/opportunity_detail_page.dart
-// =============================================================================
-
+// Flutter 入口：桌面与移动端共享配色和登录流程。
 import 'package:flutter/material.dart';
-
 import 'pages/login_page.dart';
+import 'ui/workspace.dart';
 
 void main() => runApp(const ZcAdminApp());
 
+/// 卓才智能客户端。
 class ZcAdminApp extends StatelessWidget {
   const ZcAdminApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'zcadmin',
-      theme: ThemeData(colorSchemeSeed: const Color(0xFF1677FF), useMaterial3: true),
-      home: const LoginPage(),
-    );
-  }
+  Widget build(BuildContext context) => MaterialApp(
+        title: '卓才智能',
+        debugShowCheckedModeBanner: false,
+        theme: workspaceTheme(),
+        home: const LoginPage(),
+      );
 }

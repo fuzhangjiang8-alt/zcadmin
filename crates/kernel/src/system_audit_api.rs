@@ -67,6 +67,10 @@ pub struct AuditQuery {
     pub ip: Option<String>,
     /// User-Agent（模糊匹配）。
     pub user_agent: Option<String>,
+    /// 本次请求渠道，独立于登录会话的 User-Agent。
+    pub request_origin: Option<String>,
+    /// 精确匹配资源 ID，用于核对同一记录的不同操作。
+    pub resource_id: Option<String>,
     /// 起始时间（可选）。
     pub from: Option<DateTime<Utc>>,
     /// 结束时间（可选）。
@@ -85,10 +89,14 @@ pub struct AuditQuery {
         ("resourceType" = Option<String>, Query, description = "资源类型"),
         ("ip" = Option<String>, Query, description = "来源 IP"),
         ("userAgent" = Option<String>, Query, description = "客户端 User-Agent"),
+        ("requestOrigin" = Option<String>, Query, description = "操作来源：mobile、desktop、browser、api、unknown 或 unrecorded"),
+        ("resourceId" = Option<String>, Query, description = "资源 ID，精确匹配，最多 128 字符"),
         ("from" = Option<DateTime<Utc>>, Query, description = "起始时间"),
         ("to" = Option<DateTime<Utc>>, Query, description = "结束时间")
     ),
-    responses((status = 200, description = "审计日志分页列表", body = ApiResponse<Page<AuditLogVo>>))
+    responses((status = 200, description = "审计日志分页列表", body = ApiResponse<Page<AuditLogVo>>),
+        (status = 403, description = "无审计查询权限"),
+        (status = 422, description = "操作来源或资源 ID 无效"))
 )]
 async fn list_audit_logs(
     State(_state): State<AppState>,
@@ -98,6 +106,14 @@ async fn list_audit_logs(
 ) -> Result<ApiResponse<Page<AuditLogVo>>, AppError> {
     require_perm(&user, crate::perms::AUDIT_LIST)?;
 
+    // 缺失来源不等同于请求明确归类为 unknown，不能按历史 UA 猜测。
+    let origin = q.request_origin.as_deref();
+    let resource_id = q.resource_id.as_deref().map(str::trim);
+    if origin.is_some_and(|s| !crate::audit::RequestOrigin::valid_filter(s))
+        || resource_id.is_some_and(|s| s.is_empty() || s.chars().count() > 128)
+    {
+        return Err(AppError::Validation("操作来源或资源 ID 无效".into()));
+    }
     let keyword = q
         .action
         .as_deref()
@@ -127,8 +143,10 @@ async fn list_audit_logs(
           AND ($5::text IS NULL OR user_agent ILIKE $5)
           AND ($6::timestamptz IS NULL OR created_at >= $6)
           AND ($7::timestamptz IS NULL OR created_at <= $7)
+          AND ($8::text IS NULL OR COALESCE(detail->>'requestOrigin','unrecorded') = $8)
+          AND ($9::text IS NULL OR resource_id = $9)
         ORDER BY created_at DESC, id
-        LIMIT $8 OFFSET $9
+        LIMIT $10 OFFSET $11
         "#,
     )
     .bind(user.tenant_id)
@@ -138,6 +156,8 @@ async fn list_audit_logs(
     .bind(ua_like.as_deref())
     .bind(q.from)
     .bind(q.to)
+    .bind(origin)
+    .bind(resource_id)
     .bind(q.page.limit())
     .bind(q.page.offset())
     .fetch_all(&mut *tx)
@@ -153,6 +173,8 @@ async fn list_audit_logs(
           AND ($5::text IS NULL OR user_agent ILIKE $5)
           AND ($6::timestamptz IS NULL OR created_at >= $6)
           AND ($7::timestamptz IS NULL OR created_at <= $7)
+          AND ($8::text IS NULL OR COALESCE(detail->>'requestOrigin','unrecorded') = $8)
+          AND ($9::text IS NULL OR resource_id = $9)
         "#,
     )
     .bind(user.tenant_id)
@@ -162,6 +184,8 @@ async fn list_audit_logs(
     .bind(ua_like.as_deref())
     .bind(q.from)
     .bind(q.to)
+    .bind(origin)
+    .bind(resource_id)
     .fetch_one(&mut *tx)
     .await?;
 

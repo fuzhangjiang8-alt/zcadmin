@@ -16,6 +16,10 @@ use tracing_subscriber::EnvFilter;
 use plugin_crm as _;
 #[cfg(feature = "plugin-demo")]
 use plugin_demo as _;
+#[cfg(feature = "plugin-im")]
+use plugin_im as _;
+#[cfg(feature = "plugin-iot")]
+use plugin_iot as _;
 #[cfg(feature = "plugin-workflow")]
 use plugin_workflow as _;
 

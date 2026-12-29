@@ -10,8 +10,10 @@
 // =============================================================================
 
 import type { FrontendPlugin } from './types';
+import { imPlugin } from './im';
+import { iotPlugin } from './iot';
 import { crmPlugin } from './crm';
 import { workflowPlugin } from './workflow';
 
 /** 已注册的前端插件（支持按系统需求拔插）。 */
-export const frontendPlugins: FrontendPlugin[] = [crmPlugin, workflowPlugin];
+export const frontendPlugins: FrontendPlugin[] = [crmPlugin, workflowPlugin, iotPlugin, imPlugin];

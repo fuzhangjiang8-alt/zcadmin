@@ -20,7 +20,6 @@ import {
   Checkbox,
   Col,
   ConfigProvider,
-  DatePicker,
   Descriptions,
   Divider,
   Drawer,
@@ -32,6 +31,7 @@ import {
   Layout,
   Menu,
   Modal,
+  Pagination,
   Popconfirm,
   Popover,
   Progress,
@@ -42,8 +42,6 @@ import {
   Skeleton,
   Space,
   Spin,
-  Statistic,
-  Steps,
   Switch,
   Table,
   Tabs,
@@ -60,11 +58,13 @@ import App from './App.vue';
 import { router } from './router';
 import { i18n } from './i18n';
 import { VueQueryPlugin } from '@tanstack/vue-query';
+import { setServiceErrorText } from './api/client';
 import { queryClient, setUnauthorizedHandler } from './api/query-client';
 import { clearSession } from './stores/session';
 import { vPerm } from './directives/perm';
 import './styles.css';
 
+setServiceErrorText(reason => i18n.global.t(`serviceUnavailable.${reason}`));
 const app = createApp(App);
 
 // 按需注册：每个组件自带其子组件（如 Layout 会注册 Header/Sider/Content）
@@ -78,7 +78,6 @@ const antdComponents: Plugin[] = [
   Checkbox,
   Col,
   ConfigProvider,
-  DatePicker,
   Descriptions,
   Divider,
   Drawer,
@@ -90,6 +89,7 @@ const antdComponents: Plugin[] = [
   Layout,
   Menu,
   Modal,
+  Pagination,
   Popconfirm,
   Popover,
   Progress,
@@ -100,8 +100,6 @@ const antdComponents: Plugin[] = [
   Skeleton,
   Space,
   Spin,
-  Statistic,
-  Steps,
   Switch,
   Table,
   Tabs,

@@ -20,6 +20,10 @@ pub struct PluginInfoVo {
     pub name: String,
     /// 插件版本号。
     pub version: String,
+    /// 当前版本声明的依赖标识。
+    pub depends_on: Vec<String>,
+    /// 当前二进制包含的最高正向迁移版本，不代表对线上库的实际查询。
+    pub bundled_migration: Option<i64>,
     /// 装配排序号。
     pub order: i32,
 }
@@ -167,6 +171,13 @@ pub fn enabled_plugin_infos(disabled: &[String]) -> Vec<PluginInfoVo> {
                 id: m.id.to_string(),
                 name: m.name.to_string(),
                 version: m.version.to_string(),
+                depends_on: m.depends_on.iter().map(|id| (*id).to_owned()).collect(),
+                bundled_migration: p.migrations().and_then(|list| {
+                    list.iter()
+                        .filter(|migration| !migration.migration_type.is_down_migration())
+                        .map(|migration| migration.version)
+                        .max()
+                }),
                 order: m.order,
             }
         })

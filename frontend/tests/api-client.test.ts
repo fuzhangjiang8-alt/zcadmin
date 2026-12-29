@@ -1,7 +1,7 @@
 // HTTP 客户端回归：覆盖网关错误、响应契约和三种 HeadersInit，使用真实 Response 模拟网络边界。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ApiError, http, request } from '../src/api/client.ts';
+import { ApiError, http, isDisconnected, request, setServiceErrorText } from '../src/api/client.ts';
 
 test('请求头合并保留自定义值，JSON 请求带 Cookie', async (t) => {
   for (const headers of [new Headers({ 'X-Test': 'ok' }), [['X-Test', 'ok']], { 'X-Test': 'ok' }]) {
@@ -111,4 +111,32 @@ test('所有 vue-query queryFn 必须透传 AbortSignal（防止退出后旧请�
     });
   }
   assert.deepEqual(missing, [], `以下 queryFn 缺少 AbortSignal：\n${missing.join('\n')}`);
+});
+
+
+test('区分网络断开、旧代理空 500、网关错误、业务 500 与用户主动取消', async (t) => {
+  setServiceErrorText(reason => reason);
+  for (const [status, body, expected] of [
+    [500, '', 'disconnected'], [502, '<html>gateway</html>', 'disconnected'], [504, '', 'disconnected'],
+    [500, 'internal', 'serverError'], [500, '{"detail":"business error"}', 'business error'],
+    [503, '{"title":"busy"}', 'busy'],
+  ] as const) {
+    t.mock.method(globalThis, 'fetch', async () => new Response(body, { status }));
+    await assert.rejects(request('/api/test'), (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, status);
+      assert.equal(error.message, expected);
+      assert.equal(isDisconnected(error), expected === 'disconnected');
+      return true;
+    });
+    t.mock.restoreAll();
+  }
+  const failed = t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Failed to fetch'); });
+  await assert.rejects(http.post('/api/test', {}), isDisconnected);
+  await assert.rejects(http.getBlob('/api/file'), isDisconnected);
+  assert.equal(failed.mock.callCount(), 2);
+  t.mock.restoreAll();
+  const abort = new DOMException('cancelled', 'AbortError');
+  t.mock.method(globalThis, 'fetch', async () => { throw abort; });
+  await assert.rejects(request('/api/test'), (error: unknown) => error === abort);
 });

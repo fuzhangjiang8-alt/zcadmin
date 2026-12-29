@@ -3,6 +3,7 @@
 //! 边界：账单主体在 `tenant_admin`；本模块只做逾期扫描与手动触发。
 //! 关键约束：`sys_tenant_bill` 已 FORCE RLS，必须逐租户设置上下文后扫描。
 
+use crate::tenant_bill_alerts::{record, Reminder};
 use axum::extract::{Query, State};
 use axum::routing::post;
 use axum::Router;
@@ -33,7 +34,7 @@ pub struct OverdueScanResult {
     pub scanned: u64,
 }
 
-type OverdueRow = (Uuid, Uuid, i64, i64, i32, i32, Option<DateTime<Utc>>);
+type OverdueRow = (Uuid, Uuid, i64, i32, i32, Option<DateTime<Utc>>);
 
 /// 扫描逾期未收账单并写告警（7 天内不重复）。
 pub async fn scan_overdue_bills_internal(
@@ -57,14 +58,12 @@ pub async fn scan_overdue_bills_internal(
         let rows: Vec<OverdueRow> = sqlx::query_as(
             r#"
             SELECT b.id, b.tenant_id, b.total_cents,
-                   COALESCE((SELECT sum(CASE WHEN p.kind = 'refund' THEN -p.amount_cents ELSE p.amount_cents END)
-                             FROM sys.sys_tenant_bill_payment p WHERE p.bill_id = b.id), 0)::bigint,
                    GREATEST(0, current_date - (b.bill_month + interval '1 month')::date) AS overdue_days,
                    b.overdue_tier, b.overdue_notified_at
             FROM sys.sys_tenant_bill b
             WHERE b.tenant_id = $2
               AND b.status = 'issued'
-              AND b.bill_month + interval '1 month' + make_interval(days => $1::int) < current_date
+              AND b.bill_month + interval '1 month' + make_interval(days => $1::int) < current_date ORDER BY b.id FOR UPDATE OF b
             "#,
         )
         .bind(overdue_days as i32)
@@ -72,7 +71,7 @@ pub async fn scan_overdue_bills_internal(
         .fetch_all(&mut *tx)
         .await?;
 
-        for (bill_id, tenant_id, total, paid, days_late, old_tier, notified) in rows {
+        for (bill_id, tenant_id, total, days_late, old_tier, notified) in rows {
             let tier = if days_late >= 90 {
                 90
             } else if days_late >= 60 {
@@ -86,13 +85,21 @@ pub async fn scan_overdue_bills_internal(
             if !due_again && tier <= old_tier {
                 continue;
             }
-            let outstanding = (total - paid).max(0);
-            crate::audit::record_alert(
-                pool,
+            // 等待账单锁后重新读取净额，防止针对刚刚结清的账单生成告警。
+            let paid = crate::tenant_bill_repository::net(&mut tx, bill_id).await?;
+            if paid >= total {
+                continue;
+            }
+            record(
+                &mut tx,
                 tenant_id,
-                &format!("system.tenant.bill.overdue.{tier}"),
-                outstanding,
-                days_late,
+                Reminder {
+                    bill: bill_id,
+                    collection: None,
+                    action: &format!("system.tenant.bill.overdue.{tier}"),
+                    amount: total - paid,
+                    days: days_late,
+                },
             )
             .await?;
             sqlx::query(

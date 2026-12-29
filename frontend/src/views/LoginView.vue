@@ -1,22 +1,21 @@
 <template>
   <div class="login-page">
     <div class="login-shell">
-      <!-- 品牌展示区 -->
       <div class="brand-pane">
-        <div class="brand-badge">Z</div>
-        <h1 class="brand-title">{{ t('common.appName') }}</h1>
-        <p class="brand-desc">{{ t('login.subtitle') }}</p>
-        <ul class="brand-points">
-          <li v-for="point in brandPoints" :key="point">{{ point }}</li>
-        </ul>
+        <div class="identity"><BrandMark /><h1>{{ t('common.appName') }}</h1></div>
+        <p>{{ t('layout.access') }}</p>
+        <WorkspaceArt class="art" />
       </div>
-
-      <!-- 登录表单 -->
       <div class="form-pane">
-        <a-card class="login-card" :bordered="false">
-          <h2 class="form-title">{{ t('common.appName') }}</h2>
-          <p class="form-subtitle">{{ t('login.subtitle') }}</p>
-
+        <div class="form-bar">
+          <span class="identity"><BrandMark />{{ t('common.appName') }}</span>
+          <LanguageSwitch />
+        </div>
+        <div class="login-card">
+          <template v-if="!mfaChallenge">
+            <h2>{{ t('login.welcome') }}</h2>
+            <p class="subtitle">{{ t('login.subtitle') }}</p>
+          </template>
           <MfaChallengePanel
             v-if="mfaChallenge"
             :challenge-token="mfaChallenge.token"
@@ -30,7 +29,9 @@
               name="username"
               :rules="[{ required: true, message: t('login.usernameRequired') }]"
             >
-              <a-input v-model:value="form.username" size="large" placeholder="admin" autocomplete="username" />
+              <a-input v-model:value="form.username" size="large" :placeholder="t('login.usernameRequired')" autocomplete="username" autocapitalize="none" spellcheck="false">
+                <template #prefix><UserOutlined /></template>
+              </a-input>
             </a-form-item>
 
             <a-form-item
@@ -43,22 +44,28 @@
                 size="large"
                 :placeholder="t('login.passwordHint')"
                 autocomplete="current-password"
-              />
+                @keydown="detectCaps" @keyup="detectCaps" @blur="caps = false"
+              >
+                <template #prefix><LockOutlined /></template>
+              </a-input-password>
+              <div v-if="caps" class="caps" role="status">{{ t('login.capsLock') }}</div>
             </a-form-item>
 
             <a-form-item :label="t('login.tenant')" name="tenant">
-              <a-input v-model:value="form.tenant" size="large" placeholder="default" />
+              <a-input v-model:value="form.tenant" size="large" :placeholder="t('login.tenantHint')" autocapitalize="none" spellcheck="false">
+                <template #prefix><ApartmentOutlined /></template>
+              </a-input>
             </a-form-item>
 
-            <a-alert v-if="errorMessage" type="error" :message="errorMessage" show-icon class="error" />
+            <a-alert v-if="errorMessage" type="error" :message="errorMessage" show-icon class="error" role="alert" />
 
             <a-button type="primary" html-type="submit" size="large" block :loading="loading" class="submit-btn">
-              {{ t('login.submit') }}
+              {{ t('login.submit') }} <ArrowRightOutlined v-if="!loading" />
             </a-button>
 
             <OidcLoginButtons :tenant="form.tenant" />
           </a-form>
-        </a-card>
+        </div>
       </div>
     </div>
   </div>
@@ -73,11 +80,15 @@
 // - 错误信息来自后端 problem+json 的 detail 字段，前端不重复维护文案。
 // =============================================================================
 
-import { computed, reactive, ref } from 'vue';
+import { reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../api/client';
 import { clearSession } from '../stores/session';
+import { ApartmentOutlined, ArrowRightOutlined, LockOutlined, UserOutlined } from '@ant-design/icons-vue';
+import BrandMark from '../components/layout/BrandMark.vue';
+import LanguageSwitch from '../components/layout/LanguageSwitch.vue';
+import WorkspaceArt from '../components/auth/WorkspaceArt.vue';
 import MfaChallengePanel from '../components/auth/MfaChallengePanel.vue';
 import OidcLoginButtons from '../components/auth/OidcLoginButtons.vue';
 
@@ -102,12 +113,13 @@ const loading = ref(false);
 const errorMessage = ref(route.query.oidcError ? t('login.oidcFailed') : '');
 const mfaChallenge = ref<{ token: string; setupRequired: boolean } | null>(null);
 
-const brandPoints = computed(() => [
-  t('login.point1'),
-  t('login.point2'),
-  t('login.point3'),
-]);
+const caps = ref(false);
+/** 只读取键盘锁定状态，不记录按键内容。 */
+function detectCaps(event: KeyboardEvent) {
+  caps.value = event.getModifierState('CapsLock');
+}
 
+/** 登录或二次验证完成后清理旧会话并恢复目标页面。 */
 async function finishLogin(): Promise<void> {
   clearSession();
   const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
@@ -116,6 +128,7 @@ async function finishLogin(): Promise<void> {
 
 /** 登录成功后废弃旧身份和查询缓存，再由路由守卫重新确认当前账号。 */
 async function onSubmit(): Promise<void> {
+  if (loading.value) return;
   loading.value = true;
   errorMessage.value = '';
 
@@ -149,125 +162,45 @@ async function onSubmit(): Promise<void> {
 
 <style scoped>
 .login-page {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background:
-    radial-gradient(880px 520px at 18% 0%, rgb(79 70 229 / 22%), transparent 62%),
-    #0e1420;
+  min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 32px;
+  background: radial-gradient(ellipse at 10% 12%, #e1e9ff, transparent 53%), #f2f5fc;
 }
-
-/* ---- 分栏外壳 ---- */
 .login-shell {
-  display: flex;
-  width: 900px;
-  max-width: 100%;
-  border-radius: 20px;
-  overflow: hidden;
-  background: #fff;
-  box-shadow: 0 24px 64px rgb(2 6 23 / 35%);
-  animation: shell-in 0.5s ease;
+  display: grid; grid-template-columns: 1fr 1fr; width: min(1020px, 100%); background: white;
+  box-shadow: 0 26px 74px -30px #15255b50, 0 1px 5px #1e325915; border-radius: 24px; overflow: hidden;
 }
-@keyframes shell-in {
-  from { opacity: 0; transform: translateY(16px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+.brand-pane { padding: 64px 0 20px; overflow: hidden; display: flex; flex-direction: column;
+  background: radial-gradient(ellipse at 85% 85%, #3734a8, transparent 68%), linear-gradient(140deg, #101d3c, #1d2963); }
+.identity { display: flex; align-items: center; gap: 12px; font-size: 16px; font-weight: 650; }
+.identity svg { font-size: 36px; flex: none; }
+.brand-pane .identity { color: white; margin: 0 48px; }
+.brand-pane .identity svg { font-size: 44px; }
+h1, h2 { font-size: 28px; font-weight: 700; line-height: 1.3; color: inherit; margin: 0; }
+.brand-pane p { margin: 18px 48px 0; font-size: 16px; color: #c4d6ff; letter-spacing: .06em; }
+.art { width: 100%; margin: auto; }
+.form-pane { padding: 26px clamp(36px, 4.8vw, 72px) 60px; min-width: 0; }
+.form-bar { display: flex; align-items: center; justify-content: flex-end; margin-bottom: 30px; }
+.form-bar .identity { display: none; }
+.subtitle { margin: 8px 0 28px; color: var(--ad-color-text-secondary); }
+.login-card :deep(.ant-input-prefix) { margin-right: 10px; color: #73819d; }
+.login-card :deep(.ant-input-affix-wrapper) { min-height: 46px; font-size: 14px; }
+.login-card :deep(.ant-form-item) { margin-bottom: 21px; }
+.login-card :deep(.ant-form-item-label label) { font-weight: 500; }
+.error { margin-bottom: 16px; }
+.caps { color: #9c5409; font-size: 13px; }
+.submit-btn { height: 46px; margin-top: 6px; font-weight: 600; box-shadow: 0 6px 16px #4f46e524; }
+@media (max-width: 830px) {
+  .login-page { padding: 20px; }
+  .login-shell { display: block; max-width: 460px; }
+  .brand-pane { display: none; }
+  .form-bar { justify-content: space-between; gap: 6px; }
+  .form-bar .identity { display: flex; }
+  .form-pane { padding: 30px 32px 42px; }
 }
-
-/* ---- 左侧品牌区 ---- */
-.brand-pane {
-  flex: 1;
-  padding: 56px 44px;
-  color: #e2e8f0;
-  background:
-    linear-gradient(160deg, #312e81 0%, #1e1b4b 100%);
-}
-.brand-badge {
-  width: 52px;
-  height: 52px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 14px;
-  font-size: 26px;
-  font-weight: 800;
-  color: #fff;
-  background: linear-gradient(135deg, #6366f1, #4338ca);
-  box-shadow: 0 10px 28px rgb(79 70 229 / 40%);
-  margin-bottom: 24px;
-}
-.brand-title {
-  margin: 0 0 8px;
-  font-size: 28px;
-  font-weight: 700;
-  color: #fff;
-}
-.brand-desc {
-  margin: 0 0 32px;
-  font-size: 14px;
-  color: #c3c8f5;
-  line-height: 1.7;
-}
-.brand-points {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.brand-points li {
-  position: relative;
-  padding-left: 20px;
-  margin-bottom: 14px;
-  font-size: 13px;
-  color: #bfc6dd;
-  line-height: 1.6;
-}
-.brand-points li::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 8px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #818cf8;
-}
-
-/* ---- 右侧表单区 ---- */
-.form-pane {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  padding: 40px 44px;
-}
-.login-card {
-  width: 100%;
-  box-shadow: none;
-}
-.form-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--ad-color-text);
-}
-.form-subtitle {
-  margin: 4px 0 24px;
-  color: var(--ad-color-text-secondary);
-  font-size: 13px;
-}
-.submit-btn {
-  margin-top: 8px;
-  height: 44px;
-  font-weight: 600;
-  border-radius: 10px;
-}
-.error {
-  margin-bottom: 16px;
-}
-
-@media (max-width: 768px) {
-  .login-shell { flex-direction: column; width: 420px; }
-  .brand-pane { padding: 32px 28px; }
-  .form-pane { padding: 28px; }
+@media (max-width: 500px) {
+  .login-page { padding: 0; background: white; align-items: start; }
+  .login-shell { box-shadow: none; }
+  .form-pane { padding: 26px 22px; }
+  .form-bar { margin-bottom: 52px; }
 }
 </style>

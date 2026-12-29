@@ -193,3 +193,7 @@ following（跟进中）
 - 金额一律用「分」（`*_cents`），换算放展示层（src/export.rs:55）。
 - 删除必须软删：写接口只置 `deleted_at`（src/api_customer_write.rs:187）。**现状**：没有 CRM 归档/物理清理任务，软删行长期保留；唯一物理删除 CRM 数据的路径是租户级清理（crates/kernel/src/tenant_purge.rs:33-95）。原文档「物理删除由归档任务统一处理」与代码不符。
 - 不得在 handler 里直接写 SQL（规范见 AGENTS.md §3：handler → service → repository）。**存量代码是 handler 内联 SQL**（src/api_customers.rs:40-55、src/api_customer_write.rs:41-48、src/opportunity.rs:47-51 等），改动遵照最小修改，不要再把新 SQL 扩散到更多文件。
+
+## 9. 导出完整性
+
+同步客户导出沿用关键字、来源、行业和原数据权限。匹配超过 5000 行时返回 422，先缩小筛选范围。合同、回款、商机、联系人异步任务按稳定顺序多查一行，最多 20000 行，超限任务失败且无下载文件。现有异步插件上下文不传业务筛选条件，禁止把当前页面的过滤结果当作实际导出范围。

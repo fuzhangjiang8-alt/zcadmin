@@ -24,7 +24,9 @@
     </template>
     <template #actions>
       <UsersToolbar :keyword="searchText" :has-status="!!statusFilter" @changed="reload" />
-      <a-button v-perm="PERMS.USER_ADD" type="primary" @click="openCreate">{{ t('users.newUser') }}</a-button>
+      <a-button v-perm="PERMS.USER_ADD" type="primary" @click="openCreate">
+        <template #icon><PlusOutlined /></template>{{ t('users.newUser') }}
+      </a-button>
     </template>
 
     <a-table
@@ -44,7 +46,7 @@
             <a-tag v-if="!tools.hidden.includes('status')" :color="statusColor(record.status)">{{ statusText(record.status) }}</a-tag>
             <span v-if="record.displayName !== record.username && !tools.hidden.includes('displayName')">{{ record.displayName }}</span>
           </div>
-          <span class="account">{{ record.username }}</span>
+          <span class="account"><span v-if="!narrow" class="initial" aria-hidden="true">{{ record.username.slice(0, 1).toUpperCase() }}</span>{{ record.username }}</span>
           <a-tag v-if="record.id === currentUser?.userId" color="blue">{{ t('systemUi.self') }}</a-tag>
         </template>
         <template v-else-if="column.key === 'status'">
@@ -83,6 +85,7 @@
 </template>
 
 <script setup lang="ts">
+import { PlusOutlined } from '@ant-design/icons-vue';
 import SystemListTools from '../features/system/SystemListTools.vue';
 import { useSystemList, useValidPage } from '../features/system/useSystemList';
 import { useSession } from '../stores/session';
@@ -159,7 +162,7 @@ const activeUser = ref<UserVo | null>(null);
 
 useValidPage(page, size, () => query.isPlaceholderData.value ? undefined : query.data.value?.page.total);
 const columns = computed(() => [
-  { title: t('users.username'), dataIndex: 'username', key: 'username', width: 160 },
+  { title: t('users.username'), dataIndex: 'username', key: 'username', width: 196 },
   { title: t('users.displayName'), dataIndex: 'displayName', key: 'displayName', width: 160 },
   { title: t('users.colStatus'), dataIndex: 'status', key: 'status', width: 100 },
   { title: t('users.colDept'), dataIndex: 'deptName', key: 'deptName', width: 140 },
@@ -285,5 +288,8 @@ useCreateEntry('/system/users', openCreate);
   .user-table :deep(td:first-child) { min-width: 200px; max-width: 230px; overflow-wrap: anywhere; }
 }
 .muted { color: var(--ad-color-text-tertiary); }
-.account { font-weight: 500; margin-right: 6px; }
+.account { font-weight: 600; margin-right: 6px; }
+.initial { display: inline-grid; place-items: center; margin-right: 9px; font-size: 12px; width: 28px; height: 28px;
+  background: var(--ad-color-primary-soft); color: var(--ad-color-primary-deep); border-radius: 50%; }
+.user-table :deep(.ant-table-small .initial) { display: none; }
 </style>

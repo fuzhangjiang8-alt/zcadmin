@@ -12,7 +12,7 @@ use crate::auth::CurrentUser;
 use crate::error::AppError;
 use crate::response::ApiResponse;
 use crate::state::AppState;
-use crate::system_identity::{ensure_role_in_tenant, ensure_user_in_tenant, require_perm};
+use crate::system_identity::{ensure_user_in_tenant, require_perm};
 use crate::system_role_permissions::IdListRequest;
 use crate::tenant::TenantTx;
 
@@ -55,7 +55,7 @@ async fn get_user_roles(
     tag = "system",
     params(("id" = Uuid, Path, description = "用户 id")),
     request_body = IdListRequest,
-    responses((status = 200, description = "保存后的角色 id 列表", body = ApiResponse<Vec<Uuid>>))
+    responses((status = 200, description = "保存后的角色 id 列表", body = ApiResponse<Vec<Uuid>>), (status = 409, description = "绑定已变化，请重新加载"))
 )]
 async fn set_user_roles(
     State(state): State<AppState>,
@@ -74,30 +74,9 @@ async fn set_user_roles(
         return Err(AppError::Validation("不能修改自己的角色".into()));
     }
 
-    let before: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT role_id FROM sys.sys_user_role WHERE user_id = $1 ORDER BY role_id",
-    )
-    .bind(user_id)
-    .fetch_all(&mut *tx)
-    .await?;
-
-    sqlx::query("DELETE FROM sys.sys_user_role WHERE user_id = $1")
-        .bind(user_id)
-        .execute(&mut *tx)
+    let before = crate::system_bindings::Binding::Roles
+        .replace(&mut tx, &user, user_id, req.expected_ids, &req.ids)
         .await?;
-
-    for role_id in &req.ids {
-        // 角色也必须属于当前租户，否则会把用户绑定到别租户的角色上
-        ensure_role_in_tenant(&mut tx, user.tenant_id, *role_id).await?;
-        sqlx::query(
-            "INSERT INTO sys.sys_user_role (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        )
-        .bind(user_id)
-        .bind(role_id)
-        .execute(&mut *tx)
-        .await?;
-    }
-
     tx.commit().await?;
 
     // 角色变化立即生效：会话里缓存的是登录时的权限快照

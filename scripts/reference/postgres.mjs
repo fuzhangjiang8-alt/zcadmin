@@ -61,8 +61,8 @@ function replay(files) {
   return input.join('\n\n') + '\n\n';
 }
 
-/** 重放迁移后返回最终逻辑表。失败即退出；仅清理本次 mkdtemp 创建的目录。 */
-export function catalog(files) {
+/** 在离线临时实例重放受信任的项目 SQL，只供内部提取结构或数值指标，禁止打印原始结果。 */
+function isolatedReplay(files) {
   const bin = binaries();
   const dir = mkdtempSync(join(tmpdir(), 'zcadmin-reference-'));
   // 单用户模式出错时不转发 SQL、行内容或数据库原始错误，只显示最近的迁移标识。
@@ -82,10 +82,23 @@ export function catalog(files) {
   try {
     run('initdb', ['-D','data','--no-sync','--locale=C','--encoding=UTF8','--auth=reject','-U','docgen']);
     const out = run('postgres',['--single','-j','-D','data','-c','exit_on_error=on','-c','log_min_messages=error','-c','log_min_error_statement=panic','postgres'],replay(files));
-    const tables = [...out.matchAll(/"ZC_TABLE:([0-9a-f]+)"/g)].map(m => JSON.parse(Buffer.from(m[1], 'hex').toString('utf8')));
-    if (!tables.some(t => t.namespace === 'sys' && t.name === 'sys_user')) throw Error('未读到内核表，拒绝生成空文档');
-    return tables;
+    return out;
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
   }
+}
+
+/** 重放迁移后返回最终逻辑表；不返回原始查询结果。 */
+export function catalog(files) {
+  const out = isolatedReplay(files);
+  const tables = [...out.matchAll(/"ZC_TABLE:([0-9a-f]+)"/g)].map(m => JSON.parse(Buffer.from(m[1], 'hex').toString('utf8')));
+  if (!tables.some(t => t.namespace === 'sys' && t.name === 'sys_user')) throw Error('未读到内核表，拒绝生成空文档');
+  return tables;
+}
+
+/** 仅返回合成数据计划中的数值摘要；未找到指标时由调用方拒绝通过。 */
+export function measurements(files) {
+  const out = isolatedReplay(files);
+  return [...out.matchAll(/"ZC_PERF:([a-z_]+):(\d+):([\d.]+):(\d+):(\d+)"/g)]
+    .map(([, query, rows, ms, blocks, temp]) => ({ query, rows: +rows, ms: +ms, blocks: +blocks, temp: +temp }));
 }

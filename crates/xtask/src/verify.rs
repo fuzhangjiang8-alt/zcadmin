@@ -10,6 +10,7 @@ use crate::workspace_root;
 /// 全量验收。CI 与本地使用同一条命令，避免"我本地是好的"。
 pub fn verify() -> Result<(), String> {
     println!("== 1/8 代码格式 ==");
+    run("node", &["scripts/check-toolchain.mjs"])?;
     run("cargo", &["fmt", "--all", "--check"])?;
 
     println!("\n== 2/8 Clippy（警告即错误） ==");

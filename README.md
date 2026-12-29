@@ -4,7 +4,7 @@ Rust（Axum + sqlx）与 Vue 3 管理平台，采用模块化单体和编译期�
 
 ## 快速开始
 
-环境：Rust 1.85+、PostgreSQL 16+、Node 22 较新版本或 24。Windows GNU Rust 需将已安装的 MinGW bin 加入 PATH；前端测试使用 Node 类型擦除与 registerHooks。
+环境：Rust 1.89+、PostgreSQL 16+、Node 22 较新版本或 24。工具链锁定见 `rust-toolchain.toml`。Windows GNU Rust 需将已安装的 MinGW bin 加入 PATH，默认主机为 MSVC 时先执行 `$env:RUSTUP_TOOLCHAIN="1.89.0-x86_64-pc-windows-gnu"`；前端测试使用 Node 类型擦除与 registerHooks。
 
 ```bash
 # 根目录；已有 PostgreSQL 时可跳过 compose，用 DATABASE_URL 指定开发库
@@ -20,6 +20,22 @@ npm run dev
 前端默认 `http://localhost:5173`，后端 `http://127.0.0.1:8080`。检查 `/healthz` 和 `/readyz`。
 空库初始化账号来自 `config/default.toml`，仅供开发；生产通过 `AUTH_DEV_PASSWORD` 提供强口令，已有账号密码不会被覆盖。
 Windows 也可用 `powershell -ExecutionPolicy Bypass -File scripts/dev.ps1` 启动后端。
+
+### 本地启动自检
+
+默认读取 `config/default.toml` 的本地 PostgreSQL（可用 `DATABASE_URL` 或 `--db-url` 覆盖），构建并启动后端与 Vite 前端，检查健康探针、登录、插件清单/路由/菜单、前端页面及插件模块，结束后自动停止本次启动的进程。日志写入已忽略的 `.run-logs/`。
+
+```bash
+node scripts/start-test.mjs                 # 前后端与插件加载全量自检（默认 8080/5173）
+node scripts/start-test.mjs --skip-frontend # 只启动并检查后端与插件
+node scripts/start-test.mjs --disabled-plugins demo --skip-frontend # 验证运行期禁用插件
+node scripts/start-test.mjs --keep-running  # 检查通过后保留服务，之后用 --stop 停止
+node scripts/start-test.mjs --attach --backend-url http://127.0.0.1:8080 --frontend-url http://127.0.0.1:5173
+node scripts/start-test.mjs --stop
+node scripts/start-test.mjs --help
+```
+
+Windows PowerShell 包装器：`powershell -ExecutionPolicy Bypass -File scripts/start-test.ps1`（参数同 Node 脚本）。Windows 上 MSVC 构建环境不完整且已安装 GNU 工具链时脚本会自动回退；也可用 `--toolchain` 或 `RUSTUP_TOOLCHAIN` 显式指定。
 
 ## 从哪里开始读
 
@@ -67,7 +83,7 @@ npm run build           # 类型检查 + Vite 构建
 ## 使用边界
 
 - 会话撤销只清本实例缓存，其他实例最长有 30 秒窗口；登录限流也按实例计数。
-- 文件和导出结果采用流式下载，支持区间读取。物理删除失败需运维清理，用户同步导入最多 500 行。
-- MFA、Refresh 轮换、持久化任务调度、Outbox 等见代码地图中的待实现项。
+- 文件和导出结果采用流式下载，支持区间读取。物理删除失败由回收队列重试，耗尽后需运维处理，用户同步导入最多 500 行。
+- 平台导出采用持久租约，周期任务记录最近水位；非通用任务调度器。升级与回退按[安全合规与运维](docs/05-安全合规与运维.md)执行。
 - 构建、静态门禁和 Router 测试不代表浏览器、生产角色隔离、容量或部署验收完成。
 - 生产数据库禁止使用超级用户或 BYPASSRLS 角色；已有数据卷按 `ops/init-app-role.sql` 核对角色和授权，不以删除数据卷代替升级。

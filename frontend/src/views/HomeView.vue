@@ -3,19 +3,20 @@
     <div class="home-hero">
       <div>
         <h2 class="hero-title">{{ t('home.hello', { name: username || '-' }) }}</h2>
-        <p class="hero-sub">{{ t('workbench.heroSub', { date: today }) }}</p>
+        <p class="hero-sub"><CalendarOutlined /> {{ t('workbench.heroSub', { date: today }) }}</p>
       </div>
-      <a-space wrap>
+      <a-space wrap class="hero-actions">
         <a-button v-for="action in actions" :key="action.key" class="hero-action" @click="router.push(action.to)">
           <PlusOutlined v-if="action.to.query?.create" />
           {{ t(action.labelKey) }}
         </a-button>
         <a-button v-if="riskVisible" type="primary" @click="router.push('/system/ops')">
-          {{ t('home.openOpsScreen') }}
+          <DashboardOutlined /> {{ t('home.openOpsScreen') }}
         </a-button>
       </a-space>
     </div>
 
+    <WorkspaceLinks />
     <a-tabs v-if="showOverviewTab" v-model:active-key="tab" class="home-tabs">
       <a-tab-pane key="work" :tab="t('workbench.tabWork')" />
       <a-tab-pane key="overview" :tab="t('workbench.tabOverview')" />
@@ -35,7 +36,7 @@
         <a-empty :description="t('workbench.noWidgets')" />
       </a-card>
     </template>
-    <AdminOverviewPanel v-else :risk-visible="riskVisible" />
+    <AdminOverviewPanel v-else-if="riskVisible" :risk-visible="riskVisible" :plugins="pluginsQuery.data.value" />
   </div>
 </template>
 
@@ -54,21 +55,23 @@ import type { Component } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
-import { PlusOutlined } from '@ant-design/icons-vue';
+import WorkspaceLinks from '../features/home/WorkspaceLinks.vue';
+import { CalendarOutlined, DashboardOutlined, PlusOutlined } from '@ant-design/icons-vue';
+import type { components } from '../types/api';
 import { http } from '../api/client';
 import { hasPerm, useSession } from '../stores/session';
 import { frontendPlugins } from '../plugins';
 import { visibleActions, visibleWidgets } from '../plugins/workbench';
 import AdminOverviewPanel from '../features/home/AdminOverviewPanel.vue';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const router = useRouter();
 const { currentUser } = useSession();
 
 // 与路由守卫共用 enabled-plugins 缓存键，避免重复请求。
 const pluginsQuery = useQuery({
   queryKey: ['enabled-plugins'],
-  queryFn: ({ signal }) => http.get<{ id: string }[]>('/api/system/plugins', signal),
+  queryFn: ({ signal }) => http.get<components['schemas']['PluginInfoVo'][]>('/api/system/plugins', signal),
 });
 const enabledIds = computed(() => new Set((pluginsQuery.data.value ?? []).map((p) => p.id)));
 // hasPerm 读取会话 ref，身份变化（重新登录/切租户）时以下 computed 自动重算。
@@ -104,28 +107,30 @@ watch(
 );
 
 // 使用本地日历，避免 UTC 零点前后显示错误日期。
-const today = new Intl.DateTimeFormat('sv-SE').format(new Date());
+const today = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'full' }).format(new Date()));
 </script>
 
 <style scoped>
 .home { width: 100%; }
 .home-hero {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 22px 26px;
-  margin-bottom: 16px;
-  border-radius: var(--ad-radius-md);
-  color: #f8fafc;
-  /* 单色相渐变：原来靛蓝→青绿的三色渐变会把中间段压成脏灰紫 */
-  background: linear-gradient(120deg, #312e81 0%, #4338ca 100%);
-  box-shadow: 0 12px 32px -14px rgb(49 46 129 / 55%);
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  position: relative; isolation: isolate; overflow: hidden; padding: 25px 28px; margin-bottom: 14px;
+  border-radius: 16px; background: linear-gradient(110deg, #16244a 0%, #303284 63%, #4a44cc);
 }
-.hero-title { margin: 0; font-size: 22px; font-weight: 700; color: #fff; }
-.hero-sub { margin: 4px 0 0; font-size: 13px; color: #ccd2fb; }
-.hero-action { background: rgb(255 255 255 / 12%); border-color: rgb(255 255 255 / 28%); color: #fff; }
-.hero-action:hover { background: rgb(255 255 255 / 22%) !important; color: #fff !important; }
+.home-hero::before, .home-hero::after {
+  content: ''; position: absolute; width: 350px; height: 350px; border-radius: 72px; border: 1px solid #ffffff25;
+  transform: rotate(38deg); right: 12%; top: -225px; box-shadow: 0 0 0 32px #ffffff08, 0 0 0 68px #ffffff06; z-index: -1;
+}
+.home-hero::after { top: 26px; right: 24%; }
+.hero-title { margin: 0; font-size: 24px; font-weight: 650; color: #fff; overflow-wrap: anywhere; }
+.hero-sub { display: flex; gap: 8px; align-items: center; margin: 6px 0 0; color: #d3ddff; font-size: 14px; }
+.hero-actions :deep(.ant-btn) { height: 36px; color: white; border-color: #ffffff60; background: #ffffff15; }
+.hero-actions :deep(.ant-btn:hover) { background: #ffffff30; border-color: #fff; }
+.hero-actions :deep(.ant-btn-primary) { background: white; color: var(--ad-color-primary-deep); }
+.hero-actions :deep(.ant-btn-primary:hover) { background: #edf0ff; }
 .home-tabs { margin-bottom: 4px; }
+@media (max-width: 768px) {
+  .home-hero { padding: 20px; }
+  .hero-title { font-size: 21px; }
+}
 </style>

@@ -76,7 +76,7 @@ impl SessionStore {
 
     /// 本地失效 + 跨实例广播（撤销路径统一入口）。
     async fn invalidate_and_broadcast(&self, payload: &str) {
-        self.invalidate_cache();
+        self.cache.invalidate_payload(payload);
         notify::broadcast(&self.pool, payload).await;
     }
 
@@ -219,11 +219,19 @@ impl SessionStore {
 
     /// 删除会话（退出登录）。
     pub async fn remove(&self, token: &str) -> Result<(), sqlx::Error> {
-        sqlx::query("DELETE FROM sys.sys_session WHERE token_hash = $1")
-            .bind(Self::hash_token(token))
-            .execute(&self.pool)
-            .await?;
-        self.invalidate_and_broadcast("logout").await;
+        let removed: Option<(Uuid, Uuid)> = sqlx::query_as(
+            "DELETE FROM sys.sys_session WHERE token_hash=$1 RETURNING tenant_id,id",
+        )
+        .bind(Self::hash_token(token))
+        .fetch_optional(&self.pool)
+        .await?;
+        if let Some((tenant, id)) = removed {
+            self.invalidate_and_broadcast(&format!("session:{tenant}:{id}"))
+                .await;
+        } else {
+            // 其他实例可能已删除并丢失通知，在无法定位旧缓存时保守全清。
+            self.invalidate_and_broadcast("logout").await;
+        }
         Ok(())
     }
 

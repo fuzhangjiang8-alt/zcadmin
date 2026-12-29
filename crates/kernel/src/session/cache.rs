@@ -48,10 +48,33 @@ impl SessionCache {
 
     /// 同步切换代次并清空条目；在失效之前开始的查询不能恢复任何缓存权限。
     pub(super) fn invalidate(&self) {
+        self.invalidate_payload("");
+    }
+
+    /// 仅对可确定的租户、用户、会话做定向失效，角色、断线及未知载荷全清。所有路径切换代次。
+    pub(super) fn invalidate_payload(&self, payload: &str) {
+        use uuid::Uuid;
+        let mut parts = payload.split(':');
+        let kind = parts.next().unwrap_or_default();
+        let tenant = parts.next().and_then(|v| Uuid::parse_str(v).ok());
+        let target = parts.next();
+        let id = target.and_then(|v| Uuid::parse_str(v).ok());
         let mut entries = self.entries.write().unwrap_or_else(|e| e.into_inner());
-        let removed = entries.values.len();
+        let before = entries.values.len();
+        match (kind, tenant, id, parts.next()) {
+            ("tenant", Some(t), None, None) if target.is_none() => {
+                entries.values.retain(|_, (s, _)| s.tenant_id != t)
+            }
+            ("user" | "replace", Some(t), Some(u), None) => entries
+                .values
+                .retain(|_, (s, _)| s.tenant_id != t || s.user_id != u),
+            ("step-up" | "session", Some(t), Some(i), None) => entries
+                .values
+                .retain(|_, (s, _)| s.tenant_id != t || s.id != i),
+            _ => entries.values.clear(),
+        }
+        let removed = before - entries.values.len();
         entries.generation = entries.generation.wrapping_add(1);
-        entries.values.clear();
         if removed > 0 {
             metrics::counter!("session_cache_invalidations_total").increment(removed as u64);
         }
@@ -83,6 +106,22 @@ mod tests {
             authenticated_at: Utc::now(),
             stepped_up_at: None,
         }
+    }
+
+    #[test]
+    fn targeted_invalidation_preserves_unrelated_users_and_blocks_stale_refill() {
+        let c = SessionCache::default();
+        let a = session();
+        let mut b = session();
+        b.tenant_id = a.tenant_id;
+        c.insert("a".into(), a.clone(), 0);
+        c.insert("b".into(), b, 0);
+        c.invalidate_payload(&format!("user:{}:{}", a.tenant_id, a.user_id));
+        c.insert("a".into(), a, 0);
+        assert!(c.get("a").1.is_none());
+        assert!(c.get("b").1.is_some());
+        c.invalidate_payload("user:malformed");
+        assert!(c.get("b").1.is_none());
     }
 
     #[test]

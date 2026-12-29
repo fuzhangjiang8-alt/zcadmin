@@ -187,3 +187,18 @@ fn range_parsing_covers_forms_and_edges() {
     assert_eq!(parse_single_range("items=0-1", 100), None);
     assert_eq!(parse_single_range("bytes=0-0", 0), Some(Unsatisfiable));
 }
+
+/// 两个独立存储实例使用相同挂载路径与密钥时，生成、下载和回收应互相可见。
+#[tokio::test]
+async fn shared_directory_across_instances() {
+    let root = temp_root();
+    let master = crypto();
+    let producer = LocalStorage::new(&root).with_crypto(master.clone());
+    let consumer = LocalStorage::new(&root).with_crypto(master);
+    let key = "export.xlsx";
+    producer.save(key, b"fixture").await.expect("save");
+    assert_eq!(consumer.load(key).await.expect("load"), b"fixture");
+    consumer.remove(key).await.expect("remove");
+    assert!(producer.load(key).await.is_err());
+    std::fs::remove_dir(root).expect("empty test root");
+}

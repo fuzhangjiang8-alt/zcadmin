@@ -6,6 +6,9 @@ target/
 node_modules/
 dist/
 .pnpm-store/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
 *.local
 
 # ---- 环境与密钥（绝不入库）----

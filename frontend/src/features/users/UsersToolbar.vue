@@ -42,7 +42,8 @@
 //   300 行上限（crates/xtask arch-check 会拦），且与「列表展示」是两件事。
 // =============================================================================
 
-import { onUnmounted, ref } from 'vue';
+import { ref } from 'vue';
+import { useExportTask } from '../../api/useExportTask';
 import { message, Modal } from 'ant-design-vue';
 import { useI18n } from 'vue-i18n';
 import { DownOutlined } from '@ant-design/icons-vue';
@@ -61,12 +62,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{ (event: 'changed'): void }>();
 
-interface ExportTaskVo {
-  id: string;
-  status: string;
-  error: string | null;
-}
-
 interface UploadRequestOption {
   file: File;
   onSuccess?: (body: unknown) => void;
@@ -77,7 +72,7 @@ const { t } = useI18n();
 
 const chooseImport = ref(false);
 const dryRun = ref(true);
-const exporting = ref(false);
+const { exporting, exportNow: onExport } = useExportTask('system.users', 'users', () => props.keyword);
 const importing = ref(false);
 const importOpen = ref(false);
 const importResult = ref<ImportResult | null>(null);
@@ -93,53 +88,12 @@ function onPolicyMenu({ key }: { key: string }): void {
   if (key === 'login') loginPolicyOpen.value = true;
 }
 
-/** 组件卸载标志：轮询循环据此停止（在途请求返回后不再继续下一轮）。 */
-let exportCancelled = false;
-onUnmounted(() => {
-  exportCancelled = true;
-});
-
 /** 状态不参与导出，触屏用户也须能在创建任务前确认影响范围。 */
 function confirmExport() {
   if (exporting.value) return;
   if (!props.hasStatus) return void onExport();
   Modal.confirm({ title: t('systemUi.exportScope'), okText: t('users.export'), cancelText: t('common.cancel'),
     onOk: () => { void onExport(); } });
-}
-
-/** 异步导出用户列表：创建任务 → 轮询（退避）→ 下载。 */
-async function onExport(): Promise<void> {
-  exporting.value = true;
-  try {
-    const task = await http.post<ExportTaskVo>('/api/system/export-tasks', {
-      kind: 'system.users',
-      keyword: props.keyword.trim() || null,
-    });
-    for (let i = 0; i < 60; i += 1) {
-      if (exportCancelled) return;
-      // 退避轮询：500ms 起步逐步放缓至 3s 上限，避免任务慢时固定间隔打满接口。
-      await new Promise((resolve) => setTimeout(resolve, Math.min(500 + i * 100, 3000)));
-      if (exportCancelled) return;
-      const pageData = await http.get<{ data: ExportTaskVo[] }>(
-        '/api/system/export-tasks?page=1&size=10',
-      );
-      if (exportCancelled) return;
-      const current = pageData.data.find((row) => row.id === task.id);
-      if (current?.status === 'success') {
-        window.open(`/api/system/export-tasks/${task.id}/download`, '_blank');
-        message.success(t('users.exportDone'));
-        return;
-      }
-      if (current?.status === 'failed') {
-        throw new ApiError('export.failed', current.error ?? t('users.exportFailed'), 500);
-      }
-    }
-    message.warning(t('users.exportPending'));
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : t('users.exportFailed'));
-  } finally {
-    exporting.value = false;
-  }
 }
 
 /** 导入用户：multipart 上传，返回逐行结果。 */

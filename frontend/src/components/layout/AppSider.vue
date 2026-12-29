@@ -8,15 +8,22 @@
     theme="dark"
     class="sider"
   >
-    <div class="brand" :class="{ 'brand-collapsed': collapsed }">
-      <span class="brand-badge">Z</span>
+    <router-link to="/" class="brand" :class="{ 'brand-collapsed': collapsed }" :aria-label="t('nav.home')" @click="emit('navigate')">
+      <BrandMark class="brand-badge" />
       <span v-if="!collapsed" class="brand-text">{{ t('common.appName') }}</span>
-    </div>
+    </router-link>
 
     <!-- 只有菜单区滚动：品牌区与折叠宽度都保持稳定，长菜单不会把品牌顶走 -->
     <div class="menu-scroll">
+      <nav v-if="favorites.length && !collapsed" class="favorites" :aria-label="t('layout.favorites')">
+        <div class="section-label"><StarFilled />{{ t('layout.favorites') }}</div>
+        <router-link v-for="item in favorites" :key="item.path" :to="item.path" :title="item.title" @click="emit('navigate')">
+          <component :is="resolveMenuIcon(item.icon, item.path)" /><span>{{ item.title }}</span>
+        </router-link>
+      </nav>
       <a-menu
         mode="inline"
+        :inline-indent="17"
         theme="dark"
         :selected-keys="selectedKeys"
         :open-keys="openKeys"
@@ -46,6 +53,10 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { StarFilled } from '@ant-design/icons-vue';
+import { useWorkspace } from '../../features/system/useWorkspace';
+import { resolveMenuIcon } from './menu-icons';
+import BrandMark from './BrandMark.vue';
 import MenuBranches from './MenuBranches.vue';
 import { findMenuHit } from './menu';
 import type { MenuNode } from './menu';
@@ -59,6 +70,7 @@ const SIDER_WIDTH = 232;
 const SIDER_COLLAPSED_WIDTH = 72;
 
 const { t } = useI18n();
+const { favorites } = useWorkspace();
 const route = useRoute();
 const router = useRouter();
 
@@ -119,7 +131,7 @@ watch(
 .sider :deep(.ant-layout-sider-children) {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100dvh;
 }
 
 /* ---- 品牌区：固定高度，不随菜单滚动 ---- */
@@ -138,27 +150,15 @@ watch(
   justify-content: center;
   padding: 0;
 }
-.brand-badge {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9px;
-  font-size: 15px;
-  font-weight: 700;
-  color: #fff;
-  /* 单色相渐变：原来靛蓝→青绿的双色标记和品牌色打架 */
-  background: linear-gradient(135deg, #6366f1, var(--ad-color-primary-deep));
-  box-shadow: 0 4px 10px rgb(79 70 229 / 35%);
-}
-.brand-text {
-  font-size: 15px;
-  font-weight: 600;
-  color: #e9edf5;
-  letter-spacing: 0.4px;
-}
+.brand-badge { font-size: 34px; flex: none; }
+.brand-text { font-size: 16px; font-weight: 650; color: white; text-overflow: ellipsis; overflow: hidden; }
+.favorites { border-bottom: 1px solid #ffffff20; padding-bottom: 12px; margin-bottom: 10px; }
+.section-label, .favorites a { display: flex; gap: 10px; align-items: center; padding: 0 17px; }
+.section-label { color: #b1bed4; height: 32px; font-size: 12px; }
+.section-label :deep(svg) { color: #ffd16a; }
+.favorites a { color: #dce5f6; height: 36px; border-radius: 8px; }
+.favorites a:hover, .favorites .router-link-exact-active { color: white; background: var(--ad-sider-item-hover-bg); }
+.favorites a span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- 菜单区：唯一的滚动容器 ---- */
 .menu-scroll {
@@ -179,7 +179,7 @@ watch(
 .sider :deep(.ant-menu-dark) {
   background: transparent;
   border-inline-end: none;
-  font-size: 13.5px;
+  font-size: 14px;
 }
 /* 子菜单容器默认用近黑的 --colorSubItemBg，与侧栏底色不同会切出一块深色方块 */
 .sider :deep(.ant-menu-dark .ant-menu-sub),
@@ -191,6 +191,7 @@ watch(
   height: 40px;
   line-height: 40px;
   margin: 3px 0;
+  width: 100%;
   border-radius: 10px;
   color: var(--ad-sider-item);
   transition: background 0.18s ease, color 0.18s ease;
@@ -215,8 +216,8 @@ watch(
 .sider :deep(.ant-menu-dark .ant-menu-item-selected:hover) {
   color: #fff;
   /* 实心品牌色：渐变胶囊在深底上过亮，也和 antd 选中态不是一套语言 */
-  background: var(--ad-color-primary);
-  box-shadow: 0 4px 12px rgb(79 70 229 / 30%);
+  background: #493fd1;
+  font-weight: 600;
 }
 /* 折叠态：antd 用 50% 内边距居中图标，这里保证与折叠宽度对齐 */
 .sider :deep(.ant-menu-inline-collapsed) {

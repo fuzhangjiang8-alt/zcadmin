@@ -1,5 +1,6 @@
 <template>
   <a-layout class="layout">
+    <a class="skip" href="#workspace-main" @click.prevent="content?.focus()">{{ t('layout.skip') }}</a>
     <AppSider v-if="!narrow" :menus="menus" :collapsed="collapsed" />
     <a-drawer v-else :open="!collapsed" placement="left" :closable="false" :width="232"
       :body-style="{ padding: 0, background: 'var(--ad-sider-bg)' }" @close="collapsed = true">
@@ -19,7 +20,7 @@
         <a-alert v-if="menusQuery.isError.value" type="warning" show-icon :message="t('systemUi.navError')">
           <template #action><a-button size="small" @click="menusQuery.refetch()">{{ t('common.refresh') }}</a-button></template>
         </a-alert>
-        <div class="content-inner" :class="{ 'system-page': route.path.startsWith('/system/') }">
+        <div id="workspace-main" ref="content" tabindex="-1" class="content-inner" :class="{ 'system-page': route.path.startsWith('/system/') }">
           <router-view />
         </div>
       </a-layout-content>
@@ -41,6 +42,7 @@
 //   - 退出必须等服务端撤销成功后才清理本地身份，失败保留当前页面，避免假退出。
 // =============================================================================
 
+import { provideWorkspace } from '../features/system/useWorkspace';
 import { useNarrow } from '../composables/useNarrow';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -62,6 +64,7 @@ const route = useRoute();
 const { currentUser } = useSession();
 
 // 窄屏导航改为抽屉，主内容不再永久让出图标栏宽度。
+const content = ref<HTMLElement>();
 const narrow = useNarrow();
 const collapsed = ref(narrow.value);
 watch(narrow, value => { collapsed.value = value; });
@@ -69,6 +72,7 @@ watch(
   () => route.path,
   () => {
     if (narrow.value) collapsed.value = true;
+    content.value?.parentElement?.scrollTo(0, 0);
   },
 );
 const pwdOpen = ref(false);
@@ -89,6 +93,7 @@ const menusQuery = useQuery({
   queryFn: ({ signal }) => http.get<MenuNode[]>('/api/system/menus', signal),
 });
 const menus = computed(() => localizeMenuTree(menusQuery.data.value ?? [], t));
+provideWorkspace(menus);
 
 
 async function load(): Promise<void> {
@@ -117,19 +122,25 @@ onMounted(load);
 /* 整页锁定视口高度：侧边栏与顶栏固定，只有内容区滚动 */
 .layout {
   height: 100vh;
+  height: 100dvh;
+  background: var(--ad-color-bg);
   overflow: hidden;
 }
 
 /* 右侧主区允许收缩，避免宽表格把侧边栏挤变形 */
+.skip { position: absolute; z-index: 99; top: 8px; left: 8px; transform: translateY(-160%); padding: 8px; background: white; }
+.skip:focus { transform: none; }
+.content-inner:focus { outline: none; }
 .main {
+  background: transparent;
   min-width: 0;
 }
 
 /* 唯一的滚动容器：顶栏因此天然固定，无需 sticky */
 .content {
-  height: calc(100vh - var(--ad-header-h));
+  min-height: 0;
   overflow-y: auto;
-  padding: 20px 24px 32px;
+  padding: 20px 22px 22px;
 }
 
 /* 自适应铺满可用宽度：不再设最大宽度，避免宽屏下内容区两侧留白 */

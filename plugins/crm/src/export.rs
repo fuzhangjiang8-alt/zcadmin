@@ -18,8 +18,8 @@ pub fn contracts<'a>(conn: &'a mut PgConnection, ctx: &'a ExportContext) -> Expo
             FROM crm.contract c
             WHERE c.deleted_at IS NULL AND c.tenant_id = $1
               {}
-            ORDER BY c.created_at DESC
-            LIMIT 20000
+            ORDER BY c.created_at DESC, c.id DESC
+            LIMIT 20001
             "#,
             scope_filter("$2", "$3", "$4")
         );
@@ -31,6 +31,7 @@ pub fn contracts<'a>(conn: &'a mut PgConnection, ctx: &'a ExportContext) -> Expo
             .fetch_all(&mut *conn)
             .await?;
 
+        check_size(rows.len())?;
         let row_count = rows.len();
         let bytes = kernel::xlsx::run_anyhow(move || {
             let mut wb = Workbook::new();
@@ -84,8 +85,8 @@ pub fn payments<'a>(conn: &'a mut PgConnection, ctx: &'a ExportContext) -> Expor
             JOIN crm.contract ct ON ct.id = c.contract_id
             WHERE c.deleted_at IS NULL AND c.tenant_id = $1
               {}
-            ORDER BY c.paid_at DESC NULLS LAST, c.created_at DESC
-            LIMIT 20000
+            ORDER BY c.paid_at DESC NULLS LAST, c.created_at DESC, c.id DESC
+            LIMIT 20001
             "#,
             scope_filter("$2", "$3", "$4")
         );
@@ -97,6 +98,7 @@ pub fn payments<'a>(conn: &'a mut PgConnection, ctx: &'a ExportContext) -> Expor
             .fetch_all(&mut *conn)
             .await?;
 
+        check_size(rows.len())?;
         let row_count = rows.len();
         let bytes = kernel::xlsx::run_anyhow(move || {
             let mut wb = Workbook::new();
@@ -158,8 +160,8 @@ pub fn opportunities<'a>(conn: &'a mut PgConnection, ctx: &'a ExportContext) -> 
             JOIN crm.customer cu ON cu.id = c.customer_id
             WHERE c.deleted_at IS NULL AND c.tenant_id = $1
               {}
-            ORDER BY c.created_at DESC
-            LIMIT 20000
+            ORDER BY c.created_at DESC, c.id DESC
+            LIMIT 20001
             "#,
             scope_filter("$2", "$3", "$4")
         );
@@ -171,6 +173,7 @@ pub fn opportunities<'a>(conn: &'a mut PgConnection, ctx: &'a ExportContext) -> 
             .fetch_all(&mut *conn)
             .await?;
 
+        check_size(rows.len())?;
         let row_count = rows.len();
         let bytes = kernel::xlsx::run_anyhow(move || {
             let mut wb = Workbook::new();
@@ -217,5 +220,22 @@ inventory::submit! {
         kind: "crm.opportunities",
         permission: "crm:opportunity:list",
         run: opportunities,
+    }
+}
+
+/// 多查一行识别溢出，旧导出契约无法表达截断时禁止发布缺行文件。
+pub(crate) fn check_size(count: usize) -> anyhow::Result<()> {
+    if count > 20_000 {
+        return Err(kernel::error::AppError::Validation("export.row_limit".into()).into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn exact_limit_is_complete() {
+        assert!(super::check_size(20_000).is_ok());
+        assert!(super::check_size(20_001).is_err());
     }
 }

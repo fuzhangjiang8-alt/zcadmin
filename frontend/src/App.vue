@@ -27,6 +27,7 @@ const antdLocale = computed(() => (locale.value === 'en-US' ? enUS : zhCN));
 watch(
   locale,
   (value) => {
+    document.documentElement.lang = value;
     dayjs.locale(value === 'en-US' ? 'en' : 'zh-cn');
   },
   { immediate: true },

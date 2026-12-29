@@ -15,18 +15,18 @@
   --ad-color-primary-soft: #eef0ff;
 
   /* ---- 中性色：低饱和冷灰，避免整页发蓝发脏 ---- */
-  --ad-color-bg: #f5f6f8;
+  --ad-color-bg: #f3f5fa;
   --ad-color-surface: #fff;
   --ad-border: #e6e9ef;
   --ad-border-strong: #d8dde6;
   --ad-color-text: #1b2230;
   --ad-color-text-secondary: #667085;
-  --ad-color-text-tertiary: #98a2b3;
+  --ad-color-text-tertiary: #737e92;
 
   /* ---- 侧栏：深海军蓝，去掉了原来的紫色径向光晕 ---- */
-  --ad-sider-bg: #151b2b;
-  --ad-sider-item: #9aa4b8;
-  --ad-sider-item-hover-bg: #1f2739;
+  --ad-sider-bg: #131e35;
+  --ad-sider-item: #b6c3da;
+  --ad-sider-item-hover-bg: #223250;
 
   /* ---- 布局骨架（侧栏与顶栏共用同一高度，避免出现 2px 错位） ---- */
   --ad-header-h: 60px;
@@ -64,6 +64,12 @@ body {
   -webkit-font-smoothing: antialiased;
   /* 关闭移动端点击高亮，避免按钮闪烁 */
   -webkit-tap-highlight-color: transparent;
+}
+
+/* 自定义导航与工具按钮拥有与组件库一致的键盘焦点，鼠标点击不产生常驻描边。 */
+:where(button, a, [tabindex]):focus-visible {
+  outline: 2px solid #726bea;
+  outline-offset: 2px;
 }
 
 code {
@@ -225,7 +231,10 @@ code {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .content-inner > * {
-    animation: none;
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
   }
 }

@@ -1978,6 +1978,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-im"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "inventory",
+ "kernel",
+ "serde",
+ "sqlx",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "plugin-iot"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "inventory",
+ "kernel",
+ "serde",
+ "sqlx",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "plugin-workflow"
 version = "0.1.0"
 dependencies = [
@@ -2671,6 +2700,8 @@ dependencies = [
  "opentelemetry_sdk",
  "plugin-crm",
  "plugin-demo",
+ "plugin-im",
+ "plugin-iot",
  "plugin-workflow",
  "rust_xlsxwriter",
  "serde",

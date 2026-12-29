@@ -23,8 +23,8 @@ pub fn contacts<'a>(conn: &'a mut PgConnection, ctx: &'a ExportContext) -> Expor
             JOIN crm.customer cu ON cu.id = c.customer_id
             WHERE c.deleted_at IS NULL AND c.tenant_id = $1
               {}
-            ORDER BY c.created_at DESC
-            LIMIT 20000
+            ORDER BY c.created_at DESC, c.id DESC
+            LIMIT 20001
             "#,
             scope_filter("$2", "$3", "$4")
         );
@@ -46,6 +46,7 @@ pub fn contacts<'a>(conn: &'a mut PgConnection, ctx: &'a ExportContext) -> Expor
             .bind(ctx.dept_id)
             .fetch_all(&mut *conn)
             .await?;
+        crate::export::check_size(enc_rows.len())?;
         // 先解密（密文优先，遗留明文兼容），再按同一口径打码。
         let rows: Vec<(String, String, String, String, String, String)> = enc_rows
             .into_iter()

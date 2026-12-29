@@ -59,7 +59,9 @@ export interface OpsOverviewVo {
   routes: RouteMetricVo[];
 }
 
+/** 运维下钻；旧服务没有 runs，非平台用户返回空列表。 */
 export interface OpsDetailVo {
+  runs?: import('../../types/api').components['schemas']['JobRunVo'][];
   section: string;
   status: string;
   items: { label: string; value: string; level: string }[];

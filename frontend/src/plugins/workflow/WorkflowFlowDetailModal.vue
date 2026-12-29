@@ -112,6 +112,7 @@
 </template>
 
 <script setup lang="ts">
+import { Steps as ASteps, Step as AStep } from 'ant-design-vue';
 // 审批流程详情：时间顺序步骤视图与单级审批回退展示。
 import { computed } from 'vue';
 import { useQuery } from '@tanstack/vue-query';

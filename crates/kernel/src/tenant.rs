@@ -96,6 +96,25 @@ impl TenantTx {
         Ok(this)
     }
 
+    /// 为已鉴权平台用户开启一致性只读快照，避免三张对账表跨越同一笔收退款。
+    /// 非平台身份或连接失败返回错误；平台标记仅在当前事务有效。
+    pub(crate) async fn platform_snapshot(
+        pool: &sqlx::PgPool,
+        user: &CurrentUser,
+    ) -> Result<Self, AppError> {
+        if !user.is_super_admin() {
+            return Err(AppError::Forbidden);
+        }
+        let mut tx = Self::export_snapshot(pool, user.tenant_id).await?;
+        sqlx::query(
+            "SELECT set_config('app.platform','on',true),set_config('app.user_id',$1,true)",
+        )
+        .bind(user.user_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+        Ok(tx)
+    }
+
     /// 提交事务。未调用则 Drop 时自动回滚。
     pub async fn commit(self) -> Result<(), AppError> {
         self.tx.commit().await?;

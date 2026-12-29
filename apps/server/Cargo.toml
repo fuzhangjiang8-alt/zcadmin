@@ -31,9 +31,13 @@ tracing-opentelemetry = { workspace = true }
 plugin-demo = { workspace = true, optional = true }
 plugin-crm = { path = "../../plugins/crm", optional = true }
 plugin-workflow = { path = "../../plugins/workflow", optional = true }
+plugin-iot = { path = "../../plugins/iot", optional = true }
+plugin-im = { path = "../../plugins/im", optional = true }
 
 [features]
-default = ["plugin-demo", "plugin-crm", "plugin-workflow"]
+default = ["plugin-demo", "plugin-crm", "plugin-workflow", "plugin-iot", "plugin-im"]
+plugin-iot = ["dep:plugin-iot"]
+plugin-im = ["dep:plugin-im"]
 plugin-demo = ["dep:plugin-demo"]
 plugin-crm = ["dep:plugin-crm"]
 plugin-workflow = ["dep:plugin-workflow"]

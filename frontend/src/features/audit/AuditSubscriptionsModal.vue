@@ -82,6 +82,9 @@ const template = ref('');
 
 const alertColumns = computed(() => [
   { title: t('audit.colAction'), dataIndex: 'action', key: 'action' },
+  { title: t('tenants.colAmount'), key: 'amountCents',
+    customRender: ({ record }: { record: { amountCents?: number | null; currency?: string | null } }) =>
+      record.amountCents == null ? '—' : [record.amountCents, record.currency].join(' ') },
   { title: t('audit.colCount'), dataIndex: 'count', key: 'count', width: 90 },
   { title: t('audit.colWindowStart'), dataIndex: 'windowStart', key: 'windowStart', width: 190 },
   { title: t('audit.colActions'), key: 'actions', width: 90 },

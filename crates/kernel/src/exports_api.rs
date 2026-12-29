@@ -12,12 +12,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::exports::find_export;
-use crate::exports_runner::{mark_failed, run_export, ExportJob};
+use crate::exports_runner::required_permission;
 
 /// 导出任务路由（挂在根路径下）。
 pub fn routes() -> axum::Router<AppState> {
-    use axum::routing::{delete, get};
+    use axum::routing::get;
     axum::Router::new()
         .route(
             "/export-tasks",
@@ -30,7 +29,10 @@ pub fn routes() -> axum::Router<AppState> {
             "/export-tasks/{id}/download",
             get(crate::exports_download::download),
         )
-        .route("/export-tasks/{id}", delete(delete_task))
+        .route(
+            "/export-tasks/{id}",
+            get(crate::exports_download::task).delete(delete_task),
+        )
 }
 
 /// 导出任务视图。
@@ -49,6 +51,10 @@ pub struct ExportTaskVo {
     pub file_name: Option<String>,
     /// 行数。
     pub total_rows: Option<i64>,
+    /// 已认领次数。
+    pub attempts: i32,
+    /// 内置导出是否因超过上限而截断。
+    pub truncated: bool,
     /// 失败原因。
     pub error: Option<String>,
     /// 创建时间。
@@ -97,7 +103,7 @@ async fn list_tasks(
         return Err(AppError::Forbidden);
     }
     let rows = sqlx::query_as::<_, ExportTaskVo>(
-        "SELECT id, kind, keyword, status, file_name, total_rows, error, created_at, finished_at, filters
+        "SELECT id, kind, keyword, status, file_name, total_rows, error, created_at, finished_at, filters, attempts, truncated
          FROM sys.sys_export_task WHERE tenant_id = $1 AND user_id = $2
          ORDER BY created_at DESC, id LIMIT $3 OFFSET $4",
     )
@@ -142,14 +148,8 @@ async fn create_task(
     axum::Json(req): axum::Json<CreateExportRequest>,
 ) -> Result<ApiResponse<ExportTaskVo>, AppError> {
     let kind = req.kind.trim();
-    let required = match kind {
-        "system.audit" => "system:audit:list",
-        "system.users" => "system:user:list",
-        other => find_export(other)
-            .filter(|_| crate::plugin::registration_enabled(other, &state.config.plugins.disabled))
-            .map(|r| r.permission)
-            .ok_or_else(|| AppError::Validation("不支持的导出类型".into()))?,
-    };
+    let required = required_permission(&state, kind)
+        .ok_or_else(|| AppError::Validation("不支持的导出类型".into()))?;
     if !user.has_permission(required) {
         return Err(AppError::Forbidden);
     }
@@ -177,9 +177,10 @@ async fn create_task(
         "resourceType": req.resource_type, "ip": req.ip, "userAgent": req.user_agent, "from": req.from, "to": req.to
     });
     let vo = sqlx::query_as::<_, ExportTaskVo>(
-        "INSERT INTO sys.sys_export_task (id, tenant_id, user_id, kind, keyword, filters)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, kind, keyword, status, file_name, total_rows, error, created_at, finished_at, filters",
+        "INSERT INTO sys.sys_export_task (id, tenant_id, user_id, kind, keyword, filters,
+            request_scope, request_dept_id, request_sensitive)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING id, kind, keyword, status, file_name, total_rows, error, created_at, finished_at, filters, attempts, truncated",
     )
     .bind(task_id)
     .bind(user.tenant_id)
@@ -187,9 +188,14 @@ async fn create_task(
     .bind(kind)
     .bind(&req.keyword)
     .bind(&filters)
+    .bind(&user.data_scope)
+    .bind(user.dept_id)
+    .bind(user.has_permission(crate::perms::USER_VIEW_SENSITIVE))
     .fetch_one(&mut *tx)
     .await?;
+    crate::exports_queue::enqueue(&mut tx, user.tenant_id).await?;
     tx.commit().await?;
+    state.export_wakeup.notify_one();
 
     crate::audit::record_user(
         &state.db,
@@ -201,43 +207,10 @@ async fn create_task(
     )
     .await;
 
-    let state_clone = state.clone();
-    let job = ExportJob {
-        task_id,
-        tenant_id: user.tenant_id,
-        user_id: user.user_id,
-        kind: kind.to_string(),
-        keyword: req.keyword,
-        resource_type: req.resource_type,
-        ip: req.ip,
-        user_agent: req.user_agent,
-        from: req.from,
-        to: req.to,
-        data_scope: user.data_scope,
-        dept_id: user.dept_id,
-    };
-    let tenant_id = user.tenant_id;
-    let user_id = user.user_id;
-    tokio::spawn(async move {
-        if let Err(e) = run_export(&state_clone, job).await {
-            // 错误链可能含 SQL、文件路径、内部结构：只写日志（连 cause 一起），
-            // 落库与回传客户端的一律是稳定文案。
-            tracing::error!(task = %task_id, error = %format!("{e:#}"), "导出任务失败");
-            mark_failed(
-                &state_clone,
-                task_id,
-                tenant_id,
-                user_id,
-                "导出失败（内部错误），请稍后重试或联系管理员",
-            )
-            .await;
-        }
-    });
-
     Ok(ApiResponse::new(vo))
 }
 
-/// 删除导出任务（同时清理已生成的文件）。
+/// 取消或删除本人任务。产物回收与任务删除同时提交，提交失败不会删除文件。
 #[utoipa::path(
     delete,
     path = "/api/system/export-tasks/{id}",
@@ -254,6 +227,7 @@ async fn delete_task(
     if !user.has_permission(crate::perms::EXPORT_LIST) {
         return Err(AppError::Forbidden);
     }
+    crate::exports_queue::cancel(&mut tx, user.tenant_id, user.user_id, id).await?;
     let key: Option<Option<String>> = sqlx::query_scalar(
         "DELETE FROM sys.sys_export_task WHERE id = $1 AND tenant_id = $2 AND user_id = $3 RETURNING file_key",
     )
@@ -262,7 +236,9 @@ async fn delete_task(
     .bind(user.user_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let key = key.ok_or(AppError::NotFound)?;
+    if let Some(key) = key.ok_or(AppError::NotFound)? {
+        crate::storage_gc::enqueue(&mut tx, &key, false, "export_delete").await?;
+    }
     tx.commit().await?;
     crate::audit::record_user(
         &state.db,
@@ -273,10 +249,5 @@ async fn delete_task(
         None,
     )
     .await;
-    if let Some(key) = key {
-        if let Err(e) = state.storage.remove(&key).await {
-            tracing::warn!(error = %e, key = %key, "删除导出文件失败");
-        }
-    }
     Ok(ApiResponse::new(()))
 }

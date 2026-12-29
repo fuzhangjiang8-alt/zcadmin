@@ -1,9 +1,13 @@
 <template>
-  <div class="tools">
+  <div class="tools" :class="{ folded: narrow && !expanded }">
+    <button v-if="narrow" type="button" class="filter-switch" :aria-expanded="expanded" @click="expanded = !expanded">
+      <FilterFilled v-if="state.filtered || state.searchText" /><FilterOutlined v-else />
+      {{ t('layout.filters') }}<UpOutlined v-if="expanded" /><DownOutlined v-else />
+    </button>
     <a-button v-if="state.filtered || state.searchText" type="link" size="small" @click="state.clearFilters()">
       {{ t('systemUi.clear') }}
     </a-button>
-    <span v-if="total !== undefined" class="count">{{ t('systemUi.records', { n: total }) }}</span>
+    <span v-if="total !== undefined" class="count" aria-live="polite">{{ t('systemUi.records', { n: total }) }}</span>
     <a-tooltip :title="t('common.refresh')">
       <a-button type="text" :loading="loading" :aria-label="t('common.refresh')" @click="emit('refresh')">
         <template #icon><ReloadOutlined /></template>
@@ -30,9 +34,10 @@
 
 <script setup lang="ts">
 // 表格设置只改变本次会话的展示，不变更表格数据或写权限。
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { ReloadOutlined, SettingOutlined } from '@ant-design/icons-vue';
+import { useNarrow } from '../../composables/useNarrow';
+import { ReloadOutlined, SettingOutlined, FilterOutlined, FilterFilled, UpOutlined, DownOutlined } from '@ant-design/icons-vue';
 import type { useSystemList } from './useSystemList';
 const props = defineProps<{
   state: ReturnType<typeof useSystemList>['tools'];
@@ -41,6 +46,12 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ refresh: [] }>();
 const { t } = useI18n();
+const narrow = useNarrow();
+// 只折叠输入控件，不卸载筛选状态。返回已有条件的列表时自动展示条件。
+const expanded = ref(Boolean(props.state.filtered || props.state.searchText));
+watch(narrow, small => {
+  if (small && (props.state.filtered || props.state.searchText)) expanded.value = true;
+});
 const options = computed(() => props.columns.slice(1).filter(col => !['actions', 'detail'].includes(col.key)));
 function toggleDensity() {
   const state = props.state;
@@ -61,4 +72,10 @@ function toggle(key: string) {
 .prefs strong { padding-top: 8px; border-top: 1px solid var(--ad-border); font-size: 12px; color: var(--ad-color-text-secondary); }
 .prefs :deep(.ant-checkbox-wrapper) { margin-inline-start: 0; }
 .failure { flex: 1 0 100%; }
+.filter-switch { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 8px 0;
+  color: var(--ad-color-primary-deep); margin-right: auto; font-size: 13px; font-weight: 500; cursor: pointer; }
+@media (max-width: 768px) {
+  .tools { width: 100%; flex-wrap: wrap; }
+  .tools :deep(.ant-btn-text) { width: 36px; height: 36px; }
+}
 </style>

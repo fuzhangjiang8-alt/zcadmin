@@ -28,6 +28,8 @@ export class ApiError extends Error {
   readonly status: number;
   /** 服务端 Retry-After（秒）；429/503 时有值，供调用方退避而不是立即重试。 */
   readonly retryAfter?: number;
+  /** 传输失败标记，不改变既有 HTTP 状态和业务码。 */
+  readonly disconnected: boolean;
 
   /** 保留 HTTP 状态和机器码，供页面决定提示或跳转。 */
   constructor(
@@ -39,12 +41,14 @@ export class ApiError extends Error {
     status: number,
     /** Retry-After 秒数（可选） */
     retryAfter?: number,
+    disconnected = false,
   ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
     this.retryAfter = retryAfter;
+    this.disconnected = disconnected;
   }
 }
 
@@ -61,13 +65,44 @@ function problemFields(payload: unknown): ProblemDetails {
   return payload && typeof payload === 'object' ? (payload as ProblemDetails) : {};
 }
 
+// 注入展示文案，不让底层客户端反向依赖 Vue；无 UI 的调用方仍可依据状态码处理。
+let errorText: ((reason: 'disconnected' | 'serverError') => string) | undefined;
+
+/** 注册当前语言的连接与服务错误文案，切换语言后下一次请求立即生效。 */
+export function setServiceErrorText(format: NonNullable<typeof errorText>): void {
+  errorText = format;
+}
+
+/** 判断是否为后端连接失败；真实应用错误、过载和用户取消不属于此类。 */
+export function isDisconnected(error: unknown): boolean {
+  return error instanceof ApiError && error.disconnected;
+}
+
+/** 仅将网络层的 fetch 失败转换为连接提示，保留主动取消，不自动重发写请求。 */
+async function send(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, { ...init, credentials: 'include' });
+  } catch (error) {
+    if (init.signal?.aborted || !(error instanceof TypeError)) throw error;
+    throw new ApiError('client.disconnected', errorText?.('disconnected') ?? error.message, 0, undefined, true);
+  }
+}
+
 /** 错误响应统一转 ApiError（JSON 错误与下载错误共用，避免各页面重复解析）。 */
-function toApiError(response: Response, payload: unknown): ApiError {
+function toApiError(response: Response, payload: unknown, empty = false): ApiError {
   const problem = problemFields(payload);
+  // 旧版 Vite 代理断连时返回空的 text/plain 500；新版代理明确返回 502。
+  const legacyProxy = response.status === 500 && empty
+    && response.headers.get('content-type')?.startsWith('text/plain');
+  if (legacyProxy || (payload === null && [502, 504].includes(response.status))) {
+    return new ApiError('sys.internal.unexpected', errorText?.('disconnected') ?? `HTTP ${response.status}`,
+      response.status, parseRetryAfter(response), true);
+  }
   return new ApiError(
     typeof problem.code === 'string' ? problem.code : 'sys.internal.unexpected',
     typeof problem.detail === 'string' ? problem.detail
-      : typeof problem.title === 'string' ? problem.title : `HTTP ${response.status}`,
+      : typeof problem.title === 'string' ? problem.title
+      : (response.status >= 500 ? errorText?.('serverError') : undefined) ?? `HTTP ${response.status}`,
     response.status,
     parseRetryAfter(response),
   );
@@ -93,11 +128,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const response = await fetch(path, {
-    ...init,
-    credentials: 'include',
-    headers,
-  });
+  const response = await send(path, { ...init, headers });
 
   // 204 No Content：没有响应体，直接返回 undefined
   if (response.status === 204) {
@@ -114,7 +145,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 
   if (!response.ok) {
     notifyUnauthorized(path, response.status);
-    throw toApiError(response, payload);
+    throw toApiError(response, payload, !text.trim());
   }
 
   if (!payload || typeof payload !== 'object' || !Object.hasOwn(payload, 'data')) {
@@ -133,13 +164,16 @@ async function upload<T>(path: string, formData: FormData, signal?: AbortSignal)
  * 失败时按 problem+json 转 ApiError（保留 detail），成功返回 Blob 交调用方保存。
  */
 async function downloadBlob(path: string, body?: unknown, signal?: AbortSignal): Promise<Blob> {
-  const response = await fetch(path, {
-    method: 'POST',
-    credentials: 'include',
-    signal,
+  return fetchBlob(path, {
+    method: 'POST', signal,
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+/** GET 导出与 POST 报告共用错误和身份处理，禁止把错误 JSON 保存成文件。 */
+async function fetchBlob(path: string, init: RequestInit): Promise<Blob> {
+  const response = await send(path, init);
   if (!response.ok) {
     notifyUnauthorized(path, response.status);
     const payload: unknown = await response.json().catch(() => null);
@@ -160,4 +194,5 @@ export const http = {
   delete: <T>(path: string, signal?: AbortSignal) => request<T>(path, { method: 'DELETE', signal }),
   upload,
   downloadBlob,
+  getBlob: (path: string, signal?: AbortSignal) => fetchBlob(path, { method: 'GET', signal }),
 };

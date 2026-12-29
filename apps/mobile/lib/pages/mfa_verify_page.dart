@@ -5,9 +5,11 @@
 import 'package:flutter/material.dart';
 
 import '../api_client.dart';
+import '../ui/auth_layout.dart';
 
 class MfaVerifyPage extends StatefulWidget {
-  const MfaVerifyPage({super.key, required this.api, required this.challengeToken});
+  const MfaVerifyPage(
+      {super.key, required this.api, required this.challengeToken});
   final ApiClient api;
   final String challengeToken;
 
@@ -32,7 +34,8 @@ class _MfaVerifyPageState extends State<MfaVerifyPage> {
       _error = null;
     });
     try {
-      final outcome = await widget.api.verifyMfa(widget.challengeToken, _code.text);
+      final outcome =
+          await widget.api.verifyMfa(widget.challengeToken, _code.text);
       if (!mounted) return;
       Navigator.of(context).pop(outcome);
     } catch (e) {
@@ -44,13 +47,11 @@ class _MfaVerifyPageState extends State<MfaVerifyPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('两步验证')),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
+    return AuthLayout(
+        back: true,
+        title: '两步验证',
+        subtitle: '请输入验证器中的 6 位动态码，或使用恢复码登录。',
         children: [
-          const Text('请输入验证器中的 6 位动态码，或使用恢复码登录。'),
-          const SizedBox(height: 16),
           TextField(
             controller: _code,
             keyboardType: TextInputType.text,
@@ -72,8 +73,6 @@ class _MfaVerifyPageState extends State<MfaVerifyPage> {
                   )
                 : const Text('验证并登录'),
           ),
-        ],
-      ),
-    );
+        ]);
   }
 }
