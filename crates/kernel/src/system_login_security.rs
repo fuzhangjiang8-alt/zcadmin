@@ -162,6 +162,9 @@ pub struct LoginPolicyVo {
     pub lock_seconds: i64,
     /// 预警百分比。
     pub warning_percent: i32,
+    /// 登录是否要求图文验证码（默认关闭，兼容既有客户端）。
+    #[serde(default)]
+    pub captcha_enabled: bool,
 }
 
 /// 查询登录风控策略。
@@ -178,7 +181,7 @@ async fn get_login_policy(
 ) -> Result<ApiResponse<LoginPolicyVo>, AppError> {
     require_perm(&user, "system:config:list")?;
     let row: Option<LoginPolicyVo> = sqlx::query_as(
-        "SELECT max_failed_attempts, lock_seconds::bigint, warning_percent
+        "SELECT max_failed_attempts, lock_seconds::bigint, warning_percent, captcha_enabled
          FROM sys.sys_login_policy WHERE tenant_id = $1",
     )
     .bind(user.tenant_id)
@@ -189,6 +192,7 @@ async fn get_login_policy(
         max_failed_attempts: 5,
         lock_seconds: 900,
         warning_percent: 60,
+        captcha_enabled: false,
     })))
 }
 
@@ -217,7 +221,7 @@ async fn update_login_policy(
         return Err(AppError::Validation("预警百分比必须在 1-99".into()));
     }
     let old: LoginPolicyVo = sqlx::query_as(
-        "SELECT max_failed_attempts, lock_seconds::bigint, warning_percent
+        "SELECT max_failed_attempts, lock_seconds::bigint, warning_percent, captcha_enabled
          FROM sys.sys_login_policy WHERE tenant_id = $1",
     )
     .bind(user.tenant_id)
@@ -227,21 +231,24 @@ async fn update_login_policy(
         max_failed_attempts: 5,
         lock_seconds: 900,
         warning_percent: 60,
+        captcha_enabled: false,
     });
     sqlx::query(
         "INSERT INTO sys.sys_login_policy
-            (tenant_id, max_failed_attempts, lock_seconds, warning_percent, updated_at)
-         VALUES ($1, $2, $3, $4, now())
+            (tenant_id, max_failed_attempts, lock_seconds, warning_percent, captcha_enabled, updated_at)
+         VALUES ($1, $2, $3, $4, $5, now())
          ON CONFLICT (tenant_id) DO UPDATE
          SET max_failed_attempts = EXCLUDED.max_failed_attempts,
              lock_seconds = EXCLUDED.lock_seconds,
              warning_percent = EXCLUDED.warning_percent,
+             captcha_enabled = EXCLUDED.captcha_enabled,
              updated_at = now()",
     )
     .bind(user.tenant_id)
     .bind(req.max_failed_attempts)
     .bind(req.lock_seconds as i32)
     .bind(req.warning_percent)
+    .bind(req.captcha_enabled)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

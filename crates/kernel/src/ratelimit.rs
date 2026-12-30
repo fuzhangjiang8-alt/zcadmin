@@ -184,6 +184,20 @@ pub async fn login(req: Request<Body>, next: Next) -> Response {
     next.run(req).await
 }
 
+/// 登录辅助接口限流（验证码开关查询与签发）：独立 IP 桶，不占用登录尝试额度。
+pub async fn captcha(req: Request<Body>, next: Next) -> Response {
+    let lim = limits();
+    let ip = client_ip(&req);
+    if let Some(retry) = check_keys(
+        &[(format!("captcha-ip|{ip}"), lim.login_ip)],
+        Instant::now(),
+    ) {
+        tracing::warn!(ip = %ip, "验证码接口被限流");
+        return reject("captcha", retry);
+    }
+    next.run(req).await
+}
+
 /// 高成本接口限流：主体桶 + IP 兜底桶。
 pub async fn heavy(req: Request<Body>, next: Next) -> Response {
     let lim = limits();

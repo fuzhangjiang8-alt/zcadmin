@@ -38,6 +38,7 @@ use uuid::Uuid;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .merge(crate::auth_login::router())
+        .merge(crate::auth_captcha::router())
         .merge(crate::auth_tokens::router())
         .merge(crate::auth_session_api::router())
         .merge(crate::auth_mfa_api::router())
@@ -204,6 +205,8 @@ pub(crate) fn extract_token(parts: &Parts) -> Option<String> {
 #[openapi(
     paths(
         crate::auth_login::login,
+        crate::auth_captcha::login_options,
+        crate::auth_captcha::captcha,
         crate::auth_session_api::logout,
         crate::auth_session_api::me,
         crate::auth_tokens::list_tokens,
@@ -215,6 +218,9 @@ pub(crate) fn extract_token(parts: &Parts) -> Option<String> {
     components(schemas(
         crate::auth_login::LoginRequest,
         crate::auth_login::LoginResponse,
+        crate::auth_captcha::CaptchaAnswer,
+        crate::auth_captcha::LoginOptionsVo,
+        crate::auth_captcha::CaptchaVo,
         CurrentUser,
         crate::auth_tokens::TokenVo,
         crate::auth_tokens::CreateTokenRequest,

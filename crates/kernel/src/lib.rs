@@ -26,6 +26,7 @@
 //! | [`auth`] | 会话、登录与当前用户 |
 //! | [`auth_identity`] | 租户解析与权限/部门加载 |
 //! | [`auth_login`] | 登录接口 |
+//! | [`auth_captcha`] | 登录图文验证码与开关查询 |
 //! | [`auth_policy`] | 登录策略加载 |
 //! | [`auth_session_api`] | 登出/当前用户/改密 |
 //! | [`auth_tokens`] | 个人 API Token |
@@ -116,6 +117,7 @@ pub mod audit_stats;
 pub mod audit_subscription_dispatch;
 pub mod audit_subscriptions;
 pub mod auth;
+pub mod auth_captcha;
 pub mod auth_identity;
 pub mod auth_login;
 pub mod auth_login_failure;
@@ -131,6 +133,7 @@ pub mod auth_policy;
 pub mod auth_session_api;
 pub mod auth_tokens;
 pub mod blocking;
+mod captcha;
 pub mod client_ip;
 pub mod config;
 pub mod configs;

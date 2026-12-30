@@ -11,6 +11,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::auth::CurrentUser;
+use crate::auth_captcha::CaptchaAnswer;
 use crate::auth_identity::{load_data_scope, load_dept, load_permissions, resolve_tenant, UserRow};
 use crate::auth_policy::record_new_device_if_changed;
 use crate::auth_session_api::build_session_cookie;
@@ -40,6 +41,8 @@ pub struct LoginRequest {
     pub password: String,
     /// 租户编码。单租户部署可留空；多租户必须填写。
     pub tenant: Option<String>,
+    /// 图文验证码（租户开启验证码时必填）。
+    pub captcha: Option<CaptchaAnswer>,
 }
 
 /// 登录响应体（令牌仅通过 HttpOnly Cookie 下发，响应体不含明文令牌）。
@@ -83,8 +86,9 @@ async fn login(
     }
 
     let tenant_id = resolve_tenant(&state, req.tenant.as_deref()).await?;
+    // 验证码门控在密码校验前：开启时必须先通过一次性验证码校验。
+    crate::auth_captcha::enforce(&state, tenant_id, req.captcha.as_ref()).await?;
     let mut tx = TenantTx::begin_tenant(&state.db, tenant_id).await?;
-
     let row = sqlx::query_as::<_, UserRow>(
         "SELECT id, tenant_id, username, password_hash, status, is_super, failed_attempts,
                 locked_until, must_change_password, password_changed_at

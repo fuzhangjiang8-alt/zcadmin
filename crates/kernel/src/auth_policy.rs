@@ -14,6 +14,8 @@ pub struct LoginPolicy {
     pub lock_seconds: i64,
     /// 预警百分比。
     pub warning_percent: i32,
+    /// 登录是否要求图文验证码。
+    pub captcha_enabled: bool,
 }
 
 impl Default for LoginPolicy {
@@ -22,6 +24,7 @@ impl Default for LoginPolicy {
             max_failed_attempts: 5,
             lock_seconds: 900,
             warning_percent: 60,
+            captcha_enabled: false,
         }
     }
 }
@@ -31,8 +34,8 @@ pub async fn load_login_policy(
     conn: &mut sqlx::PgConnection,
     tenant_id: Uuid,
 ) -> Result<LoginPolicy, sqlx::Error> {
-    let row: Option<(i32, i32, i32)> = sqlx::query_as(
-        "SELECT max_failed_attempts, lock_seconds, warning_percent
+    let row: Option<(i32, i32, i32, bool)> = sqlx::query_as(
+        "SELECT max_failed_attempts, lock_seconds, warning_percent, captcha_enabled
          FROM sys.sys_login_policy WHERE tenant_id = $1",
     )
     .bind(tenant_id)
@@ -40,10 +43,11 @@ pub async fn load_login_policy(
     .await?;
     Ok(row
         .map(
-            |(max_failed_attempts, lock_seconds, warning_percent)| LoginPolicy {
+            |(max_failed_attempts, lock_seconds, warning_percent, captcha_enabled)| LoginPolicy {
                 max_failed_attempts,
                 lock_seconds: i64::from(lock_seconds),
                 warning_percent,
+                captcha_enabled,
             },
         )
         .unwrap_or_default())

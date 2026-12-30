@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/auth/captcha": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 签发一张登录验证码（仅开启验证码的租户可用）。 */
+        get: operations["captcha"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/change-password": {
         parameters: {
             query?: never;
@@ -32,6 +49,23 @@ export interface paths {
         put?: never;
         /** 登录：查库 → 校验密码 → 计算权限与数据范围 → 建会话 → 写 HttpOnly Cookie。 */
         post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/login-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询当前租户是否要求登录验证码（未登录可访问）。 */
+        get: operations["login_options"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3936,6 +3970,24 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_CaptchaVo: {
+            /** @description 图文验证码。 */
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 验证码标识，登录时放在 `captcha.id` 提交。
+                 */
+                id: string;
+                /** @description SVG 图片 data URI，可直接作为 `<img src>`。 */
+                image: string;
+                /**
+                 * Format: date-time
+                 * @description 过期时间。
+                 */
+                expiresAt: string;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_ChainVerification: {
             /** @description 链校验结果。 */
             data: {
@@ -4609,6 +4661,14 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_LoginOptionsVo: {
+            /** @description 登录前置选项。 */
+            data: {
+                /** @description 当前租户是否要求图文验证码。 */
+                captchaEnabled: boolean;
+            };
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_LoginPolicyVo: {
             /** @description 登录风控策略视图。 */
             data: {
@@ -4627,6 +4687,8 @@ export interface components {
                  * @description 预警百分比。
                  */
                 warningPercent: number;
+                /** @description 登录是否要求图文验证码（默认关闭，兼容既有客户端）。 */
+                captchaEnabled?: boolean;
             };
         };
         /** @description 成功响应包装器。 */
@@ -8312,6 +8374,28 @@ export interface components {
             /** @description 目标状态：issued / paid / void。 */
             status: string;
         };
+        /** @description 登录验证码提交体（登录请求内嵌）。 */
+        CaptchaAnswer: {
+            /** @description 验证码标识（由签发接口返回）。 */
+            id: string;
+            /** @description 用户输入的验证码内容（忽略大小写与首尾空白）。 */
+            code: string;
+        };
+        /** @description 图文验证码。 */
+        CaptchaVo: {
+            /**
+             * Format: uuid
+             * @description 验证码标识，登录时放在 `captcha.id` 提交。
+             */
+            id: string;
+            /** @description SVG 图片 data URI，可直接作为 `<img src>`。 */
+            image: string;
+            /**
+             * Format: date-time
+             * @description 过期时间。
+             */
+            expiresAt: string;
+        };
         /** @description 链校验结果。 */
         ChainVerification: {
             /**
@@ -9738,6 +9822,11 @@ export interface components {
              */
             failed: number;
         };
+        /** @description 登录前置选项。 */
+        LoginOptionsVo: {
+            /** @description 当前租户是否要求图文验证码。 */
+            captchaEnabled: boolean;
+        };
         /** @description 登录风控策略视图。 */
         LoginPolicyVo: {
             /**
@@ -9755,6 +9844,8 @@ export interface components {
              * @description 预警百分比。
              */
             warningPercent: number;
+            /** @description 登录是否要求图文验证码（默认关闭，兼容既有客户端）。 */
+            captchaEnabled?: boolean;
         };
         /** @description 登录请求体。 */
         LoginRequest: {
@@ -9764,6 +9855,7 @@ export interface components {
             password: string;
             /** @description 租户编码。单租户部署可留空；多租户必须填写。 */
             tenant?: string | null;
+            captcha?: null | components["schemas"]["CaptchaAnswer"];
         };
         /** @description 登录响应体（令牌仅通过 HttpOnly Cookie 下发，响应体不含明文令牌）。 */
         LoginResponse: {
@@ -12130,6 +12222,43 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    captcha: {
+        parameters: {
+            query?: {
+                /** @description 租户编码 */
+                tenant?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 验证码图片与标识 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CaptchaVo"];
+                };
+            };
+            /** @description 租户不存在或状态不可用 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未启用登录验证码或未填写租户编码 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     change_password: {
         parameters: {
             query?: never;
@@ -12182,6 +12311,43 @@ export interface operations {
                 content?: never;
             };
             /** @description 参数校验失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    login_options: {
+        parameters: {
+            query?: {
+                /** @description 租户编码 */
+                tenant?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 登录选项 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LoginOptionsVo"];
+                };
+            };
+            /** @description 租户不存在或状态不可用 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 多租户部署未填写租户编码 */
             422: {
                 headers: {
                     [name: string]: unknown;

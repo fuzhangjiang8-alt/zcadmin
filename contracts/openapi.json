@@ -10,6 +10,44 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/auth/captcha": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "签发一张登录验证码（仅开启验证码的租户可用）。",
+        "operationId": "captcha",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "query",
+            "description": "租户编码",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "验证码图片与标识",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CaptchaVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "租户不存在或状态不可用"
+          },
+          "422": {
+            "description": "未启用登录验证码或未填写租户编码"
+          }
+        }
+      }
+    },
     "/api/auth/change-password": {
       "post": {
         "tags": [
@@ -67,6 +105,44 @@
           },
           "422": {
             "description": "参数校验失败"
+          }
+        }
+      }
+    },
+    "/api/auth/login-options": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "查询当前租户是否要求登录验证码（未登录可访问）。",
+        "operationId": "login_options",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "query",
+            "description": "租户编码",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "登录选项",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LoginOptionsVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "租户不存在或状态不可用"
+          },
+          "422": {
+            "description": "多租户部署未填写租户编码"
           }
         }
       }
@@ -10165,6 +10241,40 @@
           }
         }
       },
+      "ApiResponse_CaptchaVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "图文验证码。",
+            "required": [
+              "id",
+              "image",
+              "expiresAt"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "验证码标识，登录时放在 `captcha.id` 提交。"
+              },
+              "image": {
+                "type": "string",
+                "description": "SVG 图片 data URI，可直接作为 `<img src>`。"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "过期时间。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_ChainVerification": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -11554,6 +11664,28 @@
           }
         }
       },
+      "ApiResponse_LoginOptionsVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "登录前置选项。",
+            "required": [
+              "captchaEnabled"
+            ],
+            "properties": {
+              "captchaEnabled": {
+                "type": "boolean",
+                "description": "当前租户是否要求图文验证码。"
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_LoginPolicyVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -11584,6 +11716,10 @@
                 "type": "integer",
                 "format": "int32",
                 "description": "预警百分比。"
+              },
+              "captchaEnabled": {
+                "type": "boolean",
+                "description": "登录是否要求图文验证码（默认关闭，兼容既有客户端）。"
               }
             }
           }
@@ -19068,6 +19204,49 @@
           }
         }
       },
+      "CaptchaAnswer": {
+        "type": "object",
+        "description": "登录验证码提交体（登录请求内嵌）。",
+        "required": [
+          "id",
+          "code"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "验证码标识（由签发接口返回）。"
+          },
+          "code": {
+            "type": "string",
+            "description": "用户输入的验证码内容（忽略大小写与首尾空白）。"
+          }
+        }
+      },
+      "CaptchaVo": {
+        "type": "object",
+        "description": "图文验证码。",
+        "required": [
+          "id",
+          "image",
+          "expiresAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "验证码标识，登录时放在 `captcha.id` 提交。"
+          },
+          "image": {
+            "type": "string",
+            "description": "SVG 图片 data URI，可直接作为 `<img src>`。"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "过期时间。"
+          }
+        }
+      },
       "ChainVerification": {
         "type": "object",
         "description": "链校验结果。",
@@ -22049,6 +22228,19 @@
           }
         }
       },
+      "LoginOptionsVo": {
+        "type": "object",
+        "description": "登录前置选项。",
+        "required": [
+          "captchaEnabled"
+        ],
+        "properties": {
+          "captchaEnabled": {
+            "type": "boolean",
+            "description": "当前租户是否要求图文验证码。"
+          }
+        }
+      },
       "LoginPolicyVo": {
         "type": "object",
         "description": "登录风控策略视图。",
@@ -22072,6 +22264,10 @@
             "type": "integer",
             "format": "int32",
             "description": "预警百分比。"
+          },
+          "captchaEnabled": {
+            "type": "boolean",
+            "description": "登录是否要求图文验证码（默认关闭，兼容既有客户端）。"
           }
         }
       },
@@ -22097,6 +22293,17 @@
               "null"
             ],
             "description": "租户编码。单租户部署可留空；多租户必须填写。"
+          },
+          "captcha": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaptchaAnswer",
+                "description": "图文验证码（租户开启验证码时必填）。"
+              }
+            ]
           }
         }
       },

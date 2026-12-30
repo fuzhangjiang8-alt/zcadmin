@@ -16,6 +16,10 @@
       <a-form-item :label="t('users.warningPercent')">
         <a-input-number v-model:value="form.warningPercent" :min="1" :max="99" style="width: 100%" />
       </a-form-item>
+      <a-form-item :label="t('users.captchaEnabled')">
+        <a-switch v-model:checked="form.captchaEnabled" />
+        <div class="hint">{{ t('users.captchaEnabledHint') }}</div>
+      </a-form-item>
     </a-form>
   </a-modal>
 </template>
@@ -39,6 +43,7 @@ const form = reactive({
   maxFailedAttempts: 5,
   lockSeconds: 900,
   warningPercent: 60,
+  captchaEnabled: false,
 });
 
 async function load(): Promise<void> {
@@ -69,3 +74,7 @@ watch(
   },
 );
 </script>
+
+<style scoped>
+.hint { margin-top: 4px; color: var(--ad-color-text-secondary, #667085); font-size: 12px; }
+</style>

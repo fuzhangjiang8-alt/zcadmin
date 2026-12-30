@@ -72,6 +72,42 @@ test('概览风控错误不显示假零，支持重试、切换天数并只请�
   expect(loads).toBe(1);
 });
 
+test('登录页按租户开启验证码，失败后自动刷新并清空输入', async ({ page }) => {
+  const state = await mock(page);
+  let captchaSeq = 0;
+  let loginBody: Record<string, unknown> | null = null;
+  const tenantSeen: string[] = [];
+  await page.route('**/api/auth/login-options*', route => {
+    tenantSeen.push(new URL(route.request().url()).searchParams.get('tenant') ?? '');
+    return ok(route, { captchaEnabled: true });
+  });
+  await page.route('**/api/auth/captcha*', route => {
+    tenantSeen.push(new URL(route.request().url()).searchParams.get('tenant') ?? '');
+    captchaSeq += 1;
+    return ok(route, {
+      id: 'c' + captchaSeq,
+      image: 'data:image/svg+xml;base64,PHN2Zy8+',
+      expiresAt: '2026-12-30T00:00:00Z',
+    });
+  });
+  await page.route('**/api/auth/login', route => {
+    loginBody = route.request().postDataJSON();
+    return route.fulfill({ status: 422, json: { code: 'sys.validation.invalid', detail: '验证码错误或已过期', status: 422 } });
+  });
+  await page.goto('/login?tenant=example');
+  await expect(page.locator('.captcha-img img')).toBeVisible();
+  await page.locator('input[autocomplete=username]').fill('demo');
+  await page.locator('input[autocomplete=current-password]').fill('placeholder');
+  await page.locator('.captcha-input').fill('ABCD');
+  await page.locator('button[type=submit]').click();
+  await expect(page.locator('.error')).toContainText('验证码错误或已过期');
+  await expect(page.locator('.captcha-input')).toHaveValue('');
+  await expect.poll(() => captchaSeq).toBe(2);
+  expect(loginBody?.captcha).toEqual({ id: 'c1', code: 'ABCD' });
+  expect(tenantSeen[0]).toBe('example');
+  expect(state.writes).toEqual([]);
+});
+
 test('登录切换语言保留输入；小屏不横向溢出，校验失败不提交', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   const state = await mock(page);

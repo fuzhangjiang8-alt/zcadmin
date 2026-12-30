@@ -57,6 +57,30 @@
               </a-input>
             </a-form-item>
 
+            <a-form-item
+              v-if="captchaRequired"
+              :label="t('login.captcha')"
+              name="captchaCode"
+              :rules="[{ required: true, message: t('login.captchaRequired') }]"
+            >
+              <div class="captcha-row">
+                <a-input
+                  v-model:value="form.captchaCode"
+                  size="large"
+                  class="captcha-input"
+                  :maxlength="6"
+                  :placeholder="t('login.captchaHint')"
+                  autocomplete="off"
+                  autocapitalize="characters"
+                  spellcheck="false"
+                />
+                <button type="button" class="captcha-img" :title="t('login.captchaRefresh')" @click="onCaptchaClick()">
+                  <img v-if="captcha" :src="captcha.image" :alt="t('login.captchaAlt')" />
+                  <span v-else>{{ t('login.captchaRefresh') }}</span>
+                </button>
+              </div>
+            </a-form-item>
+
             <a-alert v-if="errorMessage" type="error" :message="errorMessage" show-icon class="error" role="alert" />
 
             <a-button type="primary" html-type="submit" size="large" block :loading="loading" class="submit-btn">
@@ -80,10 +104,11 @@
 // - 错误信息来自后端 problem+json 的 detail 字段，前端不重复维护文案。
 // =============================================================================
 
-import { reactive, ref } from 'vue';
+import { reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../api/client';
+import { useLoginCaptcha } from '../composables/useLoginCaptcha';
 import { clearSession } from '../stores/session';
 import { ApartmentOutlined, ArrowRightOutlined, LockOutlined, UserOutlined } from '@ant-design/icons-vue';
 import BrandMark from '../components/layout/BrandMark.vue';
@@ -108,10 +133,26 @@ const form = reactive({
   username: '',
   password: '',
   tenant: typeof route.query.tenant === 'string' ? route.query.tenant : '',
+  captchaCode: '',
 });
 const loading = ref(false);
 const errorMessage = ref(route.query.oidcError ? t('login.oidcFailed') : '');
 const mfaChallenge = ref<{ token: string; setupRequired: boolean } | null>(null);
+
+/** 验证码开关与图片由组合式函数维护；加载失败才覆盖错误提示。 */
+const { captchaRequired, captcha, refreshCaptcha } = useLoginCaptcha(
+  () => form.tenant,
+  (error) => {
+    errorMessage.value = error instanceof ApiError ? error.message : t('login.captchaLoadFailed');
+  },
+);
+// 租户变化后旧验证码与已输入内容不可用。
+watch(() => form.tenant, () => { form.captchaCode = ''; });
+/** 点击图片刷新验证码，同时清空旧输入。 */
+function onCaptchaClick(): void {
+  form.captchaCode = '';
+  void refreshCaptcha();
+}
 
 const caps = ref(false);
 /** 只读取键盘锁定状态，不记录按键内容。 */
@@ -137,6 +178,9 @@ async function onSubmit(): Promise<void> {
       username: form.username,
       password: form.password,
       tenant: form.tenant.trim() || null,
+      captcha: captchaRequired.value && captcha.value
+        ? { id: captcha.value.id, code: form.captchaCode.trim() }
+        : undefined,
     });
     // MFA 两段式：密码通过但未发会话时切到挑战面板（普通校验或强制 enrollment）。
     if (resp.requiresMfa && resp.mfaChallengeToken) {
@@ -145,6 +189,11 @@ async function onSubmit(): Promise<void> {
     }
     await finishLogin();
   } catch (error) {
+    // 验证码一次性消费：无论失败原因，重新拉取并清空输入，避免重复提交失效 id。
+    if (captchaRequired.value) {
+      form.captchaCode = '';
+      void refreshCaptcha();
+    }
     // 登录接口的 401 只可能是「凭证不对」或「连续失败被临时锁定」。
     // 后端为了不泄露账号是否存在，统一返回 sys.auth.unauthorized（文案是「未认证或会话已过期」），
     // 直接展示会让人误以为会话过期，这里换成登录场景专属提示。
@@ -188,6 +237,12 @@ h1, h2 { font-size: 28px; font-weight: 700; line-height: 1.3; color: inherit; ma
 .login-card :deep(.ant-form-item-label label) { font-weight: 500; }
 .error { margin-bottom: 16px; }
 .caps { color: #9c5409; font-size: 13px; }
+.captcha-row { display: flex; align-items: center; gap: 10px; }
+.captcha-row :deep(.ant-input) { height: 46px; }
+.captcha-img { flex: none; width: 120px; height: 46px; padding: 0; border: 1px solid var(--ad-border-strong, #d8dde6);
+  border-radius: 8px; background: #f2f5fc; overflow: hidden; cursor: pointer; display: grid; place-items: center; }
+.captcha-img img { width: 100%; height: 100%; display: block; }
+.captcha-img span { padding: 0 6px; color: var(--ad-color-text-secondary, #667085); font-size: 12px; line-height: 1.3; }
 .submit-btn { height: 46px; margin-top: 6px; font-weight: 600; box-shadow: 0 6px 16px #4f46e524; }
 @media (max-width: 830px) {
   .login-page { padding: 20px; }

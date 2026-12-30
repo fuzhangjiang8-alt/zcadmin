@@ -2,6 +2,7 @@
 export const tables = {
   opportunity_stage_history: '商机阶段变更历史', payment_daily: '回款日汇总',
   sys_api_token: '个人访问令牌', sys_app_credential: '应用凭据', sys_audit_alert: '审计告警',
+  sys_captcha: '登录图文验证码',
   sys_audit_alert_config: '审计告警配置', sys_audit_alert_delivery: '审计告警投递',
   sys_audit_alert_rule: '审计告警规则', sys_audit_alert_subscription: '审计告警订阅',
   sys_audit_alert_subscription_config: '审计告警订阅配置', sys_audit_config_snapshot: '审计配置快照',
@@ -20,7 +21,7 @@ const dictionary = [
   'alert_id:告警标识 amount_cents:金额（分） app_id:应用标识 approver_kind:审批人类型 approver_ref:审批人引用 approver_user_ids:审批用户列表',
   'assignee_id:受理人 attempts:尝试次数 authenticated_at:认证时间 avg_storage_bytes:平均存储字节数 avg_users:平均用户数',
   'bill_id:账单标识 bill_month:账单月份 biz_id:业务标识 biz_type:业务类型 broken_at:异常时间 broken_reason:异常原因 bundle:配置包',
-  'changed_at:变更时间 changed_by:变更人 channel:渠道 client_id:客户端标识 client_secret_enc:客户端密钥密文 cnt:计数 code:编码',
+  'captcha_enabled:是否要求登录验证码 changed_at:变更时间 changed_by:变更人 channel:渠道 client_id:客户端标识 client_secret_enc:客户端密钥密文 cnt:计数 code:编码',
   'code_hash:码值哈希 code_verifier_enc:校验码密文 condition_min_amount_cents:最低金额条件（分） config_enc:配置密文 content:内容',
   'contract_count:合同数 contract_id:合同标识 contract_no:合同编号 count:数量 created_at:创建时间 created_by:创建人 currency:币种',
   'current_step_no:当前步骤序号 customer_count:客户数 customer_id:客户标识 data_scope:数据范围 day:日期 decided_at:决策时间',
