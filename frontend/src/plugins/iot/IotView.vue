@@ -5,14 +5,14 @@
       <a-button v-perm="PERMS.DEVICE_ADD" type="primary" @click="start()">{{ t('iot.add') }}</a-button>
     </template>
     <p class="help">{{ t('iot.help') }}</p>
-    <a-space wrap class="tools">
+    <div class="tools">
       <a-input-search v-model:value="keyword" allow-clear :maxlength="80" :placeholder="t('iot.search')"
         :enter-button="t('common.search')" @search="search" />
       <a-button v-perm="PERMS.READING_ADD" @click="bridge = {}">{{ t('xiaozhi.title') }}</a-button>
       <a-button @click="center = true">{{ t('iot.center') }}</a-button>
       <a-checkbox v-model:checked="alarms">{{ t('iot.alarms') }}</a-checkbox>
       <a-button :loading="isFetching" @click="refetch()">{{ t('common.refresh') }}</a-button>
-    </a-space>
+    </div>
     <div v-if="data && !isError" class="summary">
       <div v-for="(count, state) in counts" :key="state">
         <small>{{ t('iot.' + state) }}</small><strong>{{ count }}</strong>
@@ -201,12 +201,15 @@ function ack(d: Device) {
 </script>
 
 <style scoped>
-.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px,1fr)); gap: 12px; margin: 0 0 18px; }
-.summary div { background: rgba(96,142,230,.07); padding: 8px 16px; border-radius: 12px; }
-.summary strong { font-size: 23px; }
+/* 工具栏自行 flex 布局：a-space 的 wrap 会写内联负 margin-bottom，块级间距会被吃掉并与统计卡片重叠。 */
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 18px; }
+.tools :deep(.ant-input-search) { width: 260px; max-width: 100%; }
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 0 0 18px; }
+.summary div { display: flex; flex-direction: column; gap: 2px; background: rgba(96,142,230,.07); padding: 10px 16px; border-radius: 12px; }
+.summary small { margin-top: 0; line-height: 1.3; }
+.summary strong { font-size: 23px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .summary div:nth-child(2) strong { color: #ce4343; }
 .help, small { color: var(--text-secondary, #65758b); }
-.tools { margin-bottom: 18px; }
 small { display: block; margin-top: 4px; }
 .high { color: #cf3030; }
 .pages { margin-top: 16px; display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
