@@ -486,6 +486,55 @@ async fn smoke_end_to_end() {
     .await;
     assert_eq!(status, StatusCode::OK, "delete payment failed: {body}");
 
+    // 合同名下仍有导入的回款（0021 财务完整性）：删除必须被拒绝，而不是静默带走回款。
+    let (status, body) = call(
+        &app.router,
+        "DELETE",
+        &format!("/api/crm/contracts/{pay_contract}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "合同存在回款时应拒绝删除: {body}"
+    );
+
+    // 清掉导入的回款后再删合同
+    let (status, body) = call(
+        &app.router,
+        "GET",
+        &format!("/api/crm/payments?keyword=HK-IMP-{suffix}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "list imported payment failed: {body}"
+    );
+    let imported_payment = body["data"]["data"]
+        .as_array()
+        .and_then(|rows| rows.first())
+        .and_then(|row| row["id"].as_str())
+        .unwrap_or_else(|| panic!("imported payment not found: {body}"))
+        .to_string();
+    let (status, body) = call(
+        &app.router,
+        "DELETE",
+        &format!("/api/crm/payments/{imported_payment}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "delete imported payment failed: {body}"
+    );
+
     let (status, body) = call(
         &app.router,
         "DELETE",
@@ -1482,6 +1531,38 @@ async fn smoke_end_to_end() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "delete opportunity failed: {body}");
+
+    // 客户名下仍有导入的商机时不允许删除（0021 客户删除保护）。
+    let (status, body) = call(
+        &app.router,
+        "DELETE",
+        &format!("/api/crm/customers/{opp_host}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "客户存在商机时应拒绝删除: {body}"
+    );
+
+    // 清掉导入的剩余商机后再删客户
+    for id in opp_ids.iter().filter(|id| **id != opp_id.as_str()) {
+        let (status, body) = call(
+            &app.router,
+            "DELETE",
+            &format!("/api/crm/opportunities/{id}"),
+            Some(&cookie),
+            None,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "delete imported opportunity failed: {body}"
+        );
+    }
 
     let (status, body) = call(
         &app.router,

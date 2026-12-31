@@ -25,32 +25,34 @@
 | 回款（Payment） | 合同下的收款记录；`method` 取值来自字典 `payment_method` | migrations/0007_create_payment.sql:25、crates/kernel/src/system_dict_seed.rs:65-77 |
 | 回款日汇总 | `payment_daily` 按 `(tenant_id, day)` 预聚合，供看板月度趋势 | migrations/0014_payment_daily.sql:1-11 |
 | 金额单位 | 所有金额字段都是「分」（`*_cents`），只在展示层换算成元 | src/api_metrics.rs:5、src/export.rs:55 |
+| 跟进记录（Activity） | 客户电话、拜访、邮件、会议、备注等跟进流水；可带下一次联系时间 | migrations/0022_activity.sql、src/activity_types.rs |
 
 ## 2. 数据表
 
-`crm` schema 下共 7 张业务表，**全部启用行级安全（RLS）**。业务主表都带 `tenant_id / version / deleted_at` 与审计四件套；`payment_daily` 与 `opportunity_stage_history` 是预聚合/流水表，不带 `version` / `deleted_at`（0014:13-19、0016:8-16）。表内 `NNNN:行号` 指 `migrations/NNNN_*.sql`。
+`crm` schema 下共 8 张业务表，**全部启用行级安全（RLS）**。业务主表都带 `tenant_id / version / deleted_at` 与审计四件套；`payment_daily`、`opportunity_stage_history` 与 `activity` 的字段模型按各自流水语义定义。表内 `NNNN:行号` 指 `migrations/NNNN_*.sql`。
 
 | 表 | 说明 | 关键约束 | RLS |
 |---|---|---|---|
-| `crm.customer` | 客户主数据 | `(tenant_id, code)` 部分唯一（未删除行，0001:48-50）；CHECK `ck_customer_status` 限定 4 个状态（0001:29-30）；列表索引 `(tenant_id, created_at DESC, id)`、负责人索引 `(tenant_id, owner_id)`（0001:40-46）；无外键 | ENABLE（0003:8-12）+ **FORCE**（0004:7） |
+| `crm.customer` | 客户主数据 | `(tenant_id, code)` 部分唯一（未删除行，0001:48-50）；CHECK `ck_customer_status` 限定 4 个状态（0001:29-30）；列表索引 `(tenant_id, created_at DESC, id)`、负责人索引 `(tenant_id, owner_id)`（0001:40-46）；`is_public` 标记公海池；无外键 | ENABLE（0003:8-12）+ **FORCE**（0004:7） |
 | `crm.contact` | 联系人 | 仅主键；`customer_id` 无外键（改用 `ensure_customer_visible` 校验可见性）；无唯一键、无 CHECK | ENABLE（0003:14-18）+ **FORCE**（0004:8） |
-| `crm.opportunity` | 商机 | 仅主键；`stage` 无 CHECK、无默认值；无唯一键；无外键 | ENABLE + **FORCE**（0005:32-39） |
-| `crm.contract` | 合同 | 仅主键；`contract_no` 无唯一键、`status` 无 CHECK；`paid_cents bigint NOT NULL DEFAULT 0` 由触发器维护（0011:12-13）；`opportunity_id` → `opportunity(id) ON DELETE SET NULL`（0015:9-10） | ENABLE + **FORCE**（0006:32-37） |
-| `crm.payment` | 回款 | 仅主键；`payment_no` 无唯一键；无 CHECK；无外键 | ENABLE + **FORCE**（0007:31-36） |
+| `crm.opportunity` | 商机 | 仅主键；`stage` 有 `ck_opportunity_stage` CHECK（0021），无默认值；无业务唯一键；无外键 | ENABLE + **FORCE**（0005:32-39） |
+| `crm.contract` | 合同 | 未删除行的 `(tenant_id, contract_no)` 部分唯一（0021）；`status` 有 `ck_contract_status` CHECK（0021）；`paid_cents bigint NOT NULL DEFAULT 0` 由触发器维护（0011:12-13）；`opportunity_id` → `opportunity(id) ON DELETE SET NULL`（0015:9-10） | ENABLE + **FORCE**（0006:32-37） |
+| `crm.payment` | 回款 | 未删除行的 `(tenant_id, payment_no)` 部分唯一（0021）；`amount_cents` 有正数 CHECK（0021）；无外键 | ENABLE + **FORCE**（0007:31-36） |
 | `crm.payment_daily` | 回款按日汇总（触发器增量维护） | PK `(tenant_id, day)`；`tenant_id` → `sys.sys_tenant ON DELETE CASCADE`（0014:14-18）；**不含 owner/dept**（0014:10） | ENABLE（0014:31-35）+ **FORCE**（0018:7） |
 | `crm.opportunity_stage_history` | 商机阶段变更历史（只增） | PK `id`；`tenant_id` → `sys.sys_tenant CASCADE`、`opportunity_id` → `opportunity CASCADE`（0016:9-16） | ENABLE + **FORCE**（0016:52-57） |
+| `crm.activity` | 客户跟进时间线与下一次联系 | `activity_type` 限定 phone / visit / email / meeting / note / system；`next_action_at` 与状态一致；租户内幂等键部分唯一；按客户时间线和待提醒索引 | ENABLE + **FORCE**（0022） |
 
 客户本次新增的 `source` / `industry`（迁移 0019）：
 
 - 两列均 `varchar(64)`、**可为空**、**不加 CHECK**：取值来自字典，运营增删字典项不应被约束卡住（0019:8-9,12-13）。
-- 只给 `source` 建了索引：`idx_customer_source (tenant_id, source) WHERE deleted_at IS NULL`（0019:19-21）；`industry` 目前没有索引。
+- `source` 有 `idx_customer_source`，`industry` 有 `idx_customer_industry`，均按租户和未删除行建立部分索引（0019:19-21、0021）。
 - 两列不做后端逻辑分支（0019:8），仅展示与后续筛选；迁移头部注释里的编号仍写 `0008_…`，与文件名 0019 不一致（仅注释笔误）。
 
-> 其余索引：0008 为 contact/opportunity/contract 的 `customer_id`、payment 的 `contract_id` 建 `(tenant_id, fk)` 部分索引；0013 重建 `idx_payment_contract (tenant_id, contract_id, paid_at DESC NULLS LAST, created_at DESC) INCLUDE (amount_cents)`；0010 新增 `idx_payment_tenant_amount (tenant_id) INCLUDE (amount_cents)`。
+> 其余索引：0008 为 contact/opportunity/contract 的 `customer_id`、payment 的 `contract_id` 建 `(tenant_id, fk)` 部分索引；0013 重建 `idx_payment_contract (tenant_id, contract_id, paid_at DESC NULLS LAST, created_at DESC) INCLUDE (amount_cents)`；0010 新增 `idx_payment_tenant_amount (tenant_id) INCLUDE (amount_cents)`；0021 增加合同号、回款号唯一索引和行业索引。
 
 ## 3. 权限点
 
-共 **23** 个，全部由 `CrmPlugin::permissions()` 声明（src/lib.rs:80-82 → src/perm.rs:16-112），启动时由内核 upsert 到 `sys_permission`（src/lib.rs:79）。常量由 `scripts/gen-perm-codes.mjs` 生成，勿手改（src/perm.rs:114-182）。
+共 **27** 个，全部由 `CrmPlugin::permissions()` 声明（src/lib.rs → src/perm.rs），启动时由内核 upsert 到 `sys_permission`。常量由 `scripts/gen-perm-codes.mjs` 生成，勿手改（src/perm.rs）。
 
 | 域 | 权限点 | 说明 | 校验处 |
 |---|---|---|---|
@@ -77,6 +79,10 @@
 | | `crm:payment:add` | 回款新增 | src/payment.rs:42 |
 | | `crm:payment:edit` | 回款编辑 | src/payment.rs:94 |
 | | `crm:payment:delete` | 回款删除 | src/payment.rs:181 |
+| 跟进（4） | `crm:activity:list` | 客户跟进时间线查询 | src/activity_read.rs |
+| | `crm:activity:add` | 新增跟进记录 | src/activity.rs |
+| | `crm:activity:edit` | 完成下一次联系 | src/activity.rs |
+| | `crm:activity:delete` | 删除跟进记录（软删） | src/activity.rs |
 
 - 联系人/商机/合同/回款**没有单独的 `:get`**：详情接口复用各自的 `:list`（src/contact_read.rs:138、src/opportunity_read.rs:138、src/contract_read.rs:138、src/payment_read.rs:146）。
 - 统计与关联接口复用 `:list` 类权限，没有单独的统计权限：看板与 TOP 客户用 `customer:list`（src/api_dashboard.rs:52、src/api_relations.rs:192），客户下子资源与「商机→合同」用对应子资源的 `:list`（src/api_relations.rs:27,59,91,124）。
@@ -85,7 +91,7 @@
 
 商机列表支持同时传入 `customerId` 和 `keyword`，商机行与总数使用同一租户、数据范围和筛选条件。Web 关联表单使用客户、商机与合同原有列表和详情接口，每页 30 条。选择合同所属客户后，商机查询仅返回该客户下当前用户可见的商机。编辑表单按已有关联 ID 读取名称，详情接口继续使用各自的读取权限。
 
-全部挂在 `/api/crm` 下（src/lib.rs:153-193），每个 handler 开头 `perm::require(...)`；列表统一 `page` / `size`（每页上限 200，见 src/api_customers.rs:19-20）。下表「权限点」省略公共前缀 `crm:`。
+全部挂在 `/api/crm` 下（src/routes.rs），每个 handler 开头 `perm::require(...)`；列表统一 `page` / `size`（每页上限 200，见 src/api_customers.rs:19-20）。下表「权限点」省略公共前缀 `crm:`。
 
 | 域 | 方法 | 路径（`/api/crm` 下） | 说明 | 权限点 |
 |---|---|---|---|---|
@@ -113,8 +119,11 @@
 | 回款 | GET / PATCH / DELETE | `/payments/{id}` | 详情／更新／软删 | `payment:list` / `:edit` / `:delete` |
 | 看板 | GET | `/dashboard/summary` | 合同额/回款额/客户数/商机数 + 近 6 个月趋势 | `customer:list` |
 | 看板 | GET | `/dashboard/top-customers` | TOP 客户（`limit` 默认 5，最大 20） | `customer:list` |
+| 跟进 | GET | `/customers/{id}/activities` | 客户跟进时间线，最多 100 条 | `activity:list` |
+| 跟进 | POST | `/activities` | 新增跟进记录，可设置下一次联系时间；`idempotencyKey` 保证重试不重复 | `activity:add` |
+| 跟进 | POST / DELETE | `/activities/{id}/complete` / `/activities/{id}` | 完成下一次联系（重复调用返回当前状态；`expectedVersion` 不符返回 409）／软删跟进记录 | `activity:edit` / `activity:delete` |
 
-路由注册见 src/lib.rs:154-192，各子路由见 src/contact.rs:19-23、src/opportunity.rs:22-29、src/contract.rs:22-26、src/payment.rs:22-26。
+路由注册见 src/routes.rs，各子路由见 src/contact.rs:19-23、src/opportunity.rs:22-29、src/contract.rs:22-26、src/payment.rs:22-26。
 
 客户列表支持 `keyword`、`level`、`status`、`source`、`industry`，分页与计数共享过滤条件。Web 提供关键词、来源和行业筛选，来源与行业选项取自租户字典。依据 `src/api_customers.rs`、`src/model.rs` 和 `frontend/src/plugins/crm/CustomersView.vue`。
 
@@ -157,6 +166,7 @@ CRM 已接入内核事务 Outbox（`src/outbox_handlers.rs`，ADR-0009/0013）�
 | 订阅 | `workflow.request.approved` / `rejected` | `bizType=contract` 时把 `draft/approving` 合同推进为 `active` 或回落 `draft` | 已实现（`subscriber = "crm.contract_activation"`） |
 | 订阅 | `crm.customer.*` 自消费 | 落审计事件日志（`subscriber = "crm.audit_log"`） | 已实现 |
 | 订阅 | `iam.user.disabled` | 负责人离职 → 客户回公海 | 未实现（待确认） |
+| 任务 | `crm.activity.reminder` | 到期跟进写入内核通知；使用行级 claim 与通知幂等去重 | 已实现（`src/activity_reminder.rs`） |
 
 ## 7. 状态机
 
@@ -192,6 +202,9 @@ following（跟进中）
 - 字典字段（`level` / `source` / `industry` / `method`）不写后端逻辑分支、不加 CHECK：取值由运营增删（migrations/0019:8-9、crates/kernel/src/system_dict_seed.rs:9-11）。
 - 金额一律用「分」（`*_cents`），换算放展示层（src/export.rs:55）。
 - 删除必须软删：写接口只置 `deleted_at`（src/api_customer_write.rs:187）。**现状**：没有 CRM 归档/物理清理任务，软删行长期保留；唯一物理删除 CRM 数据的路径是租户级清理（crates/kernel/src/tenant_purge.rs:33-95）。原文档「物理删除由归档任务统一处理」与代码不符。
+- 跟进记录创建必须携带租户内幂等键；同一客户的下一次联系完成使用版本条件更新，避免并发覆盖。幂等键已用于**其他客户**时返回 409，不会把别的客户记录当成创建结果返回。提醒任务只负责本实例扫描，数据库 claim 和通知幂等用于降低重复发送；跨实例调度仍需后续统一任务中心接管。
+- 跟进时间线除人工记录外，商机阶段变化由触发器（`0023_activity_system_events.sql`）写入 `activity_type = 'system'` 的业务事件；当前只覆盖商机阶段变更，合同/回款事件尚未写入时间线。
+- 到期提醒目前**每个下一次联系只提醒一次**（`reminder_sent_at` 置位后不再重复）；多次催办与升级属于后续阶段能力，不在本插件内实现。
 - 不得在 handler 里直接写 SQL（规范见 AGENTS.md §3：handler → service → repository）。**存量代码是 handler 内联 SQL**（src/api_customers.rs:40-55、src/api_customer_write.rs:41-48、src/opportunity.rs:47-51 等），改动遵照最小修改，不要再把新 SQL 扩散到更多文件。
 
 ## 9. 导出完整性

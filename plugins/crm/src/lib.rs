@@ -2,8 +2,8 @@
 //!
 //! # 业务范围
 //!
-//! 客户主数据（customer）：编码/名称/等级/状态/负责人/联系方式。
-//! 后续会扩展联系人、商机、合同、回款。
+//! 客户主数据、联系人、商机、合同、回款、公海池和销售统计。
+//! 业务写入通过租户事务、数据范围、审计和事务 Outbox 保持一致。
 //!
 //! # 为什么这个插件是「样板」
 //!
@@ -17,6 +17,12 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod activity;
+mod activity_read;
+mod activity_reminder;
+mod activity_repository;
+mod activity_service;
+mod activity_types;
 pub mod api;
 mod api_customer_delete;
 mod api_customer_write;
@@ -53,6 +59,7 @@ mod payment_read;
 mod payment_types;
 mod payment_validate;
 mod perm;
+mod routes;
 mod sensitive;
 mod sensitive_enc;
 mod sensitive_rows;
@@ -83,7 +90,7 @@ impl kernel::plugin::Plugin for CrmPlugin {
     }
 
     fn routes(&self) -> Router<AppState> {
-        router()
+        routes::router()
     }
 
     /// 权限点：由内核在启动时 upsert 到 `sys_permission`。
@@ -176,111 +183,31 @@ impl kernel::plugin::Plugin for CrmPlugin {
 
     /// 本插件的 OpenAPI 片段，由 `cargo xtask openapi` 合并进总契约。
     fn openapi(&self) -> Option<utoipa::openapi::OpenApi> {
-        Some(CrmApi::openapi())
+        Some(routes::CrmApi::openapi())
     }
 }
 
-/// 路由表：挂载到 `/api/crm`。
-pub fn router() -> Router<AppState> {
-    Router::new()
-        .route("/customers", get(api::list).post(api::create))
-        .route(
-            "/customers/{id}",
-            get(api::get).patch(api::update).delete(api::delete),
-        )
-        .route("/opportunities/stats", get(api::opportunity_stats))
-        .route(
-            "/opportunities/stage-duration",
-            get(api::opportunity_stage_duration),
-        )
-        .route(
-            "/opportunities/stage-conversion",
-            get(api::opportunity_stage_conversion),
-        )
-        .route("/opportunities/stuck", get(api::stuck_opportunities))
-        .route(
-            "/opportunities/{id}/contracts",
-            get(api::opportunity_contracts),
-        )
-        .route(
-            "/opportunities/{id}/stage-history",
-            get(api::opportunity_stage_history),
-        )
-        .route("/dashboard/summary", get(api::dashboard_summary))
-        .route("/dashboard/top-customers", get(api::top_customers))
-        .route("/contracts/{id}/payments", get(api::contract_payments))
-        .route("/customers/transfer", post(customer_transfer::transfer))
-        .route("/customers/{id}/release", post(customer_transfer::release))
-        .route("/customers/{id}/claim", post(customer_transfer::claim))
-        .route("/customers/{id}/contracts", get(api::customer_contracts))
-        .route("/customers/{id}/contacts", get(api::customer_contacts))
-        .route(
-            "/customers/{id}/opportunities",
-            get(api::customer_opportunities),
-        )
-        .merge(contact::router())
-        .merge(opportunity::router())
-        .merge(contract::router())
-        .merge(payment::router())
-        .route("/customers/export", get(excel::export))
-        .route("/customers/import", post(excel::import))
-        .merge(sensitive::router())
+/// 启动 CRM 自有后台任务。
+pub fn spawn_jobs(state: &AppState) {
+    if state
+        .config
+        .plugins
+        .disabled
+        .iter()
+        .any(|id| id.eq_ignore_ascii_case("crm"))
+    {
+        return;
+    }
+    activity_reminder::spawn(state);
 }
 
-/// OpenAPI 片段。
-#[derive(utoipa::OpenApi)]
-#[openapi(
-    paths(
-        api::list, api::create, api::get, api::update, api::delete,
-        contact::list, contact::detail, contact::create, contact::update, contact::delete,
-        opportunity::list, opportunity::detail, opportunity::create, opportunity::update, opportunity::delete,
-        contract::list, contract::detail, contract::create, contract::update, contract::delete,
-        payment::list, payment::detail, payment::create, payment::update, payment::delete,
-        api::customer_contacts, api::customer_opportunities, api::customer_contracts,
-        api::opportunity_contracts, api::opportunity_stage_history, api::opportunity_stage_duration,
-        api::opportunity_stage_conversion, api::stuck_opportunities,
-        api::opportunity_stats,
-        api::contract_payments, api::dashboard_summary, api::top_customers,
-        excel::export, excel::import,
-        customer_transfer::transfer, customer_transfer::release, customer_transfer::claim,
-        sensitive::backfill_handler
-    ),
-    components(schemas(
-        sensitive::BackfillStats,
-        model::CustomerVo,
-        model::CustomerQuery,
-        model::CreateCustomerRequest,
-        model::UpdateCustomerRequest,
-        excel::ImportResult,
-        customer_transfer::TransferCustomersRequest,
-        excel::ImportError,
-        contact::ContactVo,
-        contact::CreateContactRequest,
-        contact::UpdateContactRequest,
-        opportunity::OpportunityVo,
-        opportunity::CreateOpportunityRequest,
-        opportunity::UpdateOpportunityRequest,
-        api::StageStat,
-        contract::ContractVo,
-        contract::CreateContractRequest,
-        contract::UpdateContractRequest,
-        payment::PaymentVo,
-        payment::CreatePaymentRequest,
-        payment::UpdatePaymentRequest,
-        api::ContractPaymentsVo,
-        api::DashboardSummary,
-        api::MonthStat,
-        api::TopCustomer,
-        api::TopQuery,
-        api::StageHistoryVo,
-        api::StageDuration,
-        api::StageConversion,
-        api::StuckOpportunity,
-        api::StuckQuery
-    )),
-    tags((name = "crm", description = "客户管理"))
-)]
-pub struct CrmApi;
+/// 扫描并投递到期的客户跟进提醒。
+///
+/// 供运维任务与真库回归测试复用；按租户事务设置 RLS 上下文，
+/// 返回本轮实际写入通知的条数。
+pub async fn scan_activity_reminders(pool: &sqlx::PgPool) -> anyhow::Result<u64> {
+    activity_reminder::scan_due(pool).await
+}
 
 inventory::submit! {
     kernel::plugin::PluginRegistration { create: || Box::new(CrmPlugin) }

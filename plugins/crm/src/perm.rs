@@ -53,6 +53,22 @@ pub fn definitions() -> Vec<kernel::plugin::PermissionDef> {
             name: "联系人查询",
         },
         PermissionDef {
+            code: "crm:activity:list",
+            name: "跟进记录查询",
+        },
+        PermissionDef {
+            code: "crm:activity:add",
+            name: "跟进记录新增",
+        },
+        PermissionDef {
+            code: "crm:activity:edit",
+            name: "跟进记录编辑",
+        },
+        PermissionDef {
+            code: "crm:activity:delete",
+            name: "跟进记录删除",
+        },
+        PermissionDef {
             code: "crm:contact:add",
             name: "联系人新增",
         },
@@ -116,6 +132,18 @@ pub fn definitions() -> Vec<kernel::plugin::PermissionDef> {
 }
 
 // 权限码常量（由 scripts/gen-perm-codes.mjs 生成，请勿手改）
+/// `crm:activity:add`
+pub const ACTIVITY_ADD: &str = "crm:activity:add";
+
+/// `crm:activity:delete`
+pub const ACTIVITY_DELETE: &str = "crm:activity:delete";
+
+/// `crm:activity:edit`
+pub const ACTIVITY_EDIT: &str = "crm:activity:edit";
+
+/// `crm:activity:list`
+pub const ACTIVITY_LIST: &str = "crm:activity:list";
+
 /// `crm:contact:add`
 pub const CONTACT_ADD: &str = "crm:contact:add";
 

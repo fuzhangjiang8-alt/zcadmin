@@ -1,5 +1,9 @@
 // 由 scripts/gen-perm-codes.mjs 生成，请勿手改。
 export const PERMS = {
+  ACTIVITY_ADD: 'crm:activity:add',
+  ACTIVITY_DELETE: 'crm:activity:delete',
+  ACTIVITY_EDIT: 'crm:activity:edit',
+  ACTIVITY_LIST: 'crm:activity:list',
   CONTACT_ADD: 'crm:contact:add',
   CONTACT_DELETE: 'crm:contact:delete',
   CONTACT_EDIT: 'crm:contact:edit',

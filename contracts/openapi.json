@@ -649,6 +649,106 @@
         }
       }
     },
+    "/api/crm/activities": {
+      "post": {
+        "tags": [
+          "crm"
+        ],
+        "summary": "创建客户跟进记录。",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateActivityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ActivityVo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/activities/{id}": {
+      "delete": {
+        "tags": [
+          "crm"
+        ],
+        "summary": "软删除客户跟进记录。",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "跟进记录 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功"
+          }
+        }
+      }
+    },
+    "/api/crm/activities/{id}/complete": {
+      "post": {
+        "tags": [
+          "crm"
+        ],
+        "summary": "完成下一次联系，重复调用保持幂等。",
+        "operationId": "complete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "跟进记录 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteActivityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ActivityVo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/crm/contacts": {
       "get": {
         "tags": [
@@ -1397,6 +1497,49 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_CustomerVo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/customers/{id}/activities": {
+      "get": {
+        "tags": [
+          "crm"
+        ],
+        "summary": "查询客户跟进时间线。",
+        "operationId": "customer_activities",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "客户 id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "返回条数，默认 50，最大 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "客户跟进时间线",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_ActivityVo"
                 }
               }
             }
@@ -9243,6 +9386,107 @@
           }
         }
       },
+      "ActivityQuery": {
+        "type": "object",
+        "description": "客户跟进记录查询参数。",
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "返回条数，默认 50，最大 100。"
+          }
+        }
+      },
+      "ActivityVo": {
+        "type": "object",
+        "description": "客户跟进记录视图。",
+        "required": [
+          "id",
+          "customerId",
+          "activityType",
+          "subject",
+          "content",
+          "occurredAt",
+          "nextActionStatus",
+          "ownerId",
+          "createdAt",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "记录 id。"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "所属客户 id。"
+          },
+          "activityType": {
+            "type": "string",
+            "description": "跟进类型。"
+          },
+          "subject": {
+            "type": "string",
+            "description": "标题。"
+          },
+          "content": {
+            "type": "string",
+            "description": "跟进内容。"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "实际发生时间。"
+          },
+          "nextActionAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "下一次联系时间。"
+          },
+          "nextActionStatus": {
+            "type": "string",
+            "description": "下一次联系状态。"
+          },
+          "nextActionCompletedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "下一次联系完成人。"
+          },
+          "ownerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "记录负责人。"
+          },
+          "ownerName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "负责人名称。"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间。"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "乐观锁版本。"
+          }
+        }
+      },
       "AddSignRequest": {
         "type": "object",
         "description": "加签请求（在当前步之前/之后插入一步）。",
@@ -9618,6 +9862,102 @@
               "null"
             ],
             "description": "关联用户名。"
+          }
+        }
+      },
+      "ApiResponse_ActivityVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "客户跟进记录视图。",
+            "required": [
+              "id",
+              "customerId",
+              "activityType",
+              "subject",
+              "content",
+              "occurredAt",
+              "nextActionStatus",
+              "ownerId",
+              "createdAt",
+              "version"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "记录 id。"
+              },
+              "customerId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "所属客户 id。"
+              },
+              "activityType": {
+                "type": "string",
+                "description": "跟进类型。"
+              },
+              "subject": {
+                "type": "string",
+                "description": "标题。"
+              },
+              "content": {
+                "type": "string",
+                "description": "跟进内容。"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "实际发生时间。"
+              },
+              "nextActionAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "下一次联系时间。"
+              },
+              "nextActionStatus": {
+                "type": "string",
+                "description": "下一次联系状态。"
+              },
+              "nextActionCompletedBy": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "下一次联系完成人。"
+              },
+              "ownerId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "记录负责人。"
+              },
+              "ownerName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "负责人名称。"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "创建时间。"
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64",
+                "description": "乐观锁版本。"
+              }
+            }
           }
         }
       },
@@ -15627,6 +15967,105 @@
           }
         }
       },
+      "ApiResponse_Vec_ActivityVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "客户跟进记录视图。",
+              "required": [
+                "id",
+                "customerId",
+                "activityType",
+                "subject",
+                "content",
+                "occurredAt",
+                "nextActionStatus",
+                "ownerId",
+                "createdAt",
+                "version"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "记录 id。"
+                },
+                "customerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "所属客户 id。"
+                },
+                "activityType": {
+                  "type": "string",
+                  "description": "跟进类型。"
+                },
+                "subject": {
+                  "type": "string",
+                  "description": "标题。"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "跟进内容。"
+                },
+                "occurredAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "实际发生时间。"
+                },
+                "nextActionAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "下一次联系时间。"
+                },
+                "nextActionStatus": {
+                  "type": "string",
+                  "description": "下一次联系状态。"
+                },
+                "nextActionCompletedBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "下一次联系完成人。"
+                },
+                "ownerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "记录负责人。"
+                },
+                "ownerName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "负责人名称。"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "创建时间。"
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "乐观锁版本。"
+                }
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_Vec_AppCredentialVo": {
         "type": "object",
         "description": "成功响应包装器。",
@@ -19325,6 +19764,20 @@
           }
         }
       },
+      "CompleteActivityRequest": {
+        "type": "object",
+        "description": "完成下一次联系请求。",
+        "properties": {
+          "expectedVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "乐观锁期望版本，省略时不做版本限制。"
+          }
+        }
+      },
       "ConfigMetadata": {
         "type": "object",
         "description": "配置包元数据。",
@@ -19642,6 +20095,55 @@
             ],
             "format": "date-time",
             "description": "更新时间"
+          }
+        }
+      },
+      "CreateActivityRequest": {
+        "type": "object",
+        "description": "新建跟进记录请求。",
+        "required": [
+          "customerId",
+          "activityType",
+          "subject",
+          "idempotencyKey"
+        ],
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "所属客户 id。"
+          },
+          "activityType": {
+            "type": "string",
+            "description": "跟进类型。"
+          },
+          "subject": {
+            "type": "string",
+            "description": "标题。"
+          },
+          "content": {
+            "type": "string",
+            "description": "跟进内容。"
+          },
+          "occurredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "实际发生时间，省略时使用当前时间。"
+          },
+          "nextActionAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "下一次联系时间。"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "description": "客户端生成的幂等键。"
           }
         }
       },

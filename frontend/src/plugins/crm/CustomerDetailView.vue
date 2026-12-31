@@ -123,6 +123,7 @@
           </template>
         </a-table>
         </template>
+        <CustomerActivityPanel v-if="customer && hasPerm(PERMS.ACTIVITY_LIST)" :customer-id="id" />
       </a-spin>
       <OpportunityEditModal v-model:open="newOpportunity" :customer-id="id" :opportunity="null" @saved="refreshCrm(client, 'opportunity')" />
       <ContractEditModal v-model:open="newContract" :customer-id="id" :contract="null" @saved="refreshCrm(client, 'contract')" />
@@ -149,6 +150,7 @@ import OpportunityEditModal from './OpportunityEditModal.vue';
 import { useI18n } from 'vue-i18n';
 import { useCustomerOverview } from './useCustomerOverview';
 import { useCustomerDicts } from './useCustomerDicts';
+import CustomerActivityPanel from './CustomerActivityPanel.vue';
 
 const client = useQueryClient();
 const newOpportunity = ref(false);

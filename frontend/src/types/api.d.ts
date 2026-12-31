@@ -345,6 +345,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crm/activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 创建客户跟进记录。 */
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crm/activities/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 软删除客户跟进记录。 */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crm/activities/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 完成下一次联系，重复调用保持幂等。 */
+        post: operations["complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crm/contacts": {
         parameters: {
             query?: never;
@@ -522,6 +573,23 @@ export interface paths {
         head?: never;
         /** 更新客户（部分更新，传 null 表示不修改）。 */
         patch: operations["update"];
+        trace?: never;
+    };
+    "/api/crm/customers/{id}/activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询客户跟进时间线。 */
+        get: operations["customer_activities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/crm/customers/{id}/claim": {
@@ -3453,6 +3521,67 @@ export interface components {
              */
             count: number;
         };
+        /** @description 客户跟进记录查询参数。 */
+        ActivityQuery: {
+            /**
+             * Format: int64
+             * @description 返回条数，默认 50，最大 100。
+             */
+            limit?: number | null;
+        };
+        /** @description 客户跟进记录视图。 */
+        ActivityVo: {
+            /**
+             * Format: uuid
+             * @description 记录 id。
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description 所属客户 id。
+             */
+            customerId: string;
+            /** @description 跟进类型。 */
+            activityType: string;
+            /** @description 标题。 */
+            subject: string;
+            /** @description 跟进内容。 */
+            content: string;
+            /**
+             * Format: date-time
+             * @description 实际发生时间。
+             */
+            occurredAt: string;
+            /**
+             * Format: date-time
+             * @description 下一次联系时间。
+             */
+            nextActionAt?: string | null;
+            /** @description 下一次联系状态。 */
+            nextActionStatus: string;
+            /**
+             * Format: uuid
+             * @description 下一次联系完成人。
+             */
+            nextActionCompletedBy?: string | null;
+            /**
+             * Format: uuid
+             * @description 记录负责人。
+             */
+            ownerId: string;
+            /** @description 负责人名称。 */
+            ownerName?: string | null;
+            /**
+             * Format: date-time
+             * @description 创建时间。
+             */
+            createdAt: string;
+            /**
+             * Format: int64
+             * @description 乐观锁版本。
+             */
+            version: number;
+        };
         /** @description 加签请求（在当前步之前/之后插入一步）。 */
         AddSignRequest: {
             /**
@@ -3667,6 +3796,62 @@ export interface components {
             userId?: string | null;
             /** @description 关联用户名。 */
             username?: string | null;
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_ActivityVo: {
+            /** @description 客户跟进记录视图。 */
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 记录 id。
+                 */
+                id: string;
+                /**
+                 * Format: uuid
+                 * @description 所属客户 id。
+                 */
+                customerId: string;
+                /** @description 跟进类型。 */
+                activityType: string;
+                /** @description 标题。 */
+                subject: string;
+                /** @description 跟进内容。 */
+                content: string;
+                /**
+                 * Format: date-time
+                 * @description 实际发生时间。
+                 */
+                occurredAt: string;
+                /**
+                 * Format: date-time
+                 * @description 下一次联系时间。
+                 */
+                nextActionAt?: string | null;
+                /** @description 下一次联系状态。 */
+                nextActionStatus: string;
+                /**
+                 * Format: uuid
+                 * @description 下一次联系完成人。
+                 */
+                nextActionCompletedBy?: string | null;
+                /**
+                 * Format: uuid
+                 * @description 记录负责人。
+                 */
+                ownerId: string;
+                /** @description 负责人名称。 */
+                ownerName?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 创建时间。
+                 */
+                createdAt: string;
+                /**
+                 * Format: int64
+                 * @description 乐观锁版本。
+                 */
+                version: number;
+            };
         };
         /** @description 成功响应包装器。 */
         ApiResponse_AlarmPage: {
@@ -6610,6 +6795,61 @@ export interface components {
             };
         };
         /** @description 成功响应包装器。 */
+        ApiResponse_Vec_ActivityVo: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description 记录 id。
+                 */
+                id: string;
+                /**
+                 * Format: uuid
+                 * @description 所属客户 id。
+                 */
+                customerId: string;
+                /** @description 跟进类型。 */
+                activityType: string;
+                /** @description 标题。 */
+                subject: string;
+                /** @description 跟进内容。 */
+                content: string;
+                /**
+                 * Format: date-time
+                 * @description 实际发生时间。
+                 */
+                occurredAt: string;
+                /**
+                 * Format: date-time
+                 * @description 下一次联系时间。
+                 */
+                nextActionAt?: string | null;
+                /** @description 下一次联系状态。 */
+                nextActionStatus: string;
+                /**
+                 * Format: uuid
+                 * @description 下一次联系完成人。
+                 */
+                nextActionCompletedBy?: string | null;
+                /**
+                 * Format: uuid
+                 * @description 记录负责人。
+                 */
+                ownerId: string;
+                /** @description 负责人名称。 */
+                ownerName?: string | null;
+                /**
+                 * Format: date-time
+                 * @description 创建时间。
+                 */
+                createdAt: string;
+                /**
+                 * Format: int64
+                 * @description 乐观锁版本。
+                 */
+                version: number;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
         ApiResponse_Vec_AppCredentialVo: {
             data: {
                 /**
@@ -8435,6 +8675,14 @@ export interface components {
              */
             scanned: number;
         };
+        /** @description 完成下一次联系请求。 */
+        CompleteActivityRequest: {
+            /**
+             * Format: int64
+             * @description 乐观锁期望版本，省略时不做版本限制。
+             */
+            expectedVersion?: number | null;
+        };
         /** @description 配置包元数据。 */
         ConfigMetadata: {
             /**
@@ -8611,6 +8859,32 @@ export interface components {
              * @description 更新时间
              */
             updatedAt?: string | null;
+        };
+        /** @description 新建跟进记录请求。 */
+        CreateActivityRequest: {
+            /**
+             * Format: uuid
+             * @description 所属客户 id。
+             */
+            customerId: string;
+            /** @description 跟进类型。 */
+            activityType: string;
+            /** @description 标题。 */
+            subject: string;
+            /** @description 跟进内容。 */
+            content?: string;
+            /**
+             * Format: date-time
+             * @description 实际发生时间，省略时使用当前时间。
+             */
+            occurredAt?: string | null;
+            /**
+             * Format: date-time
+             * @description 下一次联系时间。
+             */
+            nextActionAt?: string | null;
+            /** @description 客户端生成的幂等键。 */
+            idempotencyKey: string;
         };
         /** @description 新建配置请求。 */
         CreateConfigRequest: {
@@ -12809,6 +13083,78 @@ export interface operations {
             };
         };
     };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateActivityRequest"];
+            };
+        };
+        responses: {
+            /** @description 创建成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ActivityVo"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 跟进记录 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 删除成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 跟进记录 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteActivityRequest"];
+            };
+        };
+        responses: {
+            /** @description 已完成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ActivityVo"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: {
@@ -13297,6 +13643,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_CustomerVo"];
+                };
+            };
+        };
+    };
+    customer_activities: {
+        parameters: {
+            query?: {
+                /** @description 返回条数，默认 50，最大 100 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 客户 id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 客户跟进时间线 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_ActivityVo"];
                 };
             };
         };

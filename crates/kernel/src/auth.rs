@@ -162,16 +162,25 @@ impl FromRequestParts<AppState> for CurrentUser {
                 user_agent: session.user_agent.clone(),
             }
         };
-        enforce_password_change(current, parts.uri.path())
+        // 嵌套路由下 parts.uri 已被剥掉前缀，必须优先取 OriginalUri 做完整路径白名单。
+        let orig_uri = parts
+            .extensions
+            .get::<axum::extract::OriginalUri>()
+            .map(|u| &u.0)
+            .unwrap_or(&parts.uri);
+        enforce_password_change(current, orig_uri.path())
     }
 }
 
 /// 强制改密期间只允许访问改密/登出/当前用户接口。
 fn enforce_password_change(user: CurrentUser, path: &str) -> Result<CurrentUser, AppError> {
-    const ALLOWED: [&str; 3] = [
+    const ALLOWED: [&str; 6] = [
         "/api/auth/change-password",
         "/api/auth/me",
         "/api/auth/logout",
+        "/api/v1/auth/change-password",
+        "/api/v1/auth/me",
+        "/api/v1/auth/logout",
     ];
     if user.must_change_password && !ALLOWED.contains(&path) {
         return Err(AppError::Forbidden);

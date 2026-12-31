@@ -71,6 +71,9 @@ async fn main() -> anyhow::Result<()> {
     #[cfg(feature = "plugin-iot")]
     let app = plugin_iot::attach(app)?;
 
+    #[cfg(feature = "plugin-crm")]
+    plugin_crm::spawn_jobs(&app.state);
+
     let listener = tokio::net::TcpListener::bind(&config.server.bind)
         .await
         .with_context(|| format!("端口绑定失败: {}", config.server.bind))?;

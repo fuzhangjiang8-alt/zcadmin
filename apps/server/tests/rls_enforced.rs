@@ -134,8 +134,19 @@ async fn owner_pool() -> PgPool {
 const MANAGED_SCHEMAS: &[&str] = &["sys", "crm", "workflow", "demo", "iot", "im"];
 
 /// 显式豁免表：登录完成前不具备租户上下文，按设计不启用 RLS
-/// （0077 / 0025 注释），且只按 token/state 哈希精确查询、不对外枚举。
-const RLS_EXEMPT_TABLES: &[&str] = &["sys.sys_session", "sys.sys_oidc_transaction"];
+/// （0025 / 0077 / 0093 迁移注释）：
+/// - `sys_session`：登录后才写，按 token 哈希精确查；
+/// - `sys_oidc_transaction`：OIDC 回调前没有会话，按 state 哈希精确查；
+/// - `sys_mfa_challenge`：MFA 挑战阶段尚未建会话，按 token 哈希精确查；
+/// - `sys_captcha`：登录前签发/校验，按主键精确查且校验即删除。
+///
+/// 以上均不对外枚举，并已在业务 SQL 里带上 tenant_id 条件。
+const RLS_EXEMPT_TABLES: &[&str] = &[
+    "sys.sys_session",
+    "sys.sys_oidc_transaction",
+    "sys.sys_mfa_challenge",
+    "sys.sys_captcha",
+];
 
 /// 动态枚举全部带 `tenant_id` 的受管业务表（排除已显式豁免者）。
 /// 新迁移/新插件只要建了租户表就会自动进入门禁，漏 FORCE 立即被捕获。
