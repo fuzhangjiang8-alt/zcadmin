@@ -4,10 +4,12 @@
 -- 用途：
 --   1. 软删历史上冒烟/集成测试留下的英文遗留数据（Smoke/Matrix/Imported/mx_* 等）；
 --   2. 写入中文组织架构、员工账号、角色授权、岗位、公告、客户/联系人/商机/合同/回款、
---      演示条目与参数配置，便于在页面上做真实感更强的功能测试。
+--      跟进记录与下一次联系、演示条目与参数配置，便于在页面上做真实感更强的功能测试。
 --
 -- 边界：仅限本地开发/测试库；admin 账号与系统菜单、字典、审计日志等系统种子保持不变。
---       覆盖组织/用户/角色/岗位/公告/配置/演示条目与 CRM 客户~回款；审批单与文件附件需按需另行补充。
+--       覆盖组织/用户/角色/岗位/公告/配置/演示条目与 CRM 客户~回款~跟进记录；
+--       审批单与文件附件需按需另行补充。`demo` 插件未启用（DISABLED_PLUGINS=demo）时
+--       自动跳过演示条目写入，其余内容照常执行。
 -- 说明：演示账号密码哈希复用 admin 的密码（本地默认 admin123456）；CRM 手机号/邮箱
 --       先按明文写入，随后调用 /api/crm/sensitive/backfill 由应用加密并生成盲索引。
 -- 执行：psql "$DATABASE_URL" -f scripts/seed-demo.sql
@@ -66,11 +68,16 @@ BEGIN
     UPDATE sys.sys_dict_type SET deleted_at = now()
     WHERE tenant_id = v_tid AND deleted_at IS NULL AND code LIKE 'smoke\_%';
     DELETE FROM sys.sys_dict_item WHERE tenant_id = v_tid AND type_code LIKE 'smoke\_%';
+    -- 重复执行时先软删本脚本写入的站点参数，避开 uq_sys_config_key（仅约束未删除行）。
     UPDATE sys.sys_config SET deleted_at = now()
-    WHERE tenant_id = v_tid AND deleted_at IS NULL AND key LIKE 'smoke.%';
+    WHERE tenant_id = v_tid AND deleted_at IS NULL
+      AND (key LIKE 'smoke.%' OR key IN ('site.subtitle', 'site.copyright', 'support.hotline'));
 
-    UPDATE demo.demo_item SET deleted_at = now() WHERE tenant_id = v_tid AND deleted_at IS NULL;
+    IF to_regclass('demo.demo_item') IS NOT NULL THEN
+        UPDATE demo.demo_item SET deleted_at = now() WHERE tenant_id = v_tid AND deleted_at IS NULL;
+    END IF;
 
+    UPDATE crm.activity    SET deleted_at = now() WHERE tenant_id = v_tid AND deleted_at IS NULL;
     UPDATE crm.payment     SET deleted_at = now() WHERE tenant_id = v_tid AND deleted_at IS NULL;
     UPDATE crm.contract    SET deleted_at = now() WHERE tenant_id = v_tid AND deleted_at IS NULL;
     UPDATE crm.opportunity SET deleted_at = now() WHERE tenant_id = v_tid AND deleted_at IS NULL;
@@ -352,14 +359,16 @@ BEGIN
         (gen_random_uuid(), v_tid, 'site.copyright', '© 2026 卓才智能科技有限公司 版权所有', '版权信息', '页面底部版权文案', true, now()),
         (gen_random_uuid(), v_tid, 'support.hotline', '400-800-1234', '客服热线', '对外展示的服务电话', true, now());
 
-    -- ================= 8. 演示插件条目 =================
-    INSERT INTO demo.demo_item (id, tenant_id, name, note, created_at, created_by)
-    VALUES
-        (gen_random_uuid(), v_tid, '客户回访记录模板', '用于记录客户回访情况的标准模板', now() - interval '15 days', v_admin),
-        (gen_random_uuid(), v_tid, '合同评审检查清单', '合同签署前需要逐项核对的检查清单', now() - interval '12 days', v_admin),
-        (gen_random_uuid(), v_tid, '周例会会议纪要模板', '各部门周例会纪要统一格式', now() - interval '9 days', v_admin),
-        (gen_random_uuid(), v_tid, '新员工入职引导清单', '新员工入职首周任务与资料清单', now() - interval '6 days', v_admin),
-        (gen_random_uuid(), v_tid, '产品演示环境说明', '演示环境账号与初始化数据说明', now() - interval '2 days', v_admin);
+    -- ================= 8. 演示插件条目（demo 插件未启用时跳过） =================
+    IF to_regclass('demo.demo_item') IS NOT NULL THEN
+        INSERT INTO demo.demo_item (id, tenant_id, name, note, created_at, created_by)
+        VALUES
+            (gen_random_uuid(), v_tid, '客户回访记录模板', '用于记录客户回访情况的标准模板', now() - interval '15 days', v_admin),
+            (gen_random_uuid(), v_tid, '合同评审检查清单', '合同签署前需要逐项核对的检查清单', now() - interval '12 days', v_admin),
+            (gen_random_uuid(), v_tid, '周例会会议纪要模板', '各部门周例会纪要统一格式', now() - interval '9 days', v_admin),
+            (gen_random_uuid(), v_tid, '新员工入职引导清单', '新员工入职首周任务与资料清单', now() - interval '6 days', v_admin),
+            (gen_random_uuid(), v_tid, '产品演示环境说明', '演示环境账号与初始化数据说明', now() - interval '2 days', v_admin);
+    END IF;
 
     -- ================= 9. CRM 客户 =================
     INSERT INTO crm.customer
@@ -555,6 +564,57 @@ BEGIN
            c.created_at + (now() - c.created_at) * 0.7, c.created_by
     FROM crm.opportunity c
     WHERE c.tenant_id = v_tid AND c.deleted_at IS NULL AND c.stage = 'lost';
+
+    -- ================= 15. CRM 跟进记录与下一次联系 =================
+    -- 覆盖电话/拜访/邮件/会议/备注/系统事件六种类型：
+    --   - pending 且 next_action_days 为负的 3 条已到期，提醒任务会给负责人入队通知；
+    --   - completed 的行保留完成时间与完成人；system 行为商机阶段变更业务事件。
+    INSERT INTO crm.activity
+        (id, tenant_id, customer_id, activity_type, subject, content, occurred_at,
+         next_action_at, next_action_status, next_action_completed_at, next_action_completed_by,
+         owner_id, dept_id, created_at, created_by)
+    SELECT gen_random_uuid(), v_tid, c.id, x.activity_type, x.subject, x.content,
+           now() - (x.occurred_days || ' days')::interval,
+           CASE WHEN x.next_action_days IS NULL THEN NULL
+                ELSE now() + (x.next_action_days || ' days')::interval END,
+           COALESCE(x.next_status, 'none'),
+           CASE WHEN x.completed_days IS NULL THEN NULL
+                ELSE now() - (x.completed_days || ' days')::interval END,
+           CASE WHEN x.completed_days IS NULL THEN NULL ELSE c.owner_id END,
+           c.owner_id, c.dept_id,
+           now() - (x.occurred_days || ' days')::interval, c.owner_id
+    FROM (VALUES
+        ('KH-2026001', 'phone', '电话确认二期扩产预算', '与王建国确认二期扩产预算已列入 2027 年第一季度计划，需在月底前提交实施方案与报价。', 5, 2, 'pending', NULL),
+        ('KH-2026001', 'visit', '现场走访华辰精密产线', '走访一号车间，一期系统运行稳定；客户提出二期需对接 MES 与仓储系统。', 20, -1, 'pending', NULL),
+        ('KH-2026001', 'meeting', '二期扩产项目需求评审会', '与客户信息部共同评审需求清单，确认 12 项核心功能范围与验收标准。', 32, -22, 'completed', 21),
+        ('KH-2026001', 'system', '商机「华辰精密产线数字化改造项目」阶段变更', '阶段：negotiation → won', 30, NULL, 'none', NULL),
+        ('KH-2026002', 'meeting', '年度框架协议续约沟通会', '与陈志强沟通 2027 年度续约范围，客户希望增加数据治理模块。', 12, 5, 'pending', NULL),
+        ('KH-2026002', 'email', '发送续约报价单与实施方案', '已通过邮件发送续约报价单与实施排期，等待客户内部审批。', 10, -6, 'completed', 6),
+        ('KH-2026002', 'system', '商机「云帆信息数据中台一期」阶段变更', '阶段：negotiation → won', 20, NULL, 'none', NULL),
+        ('KH-2026003', 'phone', '风控平台立项进度回访', '林国栋反馈立项材料已提交投委会，预计本月下旬出结论。', 3, -2, 'pending', NULL),
+        ('KH-2026004', 'phone', '展会线索首次回访', '张丽华确认学校计划在春季学期启动智慧校园建设，需补充方案与预算说明。', 6, 1, 'pending', NULL),
+        ('KH-2026005', 'visit', '设备管理系统二期上线回访', '现场查看二期运行情况，客户满意度较高，提出报表定制需求。', 15, -8, 'completed', 8),
+        ('KH-2026005', 'system', '商机「康泰医疗设备管理系统二期」阶段变更', '阶段：proposal → won', 12, NULL, 'none', NULL),
+        ('KH-2026006', 'meeting', '仓储调度系统方案评审会', '与陈国强逐项评审调度系统方案，客户重点关心与现有 WMS 的对接方式。', 8, 3, 'pending', NULL),
+        ('KH-2026007', 'visit', 'MES 项目上线验收回访', '赵志刚确认 MES 已通过验收，二期需求待客户内部立项。', 25, -15, 'completed', 15),
+        ('KH-2026007', 'system', '商机「星辰智能工厂 MES 项目」阶段变更', '阶段：negotiation → won', 45, NULL, 'none', NULL),
+        ('KH-2026008', 'phone', '官网留资客户首次电话回访', '刘德明确认关注门店收银升级，计划先在 3 家门店试点。', 1, 2, 'pending', NULL),
+        ('KH-2026009', 'phone', '运输调度平台预算审批跟进', '熊建华反馈预算仍在审批，需补充一份投资回报测算说明。', 4, 4, 'pending', NULL),
+        ('KH-2026010', 'meeting', '产线升级需求调研会', '与马文博确认项目范围，重点在质量追溯与设备联网两块。', 9, 2, 'pending', NULL),
+        ('KH-2026012', 'email', '发送设备巡检系统介绍资料', '已发送巡检系统介绍与同类案例，等待于海涛反馈。', 2, 3, 'pending', NULL),
+        ('KH-2026013', 'phone', '电商中台项目双周例会', '苏文静通报项目进度，第二阶段接口联调按计划推进。', 7, 7, 'pending', NULL),
+        ('KH-2026014', 'visit', '客户数据平台现场沟通', '何小军希望增加会员标签能力，已记录为方案变更需求。', 11, -4, 'completed', 4),
+        ('KH-2026016', 'meeting', '二期供应链协同项目启动会', '郭建军带队参加启动会，确认项目里程碑与双方责任人。', 6, 10, 'pending', NULL),
+        ('KH-2026016', 'system', '商机「中原汽车零部件数字化工厂」阶段变更', '阶段：negotiation → won', 60, NULL, 'none', NULL),
+        ('KH-2026018', 'phone', '智慧仓储方案答疑', '张振华询问库位优化算法与硬件兼容性，已安排技术同事下周对接。', 5, 6, 'pending', NULL),
+        ('KH-2026019', 'note', '客户预算冻结，暂缓跟进', '郑晓明表示本年度预算已冻结，建议 2027 年第一季度再联系。', 10, NULL, 'none', NULL),
+        ('KH-2026021', 'phone', '票务系统需求初步沟通', '林海涛介绍了景区票务现状，希望了解线上分销与核销能力。', 4, -1, 'pending', NULL),
+        ('KH-2026023', 'visit', '智能制造项目验收回访', '周立新确认项目验收通过，提出后续运维服务需求。', 18, -10, 'completed', 10),
+        ('KH-2026023', 'system', '商机「甬江智能家居智能制造项目」阶段变更', '阶段：negotiation → won', 15, NULL, 'none', NULL),
+        ('KH-2026024', 'phone', '数字化产线方案交流', '钱国华关注产线数字孪生，已约定下周做方案演示。', 3, 2, 'pending', NULL),
+        ('KH-2026027', 'phone', '公海客户官网咨询回访', '杨晓东希望了解数据服务报价，需转给销售同事跟进。', 2, 1, 'pending', NULL)
+    ) AS x(cust_code, activity_type, subject, content, occurred_days, next_action_days, next_status, completed_days)
+    JOIN crm.customer c ON c.tenant_id = v_tid AND c.code = x.cust_code AND c.deleted_at IS NULL;
 END $$;
 
 COMMIT;
