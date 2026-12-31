@@ -529,6 +529,27 @@ async fn crm_activity_reminder_scan_is_idempotent() {
         .expect("scan after complete");
     assert_eq!(third, 0, "已完成的下一次联系不应再提醒");
     assert_eq!(reminder_notifications(&app, &activity_id).await, 1);
+
+    // 清理本次用例入队的通知，避免同一测试库后续用例（如通知中心投递）把它一起派发。
+    let tenant: Uuid = sqlx::query_scalar("SELECT id FROM sys.sys_tenant WHERE code = 'default'")
+        .fetch_one(&app.state.db)
+        .await
+        .expect("tenant");
+    let mut tx = app.state.db.begin().await.expect("tx");
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.to_string())
+        .execute(&mut *tx)
+        .await
+        .expect("tenant ctx");
+    sqlx::query(
+        "DELETE FROM sys.sys_notification \
+         WHERE kind = 'crm.activity.reminder' AND payload->>'activityId' = $1",
+    )
+    .bind(&activity_id)
+    .execute(&mut *tx)
+    .await
+    .expect("cleanup notifications");
+    tx.commit().await.expect("commit");
 }
 
 #[tokio::test]

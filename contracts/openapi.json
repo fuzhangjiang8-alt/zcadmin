@@ -536,6 +536,45 @@
         }
       }
     },
+    "/api/auth/site-config": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "登录页站点信息（未登录可访问，只返回 `site` 模块且 `is_public` 的参数）。",
+        "description": "登录页在拿到会话前就需要展示系统名称、副标题、版权与客服联系方式；\n这里只放行站点品牌相关键，其余公开参数仍需登录后走 `/api/system/configs/public`。",
+        "operationId": "site_config",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "query",
+            "description": "租户编码",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "站点公开配置键值对",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_HashMap_String_String"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "租户不存在或状态不可用"
+          },
+          "422": {
+            "description": "多租户部署未填写租户编码"
+          }
+        }
+      }
+    },
     "/api/auth/step-up": {
       "post": {
         "tags": [
@@ -4644,6 +4683,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "module",
+            "in": "query",
+            "description": "按模块筛选",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4682,6 +4730,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_ConfigVo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/configs/modules": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "参数模块分组与计数。",
+        "operationId": "list_modules",
+        "responses": {
+          "200": {
+            "description": "模块分组列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_ConfigModuleVo"
                 }
               }
             }
@@ -4749,7 +4818,7 @@
         "tags": [
           "system"
         ],
-        "summary": "删除参数配置（软删）。",
+        "summary": "删除参数配置（软删；内置参数不允许删除）。",
         "operationId": "delete_config",
         "parameters": [
           {
@@ -10704,7 +10773,11 @@
               "key",
               "value",
               "name",
-              "isPublic"
+              "isPublic",
+              "module",
+              "valueType",
+              "isSystem",
+              "sort"
             ],
             "properties": {
               "id": {
@@ -10734,6 +10807,23 @@
               "isPublic": {
                 "type": "boolean",
                 "description": "是否允许前端读取。"
+              },
+              "module": {
+                "type": "string",
+                "description": "所属模块编码：site/crm/workflow/iot/im/file/notify/export/system。"
+              },
+              "valueType": {
+                "type": "string",
+                "description": "值类型：string/number/boolean/json。"
+              },
+              "isSystem": {
+                "type": "boolean",
+                "description": "是否内置参数（不可删除）。"
+              },
+              "sort": {
+                "type": "integer",
+                "format": "int32",
+                "description": "模块内排序号。"
               },
               "updatedAt": {
                 "type": [
@@ -11896,6 +11986,24 @@
                 "format": "int32",
                 "description": "版本。"
               }
+            }
+          }
+        }
+      },
+      "ApiResponse_HashMap_String_String": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
             }
           }
         }
@@ -13253,7 +13361,11 @@
                     "key",
                     "value",
                     "name",
-                    "isPublic"
+                    "isPublic",
+                    "module",
+                    "valueType",
+                    "isSystem",
+                    "sort"
                   ],
                   "properties": {
                     "id": {
@@ -13283,6 +13395,23 @@
                     "isPublic": {
                       "type": "boolean",
                       "description": "是否允许前端读取。"
+                    },
+                    "module": {
+                      "type": "string",
+                      "description": "所属模块编码：site/crm/workflow/iot/im/file/notify/export/system。"
+                    },
+                    "valueType": {
+                      "type": "string",
+                      "description": "值类型：string/number/boolean/json。"
+                    },
+                    "isSystem": {
+                      "type": "boolean",
+                      "description": "是否内置参数（不可删除）。"
+                    },
+                    "sort": {
+                      "type": "integer",
+                      "format": "int32",
+                      "description": "模块内排序号。"
                     },
                     "updatedAt": {
                       "type": [
@@ -16398,6 +16527,42 @@
                   "type": "string",
                   "format": "date-time",
                   "description": "创建时间。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_ConfigModuleVo": {
+        "type": "object",
+        "description": "成功响应包装器。",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "模块分组视图（前端分组标签与新建下拉使用）。",
+              "required": [
+                "code",
+                "name",
+                "count"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "description": "模块编码。"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "模块中文名。"
+                },
+                "count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "该模块下的参数条数（含内置与自定义）。"
                 }
               }
             }
@@ -19797,6 +19962,30 @@
           }
         }
       },
+      "ConfigModuleVo": {
+        "type": "object",
+        "description": "模块分组视图（前端分组标签与新建下拉使用）。",
+        "required": [
+          "code",
+          "name",
+          "count"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "模块编码。"
+          },
+          "name": {
+            "type": "string",
+            "description": "模块中文名。"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该模块下的参数条数（含内置与自定义）。"
+          }
+        }
+      },
       "ConfigQuery": {
         "allOf": [
           {
@@ -19812,6 +20001,13 @@
                   "null"
                 ],
                 "description": "键或名称模糊匹配。"
+              },
+              "module": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "按模块筛选。"
               }
             }
           }
@@ -19826,7 +20022,11 @@
           "key",
           "value",
           "name",
-          "isPublic"
+          "isPublic",
+          "module",
+          "valueType",
+          "isSystem",
+          "sort"
         ],
         "properties": {
           "id": {
@@ -19856,6 +20056,23 @@
           "isPublic": {
             "type": "boolean",
             "description": "是否允许前端读取。"
+          },
+          "module": {
+            "type": "string",
+            "description": "所属模块编码：site/crm/workflow/iot/im/file/notify/export/system。"
+          },
+          "valueType": {
+            "type": "string",
+            "description": "值类型：string/number/boolean/json。"
+          },
+          "isSystem": {
+            "type": "boolean",
+            "description": "是否内置参数（不可删除）。"
+          },
+          "sort": {
+            "type": "integer",
+            "format": "int32",
+            "description": "模块内排序号。"
           },
           "updatedAt": {
             "type": [
@@ -20181,6 +20398,20 @@
               "null"
             ],
             "description": "是否允许前端读取。"
+          },
+          "module": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "所属模块，缺省为 system。"
+          },
+          "valueType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "值类型，缺省为 string。"
           }
         }
       },
@@ -26491,6 +26722,21 @@
               "null"
             ],
             "description": "是否允许前端读取。"
+          },
+          "module": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "所属模块（仅自定义参数可改）。"
+          },
+          "sort": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "模块内排序号（仅自定义参数可改）。"
           }
         }
       },

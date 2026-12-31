@@ -58,21 +58,6 @@ pub struct FileVo {
     pub created_at: DateTime<Utc>,
 }
 
-/// 上传路由允许的在途请求数。
-///
-/// 上传是「25MB 请求体全量读进内存」的操作（`field.bytes()`），
-/// 全局并发上限按 CPU×8 算（32 核就是 256）时，峰值内存可达数 GB。
-/// 这里单独收口到 4：超额直接 503，让客户端重试，而不是把进程撑爆。
-const MAX_CONCURRENT_UPLOADS: usize = 4;
-
-/// 上传并发许可（进程内）。
-static UPLOAD_PERMITS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
-
-/// 取上传并发许可池（首次调用时按 [`MAX_CONCURRENT_UPLOADS`] 初始化）。
-fn upload_permits() -> &'static tokio::sync::Semaphore {
-    UPLOAD_PERMITS.get_or_init(|| tokio::sync::Semaphore::new(MAX_CONCURRENT_UPLOADS))
-}
-
 /// 文件相关路由。
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -82,7 +67,7 @@ pub fn routes() -> Router<AppState> {
             // 上传体积上限：与配置里的 max_file_bytes 保持一致（略大一点留给表单开销）。
             // 只挂在上传路由上：全局 DefaultBodyLimit（2MB）其余接口继续生效，
             // 否则任何接口都能收 25MB 请求体，形成内存放大攻击面。
-            // 并发由 handler 内的 [`upload_permits`] 许可池收口（见 `upload_file`）。
+            // 并发由 handler 内的上传许可池收口（见 `files_read::upload_permits`）。
             post(upload_file)
                 .layer(DefaultBodyLimit::max(25 * 1024 * 1024))
                 .layer(axum::middleware::from_fn(crate::ratelimit::heavy)),
@@ -207,12 +192,15 @@ async fn upload_file(
     // 不在函数入口开启 TenantTx：慢速上传与落盘期间不占用连接池连接。
     require_perm(&user, crate::perms::FILE_UPLOAD)?;
     // 先占用并发许可再读请求体：拿不到就快速失败，25MB 的缓冲根本不会分配。
-    let _permit = upload_permits().try_acquire().map_err(|_| {
-        tracing::warn!(user = %user.username, "上传并发已满，请求被快速拒绝");
-        AppError::Unavailable
-    })?;
+    let _permit = crate::files_read::upload_permits()
+        .try_acquire()
+        .map_err(|_| {
+            tracing::warn!(user = %user.username, "上传并发已满，请求被快速拒绝");
+            AppError::Unavailable
+        })?;
 
-    let max = state.config.storage.max_file_bytes;
+    // 租户参数 file.upload.max_mb：0 表示跟随部署配置，>0 时取两者较小值。
+    let max = crate::files_read::upload_limit_bytes(&state, user.tenant_id).await?;
     let mut picked: Option<(String, String, Bytes)> = None;
 
     while let Some(field) = multipart

@@ -221,7 +221,16 @@ pub async fn stuck_opportunities(
     Query(q): Query<StuckQuery>,
 ) -> ApiResult<Vec<StuckOpportunity>> {
     crate::perm::require(&user, crate::perm::OPPORTUNITY_LIST)?;
-    let days = q.days.unwrap_or(14).clamp(1, 365);
+    let default_days = kernel::config_catalog::get_i64(
+        &mut tx,
+        user.tenant_id,
+        "crm.opportunity.stuck_days",
+        14,
+        1,
+        365,
+    )
+    .await?;
+    let days = q.days.unwrap_or(default_days).clamp(1, 365);
     let sql = format!(
         r#"
         WITH last_change AS (

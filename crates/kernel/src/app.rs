@@ -103,6 +103,8 @@ pub async fn build(config: Config) -> anyhow::Result<App> {
     system::ensure_seed(&state.db, &config.auth).await?;
     // 标准业务字典：按租户幂等补齐（见 system_dict_seed 为什么不能用迁移）
     system::ensure_default_dicts(&state.db).await?;
+    // 参数配置目录：按租户补齐缺失键、刷新元数据，不覆盖已保存的值
+    crate::config_catalog::sync_catalog(&state.db).await?;
     system::ensure_default_menus(&state.db).await?;
     for plugin in &plugins {
         system::sync_plugin_menus(&state.db, &plugin.menus()).await?;

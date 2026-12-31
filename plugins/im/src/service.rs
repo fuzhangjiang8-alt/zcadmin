@@ -13,10 +13,14 @@ pub(super) async fn peers(mut tx: TenantTx, u: &CurrentUser, q: ImFilter) -> App
     if !(1..=5000).contains(&page) || q.q.as_ref().is_some_and(|s| s.chars().count() > 64) {
         return Err(AppError::Validation("无效页码或搜索词".into()));
     }
-    let mut items = repo::peers(&mut tx, u, &q, (page - 1) * 20).await?;
+    let page_size =
+        kernel::config_catalog::get_i64(&mut tx, u.tenant_id, "im.peer.page_size", 20, 1, 100)
+            .await?;
+    let mut items =
+        repo::peers(&mut tx, u, &q, (page - 1) * page_size as i32, page_size + 1).await?;
     tx.commit().await?;
-    let has_next = items.len() > 20;
-    items.truncate(20);
+    let has_next = items.len() as i64 > page_size;
+    items.truncate(page_size as usize);
     Ok(ImPeers { items, has_next })
 }
 
@@ -33,10 +37,13 @@ pub(super) async fn history(
         return Err(AppError::Validation("无效历史游标".into()));
     }
     repo::check_peer(&mut tx, u, peer, false).await?;
-    let mut rows = repo::history(&mut tx, u, peer, before).await?;
+    let page_size =
+        kernel::config_catalog::get_i64(&mut tx, u.tenant_id, "im.message.page_size", 30, 1, 100)
+            .await?;
+    let mut rows = repo::history(&mut tx, u, peer, before, page_size + 1).await?;
     tx.commit().await?;
-    let has_next = rows.len() > 30;
-    rows.truncate(30);
+    let has_next = rows.len() as i64 > page_size;
+    rows.truncate(page_size as usize);
     let mut items = Vec::with_capacity(rows.len());
     for m in rows.into_iter().rev() {
         items.push(DirectMessage {

@@ -198,3 +198,37 @@ pub(crate) async fn kernel_audit(state: &AppState, user: &CurrentUser, vo: &File
     )
     .await;
 }
+
+/// 上传路由允许的在途请求数。
+///
+/// 上传是「25MB 请求体全量读进内存」的操作（`field.bytes()`），
+/// 全局并发上限按 CPU×8 算（32 核就是 256）时，峰值内存可达数 GB。
+/// 这里单独收口到 4：超额直接 503，让客户端重试，而不是把进程撑爆。
+const MAX_CONCURRENT_UPLOADS: usize = 4;
+
+/// 上传并发许可（进程内）。
+static UPLOAD_PERMITS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+
+/// 取上传并发许可池（首次调用时按 [`MAX_CONCURRENT_UPLOADS`] 初始化）。
+pub(crate) fn upload_permits() -> &'static tokio::sync::Semaphore {
+    UPLOAD_PERMITS.get_or_init(|| tokio::sync::Semaphore::new(MAX_CONCURRENT_UPLOADS))
+}
+
+/// 租户可用的上传大小上限：部署配置上限与参数 `file.upload.max_mb` 的较小值。
+///
+/// `file.upload.max_mb = 0` 表示跟随部署配置（不额外收紧）。
+pub(crate) async fn upload_limit_bytes(
+    state: &AppState,
+    tenant_id: uuid::Uuid,
+) -> Result<u64, crate::error::AppError> {
+    let mut tx = crate::tenant::TenantTx::begin_tenant(&state.db, tenant_id).await?;
+    let mb = crate::config_catalog::get_i64(&mut tx, tenant_id, "file.upload.max_mb", 0, 0, 1024)
+        .await?;
+    tx.commit().await?;
+    let tenant_max = if mb > 0 {
+        mb as u64 * 1024 * 1024
+    } else {
+        u64::MAX
+    };
+    Ok(state.config.storage.max_file_bytes.min(tenant_max))
+}

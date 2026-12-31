@@ -33,6 +33,7 @@ pub async fn migrate_only(config: Config) -> anyhow::Result<()> {
     }
     system::ensure_seed(&pool, &config.auth).await?;
     system::ensure_default_dicts(&pool).await?;
+    crate::config_catalog::sync_catalog(&pool).await?;
     system::ensure_default_menus(&pool).await?;
     system::ensure_default_alert_rules(&pool).await?;
     pool.close().await;

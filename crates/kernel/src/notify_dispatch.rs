@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use uuid::Uuid;
 
-use crate::notify::{load_channels, mark, ChannelConfig, Notification, MAX_ATTEMPTS};
+use crate::notify::{load_channels, mark, ChannelConfig, Notification};
 use crate::notify_delivery::{deliver_channel, delivery_row, mark_delivery};
 use crate::tenant::TenantTx;
 
@@ -38,8 +38,18 @@ async fn dispatch_tenant(
     tenant_id: Uuid,
     lease_token: Uuid,
 ) -> anyhow::Result<u64> {
-    let claimed: Vec<Notification> = {
+    let (claimed, max_attempts_limit): (Vec<Notification>, i32) = {
         let mut tx = TenantTx::begin_tenant(pool, tenant_id).await?;
+        // 投递最大尝试次数由租户参数决定（默认 5），超过后标记为死信。
+        let limit = crate::config_catalog::get_i64(
+            &mut tx,
+            tenant_id,
+            "notify.retry.max_attempts",
+            5,
+            1,
+            20,
+        )
+        .await? as i32;
         let rows = sqlx::query_as::<_, Notification>(
             r#"
             WITH claimed AS (
@@ -61,7 +71,7 @@ async fn dispatch_tenant(
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        rows
+        (rows, limit)
     };
     if claimed.is_empty() {
         return Ok(0);
@@ -134,7 +144,7 @@ async fn dispatch_tenant(
                     let message: String = e.to_string().chars().take(500).collect();
                     last_error = Some(message.clone());
                     all_sent = false;
-                    if attempts >= MAX_ATTEMPTS {
+                    if attempts >= max_attempts_limit {
                         any_dead = true;
                         mark_delivery(
                             pool,

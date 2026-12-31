@@ -15,7 +15,7 @@ pub fn contracts<'a>(
     ctx: &'a ImportContext,
 ) -> ImportFuture<'a> {
     Box::pin(async move {
-        let range = read_sheet(bytes).await?;
+        let range = read_sheet(bytes, conn, ctx.tenant_id).await?;
 
         let mut success = 0usize;
         let mut failed = 0usize;

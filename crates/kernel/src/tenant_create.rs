@@ -163,6 +163,8 @@ async fn create_tenant(
     for plugin in plugins {
         crate::system_menu_sync::insert_plugin_menus(&mut tx, tenant_id, &plugin.menus()).await?;
     }
+    // 新租户补齐参数配置目录（与启动同步同一份清单）
+    crate::config_catalog::sync_tenant(&mut tx, tenant_id).await?;
     tx.commit().await?;
 
     // 新租户补齐默认菜单（幂等，覆盖所有租户）

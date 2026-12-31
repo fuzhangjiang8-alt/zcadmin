@@ -215,6 +215,7 @@ pub(crate) fn extract_token(parts: &Parts) -> Option<String> {
     paths(
         crate::auth_login::login,
         crate::auth_captcha::login_options,
+        crate::auth_captcha::site_config,
         crate::auth_captcha::captcha,
         crate::auth_session_api::logout,
         crate::auth_session_api::me,

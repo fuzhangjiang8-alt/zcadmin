@@ -14,6 +14,7 @@ pub(super) async fn peers(
     u: &CurrentUser,
     q: &ImFilter,
     offset: i32,
+    limit: i64,
 ) -> AppResult<Vec<ImPeer>> {
     let scope = directory_scope();
     let sql = format!("WITH participants AS (
@@ -35,7 +36,7 @@ pub(super) async fn peers(
       AND (NOT $8 OR EXISTS (SELECT 1 FROM im.direct_message z WHERE z.tenant_id=$1
         AND z.recipient_id=$2 AND z.created_by=u.id AND z.deleted_at IS NULL
         AND z.read_at IS NULL AND z.recalled_at IS NULL))
-    ORDER BY r.latest DESC NULLS LAST,u.username,u.id LIMIT 21 OFFSET $7");
+    ORDER BY r.latest DESC NULLS LAST,u.username,u.id LIMIT $9 OFFSET $7");
     Ok(sqlx::query_as(&sql)
         .bind(u.tenant_id)
         .bind(u.user_id)
@@ -45,6 +46,7 @@ pub(super) async fn peers(
         .bind(q.q.as_deref().unwrap_or_default().trim())
         .bind(offset)
         .bind(q.unread_only.unwrap_or(false))
+        .bind(limit)
         .fetch_all(db)
         .await?)
 }
@@ -76,23 +78,25 @@ pub(super) async fn check_peer(
     Ok(())
 }
 
-/// 向前读取 30 条及一条探测行，永不包含其他双方的消息。
+/// 向前读取一页消息及一条探测行，永不包含其他双方的消息。
 pub(super) async fn history(
     db: &mut PgConnection,
     u: &CurrentUser,
     peer: Uuid,
     before: i64,
+    limit: i64,
 ) -> AppResult<Vec<Stored>> {
     Ok(sqlx::query_as(
         "SELECT id,seq,created_by,recipient_id,body_enc,created_at,read_at,recalled_at
       FROM im.direct_message WHERE tenant_id=$1 AND deleted_at IS NULL AND seq<$4
       AND ((created_by=$2 AND recipient_id=$3) OR (created_by=$3 AND recipient_id=$2))
-      ORDER BY seq DESC LIMIT 31",
+      ORDER BY seq DESC LIMIT $5",
     )
     .bind(u.tenant_id)
     .bind(u.user_id)
     .bind(peer)
     .bind(before)
+    .bind(limit)
     .fetch_all(db)
     .await?)
 }

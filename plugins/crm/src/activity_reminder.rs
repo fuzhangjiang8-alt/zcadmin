@@ -60,7 +60,19 @@ async fn scan_tenant(pool: &PgPool, tenant_id: Uuid) -> anyhow::Result<u64> {
         .bind(tenant_id.to_string())
         .execute(&mut *tx)
         .await?;
-    let rows = activity_repository::claim_due(&mut tx, tenant_id, token, BATCH_SIZE).await?;
+    // 提前提醒分钟数由租户参数决定，0 表示到期才提醒。
+    let advance_minutes = kernel::config_catalog::get_i64(
+        &mut tx,
+        tenant_id,
+        "crm.activity.reminder_advance_minutes",
+        0,
+        0,
+        10_080,
+    )
+    .await?;
+    let rows =
+        activity_repository::claim_due(&mut tx, tenant_id, token, BATCH_SIZE, advance_minutes)
+            .await?;
     tx.commit().await?;
 
     let mut sent = 0;

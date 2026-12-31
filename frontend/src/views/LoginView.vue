@@ -2,19 +2,19 @@
   <div class="login-page">
     <div class="login-shell">
       <div class="brand-pane">
-        <div class="identity"><BrandMark /><h1>{{ t('common.appName') }}</h1></div>
+        <div class="identity"><BrandMark /><h1>{{ siteTitle }}</h1></div>
         <p>{{ t('layout.access') }}</p>
         <WorkspaceArt class="art" />
       </div>
       <div class="form-pane">
         <div class="form-bar">
-          <span class="identity"><BrandMark />{{ t('common.appName') }}</span>
+          <span class="identity"><BrandMark />{{ siteTitle }}</span>
           <LanguageSwitch />
         </div>
         <div class="login-card">
           <template v-if="!mfaChallenge">
             <h2>{{ t('login.welcome') }}</h2>
-            <p class="subtitle">{{ t('login.subtitle') }}</p>
+            <p class="subtitle">{{ siteSubtitle }}</p>
           </template>
           <MfaChallengePanel
             v-if="mfaChallenge"
@@ -89,6 +89,7 @@
 
             <OidcLoginButtons :tenant="form.tenant" />
           </a-form>
+          <p v-if="siteFooter" class="site-footer">{{ siteFooter }}</p>
         </div>
       </div>
     </div>
@@ -104,11 +105,12 @@
 // - 错误信息来自后端 problem+json 的 detail 字段，前端不重复维护文案。
 // =============================================================================
 
-import { reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ApiError, http } from '../api/client';
 import { useLoginCaptcha } from '../composables/useLoginCaptcha';
+import { siteValue, useLoginSiteConfig } from '../composables/useSiteConfig';
 import { clearSession } from '../stores/session';
 import { ApartmentOutlined, ArrowRightOutlined, LockOutlined, UserOutlined } from '@ant-design/icons-vue';
 import BrandMark from '../components/layout/BrandMark.vue';
@@ -136,6 +138,25 @@ const form = reactive({
   captchaCode: '',
 });
 const loading = ref(false);
+
+// 站点品牌：参数配置 site.* / support.*；未配置时回退 i18n 文案。
+const site = useLoginSiteConfig(computed(() => form.tenant));
+const siteTitle = computed(() => siteValue(site.value, 'site.title') ?? t('common.appName'));
+const siteSubtitle = computed(() => siteValue(site.value, 'site.subtitle') ?? t('login.subtitle'));
+const siteFooter = computed(() =>
+  [
+    siteValue(site.value, 'site.copyright'),
+    siteValue(site.value, 'site.icp'),
+    siteValue(site.value, 'support.hotline') ? `${t('login.hotline')} ${siteValue(site.value, 'support.hotline')}` : undefined,
+    siteValue(site.value, 'support.email') ? `${t('login.email')} ${siteValue(site.value, 'support.email')}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(' · '),
+);
+watchEffect(() => {
+  document.title = siteTitle.value;
+});
+
 const errorMessage = ref(route.query.oidcError ? t('login.oidcFailed') : '');
 const mfaChallenge = ref<{ token: string; setupRequired: boolean } | null>(null);
 
@@ -231,6 +252,7 @@ h1, h2 { font-size: 28px; font-weight: 700; line-height: 1.3; color: inherit; ma
 .form-bar { display: flex; align-items: center; justify-content: flex-end; margin-bottom: 30px; }
 .form-bar .identity { display: none; }
 .subtitle { margin: 8px 0 28px; color: var(--ad-color-text-secondary); }
+.site-footer { margin: 18px 0 0; font-size: 12px; color: var(--ad-color-text-tertiary, #94a3b8); text-align: center; word-break: break-word; }
 .login-card :deep(.ant-input-prefix) { margin-right: 10px; color: #73819d; }
 .login-card :deep(.ant-input-affix-wrapper) { min-height: 46px; font-size: 14px; }
 .login-card :deep(.ant-form-item) { margin-bottom: 21px; }

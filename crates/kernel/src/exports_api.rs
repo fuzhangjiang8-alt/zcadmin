@@ -127,12 +127,6 @@ async fn list_tasks(
     }))
 }
 
-/// 同一用户同时进行中的导出任务上限。
-///
-/// 导出会做 20k 行查询 + xlsx 生成，属于重活；没有准入闸门时，
-/// 一个有导出权限的账号可以刷出任意多个并发任务把连接池与内存吃满。
-const MAX_INFLIGHT_TASKS: i64 = 5;
-
 /// 创建导出任务（立即返回，后台生成）。
 #[utoipa::path(
     post,
@@ -167,7 +161,18 @@ async fn create_task(
     .bind(user.user_id)
     .fetch_one(&mut *tx)
     .await?;
-    if inflight >= MAX_INFLIGHT_TASKS {
+    // 同一用户同时进行中的导出任务上限（参数 export.max_inflight_tasks，默认 5）。
+    // 导出会做 20k 行查询 + xlsx 生成，没有准入闸门会把连接池与内存吃满。
+    let max_inflight = crate::config_catalog::get_i64(
+        &mut tx,
+        user.tenant_id,
+        "export.max_inflight_tasks",
+        5,
+        1,
+        50,
+    )
+    .await?;
+    if inflight >= max_inflight {
         tracing::warn!(user = %user.username, inflight, "导出任务在途数已达上限");
         return Err(AppError::RateLimited);
     }

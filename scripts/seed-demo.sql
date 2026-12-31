@@ -68,10 +68,9 @@ BEGIN
     UPDATE sys.sys_dict_type SET deleted_at = now()
     WHERE tenant_id = v_tid AND deleted_at IS NULL AND code LIKE 'smoke\_%';
     DELETE FROM sys.sys_dict_item WHERE tenant_id = v_tid AND type_code LIKE 'smoke\_%';
-    -- 重复执行时先软删本脚本写入的站点参数，避开 uq_sys_config_key（仅约束未删除行）。
+    -- 仅清理冒烟遗留参数；内置参数（site.* / support.* 等）由内核配置目录同步维护，不在此重置。
     UPDATE sys.sys_config SET deleted_at = now()
-    WHERE tenant_id = v_tid AND deleted_at IS NULL
-      AND (key LIKE 'smoke.%' OR key IN ('site.subtitle', 'site.copyright', 'support.hotline'));
+    WHERE tenant_id = v_tid AND deleted_at IS NULL AND key LIKE 'smoke.%';
 
     IF to_regclass('demo.demo_item') IS NOT NULL THEN
         UPDATE demo.demo_item SET deleted_at = now() WHERE tenant_id = v_tid AND deleted_at IS NULL;
@@ -352,12 +351,8 @@ BEGIN
          '计划于本周日 22:00 至次日 02:00 进行数据库例行维护，期间系统将暂停服务。具体时间确认后将另行发布正式通知。',
          'warning', 'draft', v_admin, now() - interval '1 day', now() - interval '1 day');
 
-    -- ================= 7. 参数配置 =================
-    INSERT INTO sys.sys_config (id, tenant_id, key, value, name, remark, is_public, created_at)
-    VALUES
-        (gen_random_uuid(), v_tid, 'site.subtitle', '企业级一体化管理平台', '站点副标题', '登录页与浏览器标题使用', true, now()),
-        (gen_random_uuid(), v_tid, 'site.copyright', '© 2026 卓才智能科技有限公司 版权所有', '版权信息', '页面底部版权文案', true, now()),
-        (gen_random_uuid(), v_tid, 'support.hotline', '400-800-1234', '客服热线', '对外展示的服务电话', true, now());
+    -- 参数配置由内核配置目录在启动 / --migrate-only 时按租户补齐（见 crates/kernel/src/config_catalog.rs），
+    -- 本脚本不再写入 sys_config，避免覆盖管理员改过的值或与内置参数冲突。
 
     -- ================= 8. 演示插件条目（demo 插件未启用时跳过） =================
     IF to_regclass('demo.demo_item') IS NOT NULL THEN

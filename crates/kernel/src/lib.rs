@@ -136,6 +136,7 @@ pub mod blocking;
 mod captcha;
 pub mod client_ip;
 pub mod config;
+pub mod config_catalog;
 pub mod configs;
 pub mod crypto;
 pub mod csrf;

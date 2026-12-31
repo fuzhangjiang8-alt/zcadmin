@@ -51,14 +51,33 @@ async fn recover(pool: &sqlx::PgPool) -> bool {
                 .bind(tenant_id.to_string())
                 .execute(&mut *tx)
                 .await?;
+            let stale_minutes = crate::config_catalog::get_i64(
+                &mut tx,
+                tenant_id,
+                "export.task.stale_minutes",
+                15,
+                1,
+                1440,
+            )
+            .await?;
+            let retention_days = crate::config_catalog::get_i64(
+                &mut tx,
+                tenant_id,
+                "export.task.retention_days",
+                30,
+                1,
+                365,
+            )
+            .await?;
             let affected = sqlx::query(
                 "UPDATE sys.sys_export_task
                  SET status = 'failed', error = '服务重启，任务中断', finished_at = now()
                  WHERE tenant_id = $1
                    AND request_scope IS NULL AND status IN ('pending', 'running')
-                   AND COALESCE(started_at, created_at) < now() - interval '15 minutes'",
+                   AND COALESCE(started_at, created_at) < now() - make_interval(mins => $2::int)",
             )
             .bind(tenant_id)
+            .bind(stale_minutes as i32)
             .execute(&mut *tx)
             .await?
             .rows_affected();
@@ -68,15 +87,16 @@ async fn recover(pool: &sqlx::PgPool) -> bool {
                  WHERE tenant_id = $1
                    AND status IN ('success', 'failed')
                    AND (status = 'failed' OR file_key IS NULL)
-                   AND finished_at < now() - interval '30 days'",
+                   AND finished_at < now() - make_interval(days => $2::int)",
             )
             .bind(tenant_id)
+            .bind(retention_days as i32)
             .execute(&mut *tx)
             .await?
             .rows_affected();
 
             tx.commit().await?;
-            Ok::<(u64, u64), sqlx::Error>((affected, purged))
+            Ok::<(u64, u64), anyhow::Error>((affected, purged))
         }
         .await;
 
@@ -127,16 +147,27 @@ async fn cleanup_files(state: &AppState) -> bool {
                 .bind(tenant_id.to_string())
                 .execute(&mut *tx)
                 .await?;
+            let retention_days = crate::config_catalog::get_i64(
+                &mut tx,
+                tenant_id,
+                "export.task.retention_days",
+                30,
+                1,
+                365,
+            )
+            .await?;
             let rows = sqlx::query_as(
                 "SELECT id, file_key FROM sys.sys_export_task
                  WHERE tenant_id = $1 AND status = 'success' AND file_key IS NOT NULL
-                   AND finished_at < now() - interval '30 days' ORDER BY finished_at,id LIMIT 100",
+                   AND finished_at < now() - make_interval(days => $2::int)
+                 ORDER BY finished_at,id LIMIT 100",
             )
             .bind(tenant_id)
+            .bind(retention_days as i32)
             .fetch_all(&mut *tx)
             .await?;
             tx.commit().await?;
-            Ok::<_, sqlx::Error>(rows)
+            Ok::<_, anyhow::Error>(rows)
         }
         .await
         {

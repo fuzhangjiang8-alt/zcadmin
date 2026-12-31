@@ -213,9 +213,24 @@ pub(crate) async fn insert_request_steps(
         } else {
             None
         };
-        let due_at: Option<DateTime<Utc>> = step
-            .timeout_hours
-            .map(|h| now + chrono::Duration::hours(i64::from(h)));
+        // 步骤未单独设置时限时使用租户默认时限（参数 workflow.default_step_timeout_hours，0=不设）
+        let timeout_hours = match step.timeout_hours {
+            Some(hours) => Some(hours),
+            None => {
+                let default_hours = kernel::config_catalog::get_i64(
+                    conn,
+                    tenant_id,
+                    "workflow.default_step_timeout_hours",
+                    0,
+                    0,
+                    8760,
+                )
+                .await? as i32;
+                (default_hours > 0).then_some(default_hours)
+            }
+        };
+        let due_at: Option<DateTime<Utc>> =
+            timeout_hours.map(|h| now + chrono::Duration::hours(i64::from(h)));
         let step_id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO workflow.workflow_request_step \

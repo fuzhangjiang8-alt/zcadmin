@@ -293,6 +293,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/site-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 登录页站点信息（未登录可访问，只返回 `site` 模块且 `is_public` 的参数）。
+         * @description 登录页在拿到会话前就需要展示系统名称、副标题、版权与客服联系方式；
+         *     这里只放行站点品牌相关键，其余公开参数仍需登录后走 `/api/system/configs/public`。
+         */
+        get: operations["site_config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/step-up": {
         parameters: {
             query?: never;
@@ -1733,6 +1754,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/configs/modules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 参数模块分组与计数。 */
+        get: operations["list_modules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/configs/public": {
         parameters: {
             query?: never;
@@ -1761,7 +1799,7 @@ export interface paths {
         /** 更新配置。 */
         put: operations["update_config"];
         post?: never;
-        /** 删除参数配置（软删）。 */
+        /** 删除参数配置（软删；内置参数不允许删除）。 */
         delete: operations["delete_config"];
         options?: never;
         head?: never;
@@ -4227,6 +4265,17 @@ export interface components {
                 remark?: string | null;
                 /** @description 是否允许前端读取。 */
                 isPublic: boolean;
+                /** @description 所属模块编码：site/crm/workflow/iot/im/file/notify/export/system。 */
+                module: string;
+                /** @description 值类型：string/number/boolean/json。 */
+                valueType: string;
+                /** @description 是否内置参数（不可删除）。 */
+                isSystem: boolean;
+                /**
+                 * Format: int32
+                 * @description 模块内排序号。
+                 */
+                sort: number;
                 /**
                  * Format: date-time
                  * @description 更新时间。
@@ -4806,6 +4855,12 @@ export interface components {
                  * @description 版本。
                  */
                 version: number;
+            };
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_HashMap_String_String: {
+            data: {
+                [key: string]: string;
             };
         };
         /** @description 成功响应包装器。 */
@@ -5444,6 +5499,17 @@ export interface components {
                     remark?: string | null;
                     /** @description 是否允许前端读取。 */
                     isPublic: boolean;
+                    /** @description 所属模块编码：site/crm/workflow/iot/im/file/notify/export/system。 */
+                    module: string;
+                    /** @description 值类型：string/number/boolean/json。 */
+                    valueType: string;
+                    /** @description 是否内置参数（不可删除）。 */
+                    isSystem: boolean;
+                    /**
+                     * Format: int32
+                     * @description 模块内排序号。
+                     */
+                    sort: number;
                     /**
                      * Format: date-time
                      * @description 更新时间。
@@ -7028,6 +7094,20 @@ export interface components {
                  * @description 创建时间。
                  */
                 createdAt: string;
+            }[];
+        };
+        /** @description 成功响应包装器。 */
+        ApiResponse_Vec_ConfigModuleVo: {
+            data: {
+                /** @description 模块编码。 */
+                code: string;
+                /** @description 模块中文名。 */
+                name: string;
+                /**
+                 * Format: int64
+                 * @description 该模块下的参数条数（含内置与自定义）。
+                 */
+                count: number;
             }[];
         };
         /** @description 成功响应包装器。 */
@@ -8693,10 +8773,24 @@ export interface components {
             /** @description 应用版本。 */
             appVersion: string;
         };
+        /** @description 模块分组视图（前端分组标签与新建下拉使用）。 */
+        ConfigModuleVo: {
+            /** @description 模块编码。 */
+            code: string;
+            /** @description 模块中文名。 */
+            name: string;
+            /**
+             * Format: int64
+             * @description 该模块下的参数条数（含内置与自定义）。
+             */
+            count: number;
+        };
         /** @description 列表查询参数。 */
         ConfigQuery: components["schemas"]["PageQuery"] & {
             /** @description 键或名称模糊匹配。 */
             keyword?: string | null;
+            /** @description 按模块筛选。 */
+            module?: string | null;
         };
         /** @description 配置视图对象。 */
         ConfigVo: {
@@ -8715,6 +8809,17 @@ export interface components {
             remark?: string | null;
             /** @description 是否允许前端读取。 */
             isPublic: boolean;
+            /** @description 所属模块编码：site/crm/workflow/iot/im/file/notify/export/system。 */
+            module: string;
+            /** @description 值类型：string/number/boolean/json。 */
+            valueType: string;
+            /** @description 是否内置参数（不可删除）。 */
+            isSystem: boolean;
+            /**
+             * Format: int32
+             * @description 模块内排序号。
+             */
+            sort: number;
             /**
              * Format: date-time
              * @description 更新时间。
@@ -8898,6 +9003,10 @@ export interface components {
             remark?: string | null;
             /** @description 是否允许前端读取。 */
             isPublic?: boolean | null;
+            /** @description 所属模块，缺省为 system。 */
+            module?: string | null;
+            /** @description 值类型，缺省为 string。 */
+            valueType?: string | null;
         };
         /** @description 创建请求。 */
         CreateContactRequest: {
@@ -12042,6 +12151,13 @@ export interface components {
             remark?: string | null;
             /** @description 是否允许前端读取。 */
             isPublic?: boolean | null;
+            /** @description 所属模块（仅自定义参数可改）。 */
+            module?: string | null;
+            /**
+             * Format: int32
+             * @description 模块内排序号（仅自定义参数可改）。
+             */
+            sort?: number | null;
         };
         /** @description 更新请求（全部可选）。 */
         UpdateContactRequest: {
@@ -12977,6 +13093,43 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Vec_OidcProviderVo"];
                 };
+            };
+        };
+    };
+    site_config: {
+        parameters: {
+            query?: {
+                /** @description 租户编码 */
+                tenant?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 站点公开配置键值对 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_HashMap_String_String"];
+                };
+            };
+            /** @description 租户不存在或状态不可用 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 多租户部署未填写租户编码 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -16060,6 +16213,8 @@ export interface operations {
                 size?: number;
                 /** @description 键或名称模糊匹配 */
                 keyword?: string;
+                /** @description 按模块筛选 */
+                module?: string;
             };
             header?: never;
             path?: never;
@@ -16098,6 +16253,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ConfigVo"];
+                };
+            };
+        };
+    };
+    list_modules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 模块分组列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_ConfigModuleVo"];
                 };
             };
         };

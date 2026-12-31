@@ -161,12 +161,14 @@ pub async fn claim_due(
     tenant_id: Uuid,
     token: Uuid,
     limit: i64,
+    advance_minutes: i64,
 ) -> Result<Vec<ReminderCandidate>, sqlx::Error> {
     let rows = sqlx::query_as::<_, ReminderCandidate>(
-        "SELECT a.tenant_id, a.id AS activity_id, a.owner_id, a.customer_id, cu.name AS customer_name, a.subject, a.next_action_at FROM crm.activity a JOIN crm.customer cu ON cu.id = a.customer_id AND cu.tenant_id = a.tenant_id AND cu.deleted_at IS NULL WHERE a.tenant_id = $1 AND a.deleted_at IS NULL AND a.next_action_status = 'pending' AND a.next_action_at <= now() AND (a.reminder_sent_at IS NULL) AND (a.reminder_claimed_at IS NULL OR a.reminder_claimed_at < now() - interval '10 minutes') ORDER BY a.next_action_at, a.id FOR UPDATE OF a SKIP LOCKED LIMIT $2",
+        "SELECT a.tenant_id, a.id AS activity_id, a.owner_id, a.customer_id, cu.name AS customer_name, a.subject, a.next_action_at FROM crm.activity a JOIN crm.customer cu ON cu.id = a.customer_id AND cu.tenant_id = a.tenant_id AND cu.deleted_at IS NULL WHERE a.tenant_id = $1 AND a.deleted_at IS NULL AND a.next_action_status = 'pending' AND a.next_action_at <= now() + make_interval(mins => $3::int) AND (a.reminder_sent_at IS NULL) AND (a.reminder_claimed_at IS NULL OR a.reminder_claimed_at < now() - interval '10 minutes') ORDER BY a.next_action_at, a.id FOR UPDATE OF a SKIP LOCKED LIMIT $2",
     )
     .bind(tenant_id)
     .bind(limit)
+    .bind(advance_minutes as i32)
     .fetch_all(&mut *conn)
     .await?;
     for row in &rows {

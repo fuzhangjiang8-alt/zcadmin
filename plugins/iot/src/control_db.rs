@@ -9,13 +9,23 @@ pub(super) async fn health(
     u: &CurrentUser,
     id: Uuid,
 ) -> AppResult<DeviceHealth> {
+    let offline_secs = kernel::config_catalog::get_i64(
+        db,
+        u.tenant_id,
+        "iot.device.offline_seconds",
+        180,
+        30,
+        3600,
+    )
+    .await? as i32;
     Ok(sqlx::query_as(
         "SELECT heartbeat_at,battery,rssi,board,firmware,capabilities,
-        coalesce(heartbeat_at>now()-interval '180 seconds',false) AS online
+        coalesce(heartbeat_at>now()-make_interval(secs => $3),false) AS online
         FROM iot.device WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL",
     )
     .bind(u.tenant_id)
     .bind(id)
+    .bind(offline_secs)
     .fetch_one(db)
     .await?)
 }

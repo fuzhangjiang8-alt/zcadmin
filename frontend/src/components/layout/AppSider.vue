@@ -10,7 +10,7 @@
   >
     <router-link to="/" class="brand" :class="{ 'brand-collapsed': collapsed }" :aria-label="t('nav.home')" @click="emit('navigate')">
       <BrandMark class="brand-badge" />
-      <span v-if="!collapsed" class="brand-text">{{ t('common.appName') }}</span>
+      <span v-if="!collapsed" class="brand-text">{{ brandName }}</span>
     </router-link>
 
     <!-- 只有菜单区滚动：品牌区与折叠宽度都保持稳定，长菜单不会把品牌顶走 -->
@@ -55,6 +55,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { StarFilled } from '@ant-design/icons-vue';
 import { useWorkspace } from '../../features/system/useWorkspace';
+import { siteValue, usePublicSiteConfig } from '../../composables/useSiteConfig';
 import { resolveMenuIcon } from './menu-icons';
 import BrandMark from './BrandMark.vue';
 import MenuBranches from './MenuBranches.vue';
@@ -71,6 +72,9 @@ const SIDER_COLLAPSED_WIDTH = 72;
 
 const { t } = useI18n();
 const { favorites } = useWorkspace();
+const siteConfig = usePublicSiteConfig();
+/** 站点标题优先取参数配置 site.title，未配置时回退默认文案。 */
+const brandName = computed(() => siteValue(siteConfig.value, 'site.title') ?? t('common.appName'));
 const route = useRoute();
 const router = useRouter();
 

@@ -17,6 +17,7 @@ use axum::routing::get;
 use axum::Router;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::auth_identity::resolve_tenant;
@@ -33,6 +34,7 @@ const CAPTCHA_TTL_SECS: i64 = 120;
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/login-options", get(login_options))
+        .route("/site-config", get(site_config))
         .route("/captcha", get(captcha))
         .layer(axum::middleware::from_fn(crate::ratelimit::captcha))
 }
@@ -95,6 +97,38 @@ async fn login_options(
     Ok(ApiResponse::new(LoginOptionsVo {
         captcha_enabled: policy.captcha_enabled,
     }))
+}
+
+/// 登录页站点信息（未登录可访问，只返回 `site` 模块且 `is_public` 的参数）。
+///
+/// 登录页在拿到会话前就需要展示系统名称、副标题、版权与客服联系方式；
+/// 这里只放行站点品牌相关键，其余公开参数仍需登录后走 `/api/system/configs/public`。
+#[utoipa::path(
+    get,
+    path = "/api/auth/site-config",
+    tag = "auth",
+    params(("tenant" = Option<String>, Query, description = "租户编码")),
+    responses(
+        (status = 200, description = "站点公开配置键值对", body = ApiResponse<HashMap<String, String>>),
+        (status = 401, description = "租户不存在或状态不可用"),
+        (status = 422, description = "多租户部署未填写租户编码")
+    )
+)]
+async fn site_config(
+    State(state): State<AppState>,
+    Query(q): Query<TenantQuery>,
+) -> Result<ApiResponse<HashMap<String, String>>, AppError> {
+    let tenant_id = resolve_tenant(&state, q.tenant.as_deref()).await?;
+    let mut tx = TenantTx::begin_tenant(&state.db, tenant_id).await?;
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT key, value FROM sys.sys_config \
+         WHERE tenant_id = $1 AND module = 'site' AND is_public = true AND deleted_at IS NULL",
+    )
+    .bind(tenant_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(ApiResponse::new(rows.into_iter().collect()))
 }
 
 /// 签发一张登录验证码（仅开启验证码的租户可用）。

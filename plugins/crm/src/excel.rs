@@ -72,12 +72,21 @@ pub async fn export(
 ) -> Result<Response, AppError> {
     crate::perm::require(&user, crate::perm::CUSTOMER_EXPORT)?;
 
+    let max_rows = kernel::config_catalog::get_i64(
+        &mut tx,
+        user.tenant_id,
+        "crm.export.max_rows",
+        5000,
+        1,
+        50_000,
+    )
+    .await? as usize;
     let rows = crate::excel_export::rows(&mut tx, &user, filter).await?;
     tx.commit().await?;
-    if rows.len() > 5000 {
-        return Err(AppError::Validation(
-            "客户超过 5000 行，请按名称、来源或行业筛选后分批导出".into(),
-        ));
+    if rows.len() > max_rows {
+        return Err(AppError::Validation(format!(
+            "客户超过 {max_rows} 行，请按名称、来源或行业筛选后分批导出"
+        )));
     }
 
     // 先解密（密文优先，遗留明文兼容），再按同一口径打码。
