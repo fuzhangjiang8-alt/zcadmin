@@ -41,16 +41,18 @@
           <div class="card-foot-right">
             <a-tag v-if="card.isStuck" color="red" class="stuck-tag">{{ t('crmBoard.stuck') }}</a-tag>
             <span v-else-if="card.expectedClose" class="card-date">{{ card.expectedClose.slice(0, 10) }}</span>
-            <a-button
-              type="text"
-              size="small"
-              class="detail-action"
-              @click.stop="emit('detail', card)"
-              @mousedown.stop
-            >
-              <template #icon><EyeOutlined /></template>
-              {{ t('common.detail') }}
-            </a-button>
+            <a-tooltip :title="t('common.detail')">
+              <a-button
+                type="text"
+                size="small"
+                class="detail-action"
+                :aria-label="t('common.detail')"
+                @click.stop="emit('detail', card)"
+                @mousedown.stop
+              >
+                <EyeOutlined />
+              </a-button>
+            </a-tooltip>
           </div>
         </div>
         <a-select v-if="draggable" size="small" :aria-label="t('crm.moveStage')" :placeholder="t('crm.moveStage')"
@@ -194,15 +196,20 @@ function onDrop(event: DragEvent): void {
 .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 12px; }
 .card-foot-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .detail-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--ad-border);
+  border-radius: 8px;
   color: var(--ad-color-primary);
   background: var(--ad-color-primary-soft);
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
-.detail-action:hover { color: var(--ad-color-primary-deep); background: var(--ad-color-primary-soft); }
+.detail-action:hover { color: var(--ad-color-primary-deep); border-color: var(--ad-color-primary); background: var(--ad-color-primary-soft); }
 .card-amount { font-weight: 600; color: var(--ad-color-text); }
 .card-date { color: var(--ad-color-text-tertiary); white-space: nowrap; }
 .stuck-tag { margin: 0; }
