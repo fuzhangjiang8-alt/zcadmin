@@ -28,6 +28,7 @@ export default {
     language: 'Language',
     appName: 'Zhuocai Intelligence',
     actions: 'Actions',
+    detail: 'Details',
     createdAt: 'Created At',
     edit: 'Edit',
     expandAll: 'Expand all',

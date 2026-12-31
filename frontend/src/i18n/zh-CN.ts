@@ -28,6 +28,7 @@ export default {
     language: '语言',
     appName: '卓才智能',
     actions: '操作',
+    detail: '详情',
     createdAt: '创建时间',
     edit: '编辑',
     expandAll: '展开全部',

@@ -41,6 +41,15 @@
           <a-tag v-if="card.isStuck" color="red" class="stuck-tag">{{ t('crmBoard.stuck') }}</a-tag>
           <span v-else-if="card.expectedClose" class="card-date">{{ card.expectedClose.slice(0, 10) }}</span>
         </div>
+        <a-button
+          type="link"
+          size="small"
+          class="detail-action"
+          @click.stop="openDetail(card.id)"
+          @mousedown.stop
+        >
+          {{ t('common.detail') }}
+        </a-button>
         <a-select v-if="draggable" size="small" :aria-label="t('crm.moveStage')" :placeholder="t('crm.moveStage')"
           :value="undefined" style="width: 100%" @keydown.stop @change="(stage: unknown) => emit('move', card, String(stage))">
           <a-select-option v-for="s in BOARD_STAGES.filter(s => s !== card.stage)" :key="s" :value="s">{{ stageLabel(s, t) }}</a-select-option>
@@ -183,6 +192,7 @@ function openDetail(id: string): void {
 .card-name { display: block; font-weight: 600; color: var(--ad-color-text); }
 .card-customer { margin-top: 2px; font-size: 12px; color: var(--ad-color-text-secondary); }
 .card-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 12px; }
+.detail-action { padding: 0; height: auto; margin-top: 6px; }
 .card-amount { font-weight: 600; color: var(--ad-color-text); }
 .card-date { color: var(--ad-color-text-tertiary); }
 .stuck-tag { margin: 0; }
