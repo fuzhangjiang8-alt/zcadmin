@@ -37,12 +37,14 @@
             @move="onDrop"
             @drag-start="(card) => (dragging = card)"
             @drag-end="dragging = null"
+            @detail="openDetail"
           />
         </div>
       </a-spin>
     </PageCard>
 
     <OpportunityEditModal v-model:open="createOpen" :opportunity="null" @saved="reload" />
+    <OpportunityBoardDetailModal v-model:open="detailOpen" :card="detailCard" />
   </div>
 </template>
 
@@ -72,6 +74,7 @@ import { BOARD_STAGES, STAGE_COLORS, canMove, needsConfirm } from './board';
 import type { BoardCard } from './board';
 import OpportunityBoardColumn from './OpportunityBoardColumn.vue';
 import OpportunityEditModal from './OpportunityEditModal.vue';
+import OpportunityBoardDetailModal from './OpportunityBoardDetailModal.vue';
 import { useQueryAction } from '../../composables/useQueryAction';
 
 type OpportunityVo = components['schemas']['OpportunityVo'];
@@ -85,6 +88,8 @@ const keyword = ref('');
 const dragging = ref<BoardCard | null>(null);
 const pending = ref<{ card: BoardCard; to: string; keyword: string } | null>(null);
 const createOpen = ref(false);
+const detailOpen = ref(false);
+const detailCard = ref<BoardCard | null>(null);
 useQueryAction('create', () => (createOpen.value = hasPerm(PERMS.OPPORTUNITY_ADD)));
 const canEdit = computed(() => hasPerm(PERMS.OPPORTUNITY_EDIT));
 
@@ -101,6 +106,11 @@ const columns = computed(() => {
 const total = computed(() => columns.value.reduce((n, c) => n + c.count, 0));
 const openAmount = computed(() => columns.value.reduce((n, c) => ['won', 'lost'].includes(c.stage) ? n : n + c.amountCents, 0));
 function reload() { return refreshCrm(queryClient, 'opportunity'); }
+
+function openDetail(card: BoardCard): void {
+  detailCard.value = card;
+  detailOpen.value = true;
+}
 
 /** 有应用内历史时后退；直接打开/刷新看板时无可退页面，回到首页工作台。 */
 function goBack(): void {
