@@ -104,6 +104,7 @@ impl kernel::plugin::Plugin for CrmPlugin {
     /// 分组必须排在首位：子菜单按路径解析父节点，父节点须先落库。
     fn menus(&self) -> Vec<kernel::plugin::MenuDef> {
         const GROUP: Option<&str> = Some("/crm");
+        const FINANCE: Option<&str> = Some("/crm/finance");
         vec![
             kernel::plugin::MenuDef {
                 title: "客户关系",
@@ -171,12 +172,28 @@ impl kernel::plugin::Plugin for CrmPlugin {
                 sort: 24,
             },
             kernel::plugin::MenuDef {
-                title: "回款",
+                title: "财务",
+                path: "/crm/finance",
+                icon: "finance",
+                perm: None,
+                parent: GROUP,
+                sort: 25,
+            },
+            kernel::plugin::MenuDef {
+                title: "财务流水",
                 path: "/crm/payments",
                 icon: "money",
                 perm: Some("crm:payment:list"),
-                parent: GROUP,
-                sort: 25,
+                parent: FINANCE,
+                sort: 1,
+            },
+            kernel::plugin::MenuDef {
+                title: "盈亏情况",
+                path: "/crm/finance/profit-loss",
+                icon: "chart",
+                perm: Some("crm:customer:list"),
+                parent: FINANCE,
+                sort: 2,
             },
         ]
     }

@@ -80,6 +80,12 @@ export const crmPlugin: FrontendPlugin = {
       component: () => import('./PaymentsView.vue'),
       meta: { perm: 'crm:payment:list' },
     },
+    {
+      path: 'crm/finance/profit-loss',
+      name: 'crm-finance-profit-loss',
+      component: () => import('./FinanceProfitLossView.vue'),
+      meta: { perm: 'crm:customer:list' },
+    },
   ],
   // 工作台（ADR-0017）：经营指标卡 + 停滞商机待跟进；快捷操作跳转到页面并以 query 打开新建弹窗。
   widgets: [
