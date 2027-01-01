@@ -50,7 +50,7 @@
                 @click.stop="emit('detail', card)"
                 @mousedown.stop
               >
-                <EyeOutlined />
+                {{ t('common.detail') }}
               </a-button>
             </a-tooltip>
           </div>
@@ -80,7 +80,6 @@ import { http } from '../../api/client';
 import type { PageResult } from '../../types/page';
 import type { components } from '../../types/api';
 import { useI18n } from 'vue-i18n';
-import { EyeOutlined } from '@ant-design/icons-vue';
 import { Empty } from 'ant-design-vue';
 import { formatAmount, stageLabel } from './format';
 import { BOARD_STAGES } from './board';
@@ -200,7 +199,7 @@ function onDrop(event: DragEvent): void {
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 28px;
+  min-width: 44px;
   height: 28px;
   padding: 0;
   border: 1px solid var(--ad-border);
